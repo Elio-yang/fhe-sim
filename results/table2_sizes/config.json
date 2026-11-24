@@ -1,0 +1,28 @@
+{
+  "experiment": "table2_sizes",
+  "gpus": [
+    2,
+    4,
+    8
+  ],
+  "detail_P": 8,
+  "cerium_params": {
+    "logN": 16,
+    "prime_bits": 28,
+    "word_bytes": 4,
+    "num_primes": 64,
+    "L": 51,
+    "P": 8,
+    "limb_placement": "round_robin",
+    "max_limbs_per_collective": 63,
+    "cap_policy": "split",
+    "collective_fusion": true,
+    "cts_stages": 4,
+    "stc_stages": 3,
+    "evalmod_degree": 30,
+    "double_angle": 3,
+    "evalmod_streams": 2
+  },
+  "git": "592a1ecd6ad6ee80845830975a9b18508f5bafda",
+  "command": "python -m experiments.table2_sizes"
+}

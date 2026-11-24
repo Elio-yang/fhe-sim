@@ -1,0 +1,4 @@
+op,description,collective,origin,L,m_P2,m_P4,m_P8,detail_P,switch_feature,ring_send_limbs_per_gpu,ring_send_MiB_per_gpu,ring_recv_limbs_per_gpu,ring_recv_MiB_per_gpu,ring_steps,ring_zero_fraction,switch_send_limbs_max_gpu,switch_send_MiB_max_gpu,switch_senders,switch_recv_limbs_max_gpu,switch_recv_MiB_max_gpu,switch_steps,switch_zero_fraction
+bcast_ks,Broadcast key switch (1 polynomial),allgather,bcast_ks,51,26,13,7,8,F1 multicast,49,12.25,49,12.25,7,0.089286,7,1.75,8,49,12.25,1,0.089286
+agg_ks,Aggregation key switch (ct0 + ct1),reducescatter,agg_ks,51,52,26,14,8,F2 in-switch reduce,98,24.5,98,24.5,7,0.089286,98,24.5,8,14,3.5,1,0.089286
+rescale,Rescale (last limb of ct0 + ct1),allgather,rescale,51,2,2,2,8,F1 multicast + F4 padding elimination,14,3.5,14,3.5,7,0.875,2,0.5,1,2,0.5,1,0.0
