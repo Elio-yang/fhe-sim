@@ -23,6 +23,9 @@ knob in the network model.
 - Build in two levels of network detail: an **analytic $\alpha$-$\beta$ (latency-bandwidth) model** first (good enough for
   the Dec 3 presentation), then a **packet-level discrete-event model** of one NVSwitch
   with optional in-switch multicast and reduction.
+- LLM workloads (BERT-Base, Llama3-8B) follow Cerium's implementations. Its per-block
+  bootstrap counts (83 and 184) give exact ground truth, and published systems (NEXUS,
+  THOR, MOAI, Sylph and others) give more targets (Section 6).
 - Sanity-check against Cerium's published numbers. Example: bootstrapping on B200 takes
   14.5 / 9.9 / 8.2 / 7.5 ms on 1 / 2 / 4 / 8 GPUs. That poor scaling is itself the
   motivation: the network is the bottleneck.
@@ -522,8 +525,189 @@ These join the knob tables in Section 7.5.
 
 ## 6. Transformer and LLM workloads
 
-Research in progress (Cerium's BERT-Base and Llama3-8B implementations, and published FHE
-transformer systems). This section will specify the workload builders.
+Goal: simulate encrypted inference of BERT-Base and Llama3-8B prefill (and other models,
+by changing shapes), and produce the same compute and traffic traces as for
+bootstrapping, at the scale of thousands of bootstraps. The builders follow Cerium, the
+only open-source multi-GPU implementation with end-to-end numbers. Layout and
+approximation choices are knobs, so other published designs can be approximated too.
+
+### 6.1 How Cerium encrypts a transformer block
+
+Sources: `benchmarks/llama/llama_cerium.py` and `benchmarks/bert_base/bert_cerium.py`
+in the Cerium repo, read in this session. The block order, the packing, the softmax-max
+rounds and the reciprocal loop were checked in the source; the per-call counts are from
+the code survey.
+
+**Common settings.**
+- N = 2^16 (32,768 slots) and 28-bit primes.
+- Most multiplications use a double rescale (2 primes).
+- Before bootstrapping, a ciphertext is mod-switched down to level 2. Modulus raising
+  goes to level 52 ("b33", refreshes up to level 21) or 49 ("b35", up to level 16).
+- Two real ciphertexts packed as $a + i b$ share one bootstrap ("paired" bootstraps).
+
+**Packing.**
+- Activations are row-major, 256 columns per ciphertext, with token $i$ at slots $256i$
+  to $256i+255$ (verified, `model_packed.py`).
+  - A 128 x 4096 Llama activation is 16 ciphertexts; a 128 x 768 BERT activation is 3.
+  - Each Q, K or V ciphertext holds 2 heads.
+- Weights: each 128 x 256 block becomes 256 periodic plaintexts (period 256), i.e.
+  compressed diagonals. Linear layers use baby-step giant-step with 16 baby and 16 giant
+  steps.
+
+**One Llama3-8B block, 128 tokens** (block order verified, `llama_cerium.py:1760-1790`):
+
+| Step | Work | Bootstraps |
+|---|---|---|
+| RMSNorm (attention) | 16 ciphertexts; $x^2$, rotations to sum, inverse square root (exp-based seed, then 10 Newton steps) | 14 |
+| Q, K, V projections | 16 ciphertexts in; 16 Q, 4 K and 4 V out; 8,192 plaintext multiplications per output ciphertext | 0 |
+| $QK^T$ | 8 calls of 2 heads each; about 2,083 rotations and 256 ciphertext multiplications per call | 0 |
+| Softmax | 8 calls of 2 ciphertexts. Max: 7 tournament rounds of a sign function (4 composed degree-7 polynomials). Exp: $(1 + x/128)^{128}$. Row sum: rotations. Reciprocal: 6 Newton steps | 128 (16 per call) |
+| Attention x V | 4 calls; about 1,109 rotations and 512 ciphertext multiplications per call | 0 |
+| O projection and residual | 16 to 16 ciphertexts | 0 |
+| RMSNorm (FFN) | as above | 14 |
+| FFN up and gate | 16 to 56 + 56 ciphertexts | 0 |
+| SiLU | 28 calls of 2 ciphertexts; piecewise, with breakpoints at -8, -4 and 4 chosen by sign evaluations, plus degree-2 and degree-6 pieces | 28 |
+| FFN down and residual | 56 to 16 ciphertexts | 0 |
+| **Total** | | **184 per block; 32 blocks give 5,888 (paper: 5,890)** |
+
+**One BERT-Base layer:** 83 bootstraps (6 on the attention scores, 48 in softmax, 3 + 4
+around the first LayerNorm, 12 + 3 around the FFN, 4 + 3 for the second LayerNorm).
+12 layers plus the pooler give 997, matching the paper.
+
+**What this means for the network.**
+1. **Most bootstraps sit in the nonlinear functions.** Softmax alone accounts for 128 of
+   the 184 per Llama block, and each one is a full bootstrap trace from Milestone A.
+2. **The matmuls do a lot of rotations but no bootstrapping.** $QK^T$ and attention x V
+   alone take about 8 x 2,083 + 4 x 1,109, or about 21,000, rotations per block. Every
+   rotation is a key switch: a collective when the work is split by limb, local work when
+   it is split by task.
+3. **Cerium splits LLM functions mostly by task, not by limb.** For example, $QK^T$ and
+   softmax run as 8 streams of 1 GPU (head pairs); projections are split by output
+   ciphertext across all GPUs; FFN up and gate use at most 7 GPUs. Traffic is therefore a
+   mix of:
+   - limb-level collectives inside bootstraps on GPU sub-groups;
+   - moving ciphertexts between phases (e.g. every GPU needs all 56 FFN ciphertexts for
+     the down projection);
+   - streaming weights from host memory.
+4. **Weights are large even compressed.** From the packing above (my derivation):
+   - About 29 GB per Llama block, or about 940 GB for 32 blocks; the paper reports 982 GB.
+     Uncompressed it would be 120 TB (paper: 112 TB).
+   - Split over 8 GPUs, each GPU streams about 3.7 GB per block. That takes about 57 ms at
+     64 GB/s (PCIe 5). Cerium reports 99% of host-to-GPU transfer hidden.
+
+### 6.2 Other published designs (variants and calibration)
+
+From a literature survey in this session. "(verified)" means checked in the paper text;
+Sylph's numbers were reported by the survey but not re-checked.
+
+| System | Venue | Model, tokens | Hardware | Runtime | Bootstraps | What differs |
+|---|---|---|---|---|---|---|
+| NEXUS | NDSS '25 | BERT-base, 128; Llama-3-8B, 8 | 4x A100 | BERT 37.3 s (amortized over a batch of 32) | at 4 points per layer | ciphertext compression; slot-folding sum and max; sign-based GELU |
+| THOR | CCS '25 | BERT-base, 128 | 1x A100 | about 602 s | not found | diagonal-major encoding; ciphertext matmul with BSGS |
+| Powerformer | ACL '25 | BERT-base, 128 | 1x A100 | 344.5 s | not found | power function instead of softmax, batch LayerNorm (needs distillation) |
+| Rho et al. | ICLR '25 | 2-layer BERT-style model, 128 | RTX 4090 | 26.5 s | not found | LoRA; Gaussian kernel instead of softmax |
+| Cinnamon | ASPLOS '25 | BERT-Base, 128 | simulated ASICs, 4/8/12 chips | 3.83 / 2.07 / 1.67 s | about 1,400 (verified) | limb- and program-level parallelism; ring or switch with built-in broadcast and aggregation |
+| Cerium | SOSP '26 | BERT-Base and Llama3-8B, 128 | 1-8x B200 | 8.8 s and 43 s on 8x B200 | 997 and 5,890 | Section 6.1 |
+| MOAI | ICLR '26 | BERT-base, 128; Llama-3-8B, 8 | H200, A100 | 141 s amortized; 284 s on A100 | 4 per layer + 1 in softmax | column and diagonal packing; softmax and LayerNorm with no rotations |
+| THEMIS | arXiv '26 | Llama-3-8B, 128 | 1x H100 | 366.4 s (verified) | not found | feature-major layout; minimax approximations |
+| Sylph | arXiv '26 | Llama-3-8B, 128 | 8x RTX PRO 6000; 4x B200 | 20 s; 26 s | not found | different ring degree per operator; weights split across GPUs, with reduce-scatter |
+
+**Ground truth for calibration:**
+- **Key switches per BERT layer** (MOAI Table 8, verified): NEXUS more than 18,444;
+  THOR 1,874; Powerformer 1,407; MOAI 834.
+- **Bootstrap totals:** Cerium 997 and 5,890; Cinnamon about 1,400 for BERT.
+- **Per-operator time breakdowns:** NEXUS Table IV (verified bootstrap rows), MOAI
+  Tables 4 and 10, THEMIS, Sylph Table 6.
+
+**Contrast with hybrid HE+MPC.** For BERT-base with 128 tokens, BOLT moves 59.6 GB and
+BumbleBee 6.4 GB between client and server (BumbleBee Table V), against about 164 MB for
+NEXUS. Pure FHE moves the traffic off the WAN and onto the server's GPU fabric.
+
+**Model shapes** (Hugging Face config files):
+
+| Model | Layers | Hidden | Heads | KV heads | FFN | Activation | Norm |
+|---|---|---|---|---|---|---|---|
+| Llama-3-8B | 32 | 4096 | 32 | 8 | 14336 | SiLU | RMSNorm |
+| Llama-2-7B | 32 | 4096 | 32 | 32 | 11008 | SiLU | RMSNorm |
+| BERT-base | 12 | 768 | 12 | 12 | 3072 | GELU | LayerNorm |
+| GPT-2 small | 12 | 768 | 12 | 12 | 3072 (library default) | GELU | LayerNorm |
+
+### 6.3 Workload builders (`simfhe/workloads/transformer.py`)
+
+- **Configuration:**
+  - `ModelConfig`: layers, hidden size, heads, KV heads, FFN size, activation, norm,
+    sequence length. Presets for the four models above.
+  - `PackingConfig`: columns per ciphertext (256), heads per ciphertext, paired
+    bootstraps, weight period, BSGS splits (16, 16).
+  - `ApproxConfig`:
+    - sign function: four composed degree-7 polynomials;
+    - exp: $N$ = 7 for Llama, 6 for BERT;
+    - Newton steps: 6 for the reciprocal, 10 for RMSNorm, 6 for LayerNorm;
+    - activation breakpoints and piece degrees.
+- **Kernels** with closed-form counts taken from Cerium's code: `ct_pt_matmul`,
+  `ct_ct_matmul_t` ($QK^T$), `ct_ct_matmul` (attention x V), `softmax`, `norm`,
+  `activation`, `bootstrap(kind, paired)`. Each kernel emits CKKS operations at known
+  levels. Their compute cost comes from SimFHE, and their communication events from the
+  lowering in Section 4.3.
+- **Level manager:** bootstraps go where Cerium puts them (default), or automatically
+  where a ciphertext runs out of levels (as in DaCapo).
+- **Scale:**
+  - One block is built once.
+  - Identical calls are costed once and carry a repeat count.
+  - 32 blocks are 32 copies of one block's trace.
+- **Multi-GPU mapping:**
+  - `cerium`: the per-function stream table from Cerium's code.
+  - `limb_only`: every function split by limb over all P GPUs.
+  - `task_only`: whole ciphertexts per GPU.
+  - `hybrid`.
+
+  Moving data between phases becomes collectives on the topology of Section 5.
+- **Host link:**
+  - Weights per block = the sum over matrices of plaintexts x level x $2T$ x 4 bytes.
+  - They are streamed over a per-GPU host-link resource, prefetched one block ahead (a
+    knob), and overlap compute.
+
+### 6.4 Knobs
+
+These join the tables in Section 7.5.
+
+| Knob | Default | Range | Tests |
+|---|---|---|---|
+| `model` | `bert_base` | `bert_base`, `llama3_8b`, `llama2_7b`, `gpt2_small`, custom | model size |
+| `seq_len` | 128 | 32-512 | attention grows with the square of sequence length |
+| `layers_simulated` | 1 (repeated) | 1 to all | simulator runtime |
+| `cols_per_ct` | 256 | 128-1024 | packing |
+| `bsgs` | (16, 16) | other splits | rotations vs plaintext multiplications |
+| `approx` | Cerium | Cerium, NEXUS-like, MOAI-like | cost of nonlinear functions |
+| `bootstrap_kind`, `paired` | b33/b35, paired | b33, b35; paired or single | bootstrap cost |
+| `placement` | cerium | cerium, auto | bootstrap count |
+| `mapping` | cerium | cerium, limb_only, task_only, hybrid | parallelization and traffic mix |
+| `weights` | host-streamed for Llama, on GPU for BERT | gpu, host_streamed | host-link traffic |
+| `plaintext_compression` | on | on, off | about 100x weight footprint |
+| `phase` | prefill | prefill, decode (what-if) | encrypted KV cache, listed as future work in Cerium |
+
+### 6.5 Validation targets
+
+- **Exact:** bootstrap counts (184 per Llama block, 83 per BERT layer, so 5,888 and
+  997); plaintext counts per weight matrix.
+- **Order of magnitude:**
+  - weight footprint (982 GB and 16.6 GB);
+  - runtime trend against Cerium Table 1 (BERT 28.3 / 19.6 / 10.8 / 8.8 s; Llama
+    241 / 147 / 71 / 43 s on 1/2/4/8 B200);
+  - key switches per BERT layer within the 834 to 1,874 range of the systems that MOAI
+    compares.
+
+### 6.6 Experiments (E8)
+
+- **E8a:** per-block breakdown by function (ops, key switches, bootstraps, bytes per
+  link) for a BERT layer and a Llama block, at P = 1 to 8.
+- **E8b:** traffic mix (limb-level collectives in bootstraps, moving ciphertexts between
+  phases, host weight streaming) and which link saturates first.
+- **E8c:** scaling with sequence length (64 to 512) and model (BERT, GPT-2, Llama-2-7B,
+  Llama-3-8B).
+- **E8d:** the computable switch (F1-F4) on an LLM block vs on a bootstrap; mappings
+  compared (cerium, limb_only, task_only) at P = 4, 8 and 16.
+- **E8e (what-if):** one decode step with an encrypted KV cache.
 
 ---
 
@@ -765,7 +949,7 @@ Each study is a small JSON file (baseline name + overrides), so a figure is
 | E5 | Computable switch, features F1-F4 | Fg, Fe, Ff |
 | E6 | Confidential-computing mode vs "FHE flows exempt" | Fl, Fg |
 | E7 | Switch buffer and incast (packet-level) | Fk, Fe |
-| E8 | One BERT layer and one Llama block, including host-to-GPU weight streaming | Fa, Fc, Fe |
+| E8 | BERT layer and Llama block: breakdown, traffic mix, scaling, switch and mapping (E8a-E8e, Section 6.6) | Fa, Fc, Fe, Fg |
 
 ---
 
@@ -775,7 +959,8 @@ Each study is a small JSON file (baseline name + overrides), so a figure is
 |---|---|---|
 | **A: presentation-ready** | `simfhe/multigpu/` (params, limbs, events, lowering), key-switch and bootstrap builders; analytic network model with ring / multicast / reduce; confidential-computing knob; `simfhe/obs/` interval log, run directory, Perfetto timeline, sweep runner and figures Fa-Fd, Fg, Fh, Fn; E1, E2, E3 (rough), E5 and E6 (analytic) | **Dec 3** final presentation |
 | B: packet level | `netsim/packet.py` + `switch.py` buffer model; L2 metrics (queues, packet latency, switch buffer), figures Fe, Fi-Fk; E4, E7; packet log | after Dec 3 |
-| C: LLM workloads | BERT attention/FFN and Llama block builders following `bert_cerium.py` / `llama_cerium.py`; host link; E8; repeat counts for scale | later |
+| C0 (stretch for A) | op and bootstrap counts only (no timing) for a BERT layer and a Llama block, checked against 83 and 184 | before Dec 3 if time allows |
+| C: LLM workloads | full builders of Section 6.3 with traffic, mappings and the host link; E8 | after Dec 3 |
 | D (optional): cross-check | export Chakra execution traces and run them in ASTRA-sim; read Cerium's per-GPU instruction files (`.comm_size`, `.comm_num_limbs`; `cuda_kernel.cc:1859-1890`) as reference traces | only if time allows; needs a Linux machine with Docker |
 
 Suggested order for A:
@@ -821,3 +1006,16 @@ Suggested order for A:
   timing for Ring, Switch and FullyConnected.
 - SimAI, <https://github.com/aliyun/SimAI>: NCCL-like algorithm choice and an NVLS
   bandwidth model on top of ASTRA-sim and ns-3; NVSwitch nodes in its ns-3 topologies.
+- FHE transformer systems (Section 6.2):
+  NEXUS <https://eprint.iacr.org/2024/136>,
+  THOR <https://eprint.iacr.org/2024/1881>,
+  Powerformer <https://aclanthology.org/2025.acl-long.543.pdf>,
+  Rho et al. <https://arxiv.org/abs/2410.02486>,
+  Cinnamon <https://sidjay10.github.io/resources/papers/2025_Cinnamon.pdf>,
+  MOAI <https://arxiv.org/abs/2611.13641>,
+  THEMIS <https://arxiv.org/abs/2609.12378>,
+  Sylph <https://arxiv.org/abs/2601.18511>.
+- Hybrid HE+MPC: BOLT <https://eprint.iacr.org/2023/1893>, BumbleBee (NDSS '25).
+- Bootstrap placement and cost models: DaCapo (USENIX Security '24), Orion (ASPLOS '25),
+  Fhelipe (PLDI '24).
+- Model shapes: Hugging Face config files of Llama-3-8B, Llama-2-7B, BERT-base and GPT-2.
