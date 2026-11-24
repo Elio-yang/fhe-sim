@@ -24,7 +24,7 @@ pythonpath = ["."]
 
 [tool.ruff]
 line-length = 88
-extend-exclude = ["prototypes"]
+extend-exclude = ["prototypes", "simfhe/multigpu/_cerium_digit_tables.py"]
 
 [tool.ruff.lint]
 select = ["E9", "F", "B"]

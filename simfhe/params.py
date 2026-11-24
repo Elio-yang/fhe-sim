@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from functools import total_ordering
 from math import ceil, log2
+from typing import Optional
 
 
 @total_ordering
@@ -44,6 +45,11 @@ class PolyContext:
     logN: int
     dnum: int  # number of digits in key switching
     limbs: int
+    # Bytes used to store one coefficient of one limb. None (the default) keeps the
+    # original model of logq / 8 bytes, i.e. densely packed bits, so every existing
+    # result is unchanged. Real GPU libraries store each residue in a machine word:
+    # Cerium keeps 28-bit primes in 4-byte words (word_bytes=4).
+    word_bytes: Optional[int] = None
 
     @property
     def N(self):
@@ -56,10 +62,12 @@ class PolyContext:
 
     @property
     def size_in_bytes(self):
-        return self.N * self.limbs * self.logq / 8
+        if self.word_bytes is None:
+            return self.N * self.limbs * self.logq / 8
+        return self.N * self.limbs * self.word_bytes
 
     def _copy(self, new_limbs: int):
-        return PolyContext(self.logq, self.logN, self.dnum, new_limbs)
+        return PolyContext(self.logq, self.logN, self.dnum, new_limbs, self.word_bytes)
 
     def basis_convert(self, new_limbs):
         return self._copy(new_limbs)

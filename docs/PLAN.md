@@ -141,8 +141,13 @@ and in the `device_utils.cu` padding code).
   - For AllReduce, m is the destination's full limb count.
 - **Ranks with fewer limbs send zeros.** In a rescale, the dropped limb lives on one
   GPU, yet every rank sends a full chunk, so $(P-1)/P$ of the AllGather is padding.
-- (verified) Each collective carries at most **64 limbs per rank**, the size of the staging buffer
-  (`runtime/execution/evaluator.cpp:49-53`).
+- (verified) The staging buffer holds **64 limbs per rank** (N * 64 * P words,
+  `runtime/execution/evaluator.cpp:49-53`), and debug builds assert
+  `size < NCCL_BUFFER_MAX_LIMBS` (64): on the P * m gathered slots for AllGather
+  (`:1186,1213`), on the m output slots for ReduceScatter and AllReduce (`:1293,1408`).
+  Cerium never splits a collective; release builds (the default) compile the asserts
+  out. The simulator's knob `max_limbs_per_collective` defaults to 63 limbs per rank,
+  and splitting a larger call (`cap_policy = split`) is our assumption.
 - Independent collectives with the same opcode are merged into one call by horizontal
   fusion (`kernel_instruction.h:2358-2372`).
 
@@ -185,8 +190,13 @@ collective also costs several us of synchronization on top (Section 4.7).
 - **Broadcast keys:** the Q part is split by limb across GPUs; the special part is copied
   on every GPU.
 - **Aggregation keys:** split by digit, so each GPU stores the keys for its own digits.
-  - Number of digits: dnum = 4 for broadcast at L = 51; 8 global digits for aggregation
-    on 8 GPUs (`keyswitch_digits.cc`).
+  - Number of digits (verified, `keyswitch_digits.cc`, which returns
+    (dnum_glo, dnum_loc); K = ceil(ceil(L / dnum_loc) / dnum_glo) special limbs,
+    `compiler_keyswitch.cc:69-99,199-227`). At L = 51:
+    - broadcast: (1, 4), so dnum = 4 and K = 13, for every P and sub-group size;
+    - aggregation: (8, 1) on 8 GPUs, so 8 global digits and K = 7 (only at P = 8);
+      (4, 1) at P = 4 and (2, 2) at P = 2, both K = 13; (16, 1) at P = 16, K = 4.
+    The full tables are in `simfhe/multigpu/_cerium_digit_tables.py`.
   - Keys are loaded once at setup (`function_io.cpp:778-821`) and never streamed during a
     run.
 - **Host-to-GPU traffic during a run:** only Llama's plaintext weights. They are 982 GB
@@ -905,7 +915,7 @@ as-implemented" baseline.
 | `collective_fusion` | on | on/off | fewer, larger messages |
 | `serialize_collectives` | on (as-implemented) | on/off | cost of the shared staging buffer |
 | `zero_padding` | on | on/off | wasted bytes |
-| `max_limbs_per_collective` | 64 | 8 to unlimited | message splitting |
+| `max_limbs_per_collective` | 63 (Cerium's assert, Section 2.4) | 8 to unlimited | message splitting |
 | `comm_segments` (split long collectives, paper Section 4.7.2) | 1 | 1-16 | overlap granularity |
 | `comm_issue` | as early as possible | in program order | value of reordering |
 | `limb_placement` | round-robin | blocked | traffic locality |
