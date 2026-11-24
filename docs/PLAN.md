@@ -378,6 +378,44 @@ tests/test_multigpu_sizes.py    # checks the worked-sizes table in Section 2.4
 tests/test_obs_invariants.py    # conservation checks (Section 7.6)
 ```
 
+### 4.10 Workload inputs and configuration
+
+Three ways to describe a workload, all converted into one internal event graph (per-GPU
+compute and collectives with dependencies), so the network, switch and observability
+layers never depend on where a workload came from:
+
+| Entry point | Level | Use | Format |
+|---|---|---|---|
+| Builder API | CKKS ops | FHE workloads in Python (key switch, bootstrap, BERT/Llama, new models) | Python functions |
+| Op trace | CKKS ops | replay or edit a workload without code; import from other FHE tools | JSON Lines, one op per line |
+| Collective trace | collectives | non-FHE workloads (CC LLM training, MPC openings); Cerium's real logs | JSON Lines, or Chakra ET |
+
+Op traces and builders go through the FHE lowering; collective traces skip it.
+
+```json
+{"id": 12, "op": "rotate", "limbs": 34, "ks": "broadcast", "count": 15, "group": "all", "deps": [11], "scope": "CTS.2"}
+{"id": 7, "coll": "allgather", "bytes_per_rank": 1835008, "real_bytes": 262144, "group": [0,1,2,3,4,5,6,7], "deps": [6]}
+```
+
+Configuration is split as in ASTRA-sim into what runs, on what machine, and how:
+
+```yaml
+workload: {type: transformer, model: llama3_8b, seq_len: 128, mapping: cerium}
+system:
+  gpus: 8
+  topology: b200x8
+  collective_algorithm: {allgather: ring, reducescatter: switch}
+  switch: {F1: true, F2: true, F3: false, F4: false}
+  security: {cc_mode: false, fhe_flows_exempt: false}
+run:
+  fidelity: L1
+  out: results/llama_p8
+  sweep: {system.gpus: [2, 4, 8], system.switch.F2: [false, true]}
+```
+
+Run with `python -m simfhe.run <config.yaml>`. Input is YAML (adds PyYAML); every run
+writes its fully resolved config as JSON next to its results.
+
 ---
 
 ## 5. Topologies and collective algorithms
@@ -955,19 +993,65 @@ Each study is a small JSON file (baseline name + overrides), so a figure is
 
 ## 9. Milestones
 
-| Milestone | Scope | Target |
-|---|---|---|
-| **A: presentation-ready** | `simfhe/multigpu/` (params, limbs, events, lowering), key-switch and bootstrap builders; analytic network model with ring / multicast / reduce; confidential-computing knob; `simfhe/obs/` interval log, run directory, Perfetto timeline, sweep runner and figures Fa-Fd, Fg, Fh, Fn; E1, E2, E3 (rough), E5 and E6 (analytic) | **Dec 3** final presentation |
-| B: packet level | `netsim/packet.py` + `switch.py` buffer model; L2 metrics (queues, packet latency, switch buffer), figures Fe, Fi-Fk; E4, E7; packet log | after Dec 3 |
-| C0 (stretch for A) | op and bootstrap counts only (no timing) for a BERT layer and a Llama block, checked against 83 and 184 | before Dec 3 if time allows |
-| C: LLM workloads | full builders of Section 6.3 with traffic, mappings and the host link; E8 | after Dec 3 |
-| D (optional): cross-check | export Chakra execution traces and run them in ASTRA-sim; read Cerium's per-GPU instruction files (`.comm_size`, `.comm_num_limbs`; `cuda_kernel.cc:1859-1890`) as reference traces | only if time allows; needs a Linux machine with Docker |
+Work the steps in order. Each step ends with tests, a `docs/STATUS.md` entry, a commit
+and a review request (see `docs/WORKFLOW.md`).
 
-Suggested order for A:
-- Nov 24-25: parameters, events, key-switch and rescale lowering, and size tests (Section 2.4).
-- Nov 27-29: bootstrap builder, analytic model, switch features.
-- Nov 30-Dec 1: experiments and figures.
-- Dec 2: slides.
+**Milestone A: presentation-ready (Nov 24 to Dec 2; presentation Dec 3)**
+
+| Step | Build | Done when | Feeds |
+|---|---|---|---|
+| A1 | Foundations (`simfhe/multigpu/`): Cerium parameter preset, optional word-size field on `PolyContext` (default keeps `logq/8`, so old results are unchanged), limb $i$ on GPU $i \bmod P$, message-size and padding rules (Section 2.4), compute and communication event records | Section 2.4 table reproduced exactly by tests; all existing tests still pass | report Table 2 |
+| A2 | Lowering: broadcast and aggregation key switch, rescale, ModRaise into per-GPU compute (SimFHE costs at the local limb count) plus collectives (Section 4.3) | one key switch at $P$ = 2/4/8 gives the expected collectives and bytes | E1 |
+| A3 | Analytic network model L1 (`simfhe/netsim/`): ring, direct and switch (F1-F4) algorithms, NCCL latency constants (Section 5.3), bytes per link, CC knob | hand-checked collective times match NCCL's formula | E5, E6 |
+| A4 | Scheduler and observability core (`simfhe/obs/`): compute and comm streams per GPU, Cerium's serialized-collectives knob, interval log, summary metrics, Perfetto timeline, invariant tests (Section 7.6) | breakdowns sum to the makespan; bytes are conserved | all figures |
+| A5 | Config and runner: YAML workload / system / run files, `python -m simfhe.run`, sweep runner, trace dump (Section 4.10) | one config file reproduces a run | sweeps |
+| A6 | Bootstrap builder replaying Cerium's stage lists, EvalMod as 2 streams of $P/2$ GPUs | runs at $P$ = 1/2/4/8 | E2, E3 |
+| A7 | Experiments and figures: E1, E2, E3 (sanity check against Cerium), E5 (switch ladder), E6 (CC, analytic) | plots generated from run directories under `results/` | report Figures 4-6, H1-H5 |
+| A8 | Stretch: op and bootstrap counts for a BERT layer and a Llama block | 83 and 184 match | Q4 preview |
+| A9 | Report hand-off for the presentation | results marked report-ready | report |
+
+**Milestone B: topology and contention (after Dec 3)**
+
+| Step | Build | Done when | Feeds |
+|---|---|---|---|
+| B1 | Topology presets and building blocks (switch, mesh, ring, PCIe, two-level), $P$ up to 64; halving-doubling, tree and hierarchical algorithms; NCCL-like algorithm choice (Section 5) | busBW curves resemble nccl-tests | E4 |
+| B2 | Chunk-level congestion-aware model L1.5 (FIFO link queues) | agrees with L1 when there is no contention | EvalMod-stream contention |
+| B3 | E4 topology study (E4a-E4e, Section 5.5) | figures for Q2 | report Q2 |
+
+**Milestone C: LLM workloads**
+
+| Step | Build | Done when | Feeds |
+|---|---|---|---|
+| C1 | Transformer builders (Section 6.3): model, packing and approximation configs; BERT-Base, Llama-3-8B, Llama-2-7B, GPT-2 presets | bootstrap counts 83 / 184 exact | |
+| C2 | GPU mappings (cerium, limb_only, task_only, hybrid); ciphertext movement between phases as collectives | traffic matches hand counts | |
+| C3 | Host link: weight streaming with compressed plaintexts, prefetch one block ahead | about 29 GB per Llama block | |
+| C4 | E8 experiments (E8a-E8e, Section 6.6) | figures for Q4 | report Q4 |
+
+**Milestone D: packet level and switch hardware**
+
+| Step | Build | Done when | Feeds |
+|---|---|---|---|
+| D1 | Packet-level DES L2: packets, per-port queues, credit flow control, packet log | agrees with L1.5 on bytes and trends | |
+| D2 | Switch hardware model: reduction buffer, adder throughput, multicast group table | buffer occupancy reported per run | |
+| D3 | E7: buffer vs arrival skew, MTU, incast | switch-sizing figure | report Q3 |
+
+**Milestone E: workload inputs and cross-checks**
+
+| Step | Build | Feeds |
+|---|---|---|
+| E1 | Replay op traces (JSON Lines) through the FHE lowering | workloads without code |
+| E2 | Replay collective traces directly (no FHE lowering) | non-FHE workloads |
+| E3 | Chakra import and export; run our FHE traces in ASTRA-sim and its LLM traces on our switch model | cross-check |
+| E4 | Import Cerium's per-GPU instruction files (`.comm_size`, `.comm_num_limbs`) | ground-truth traffic |
+
+**Milestone F: extensions (future work in the report)**
+
+- Other secure workloads via collective traces: LLM training under CC, MPC share openings,
+  masked aggregation.
+- Scale-out: NICs and InfiniBand SHARP; multi-server topologies.
+- Decode with an encrypted KV cache; continuous batching of encrypted requests.
+- F5: partial basis conversion inside the switch.
+- Integrity: detecting a faulty switch, e.g. spot-checking its sums on the GPUs.
 
 ---
 
