@@ -5,3 +5,5 @@ __pycache__/
 .ruff_cache/
 # Output of experiments/benchmarks.py
 data/
+# The report is a separate (Overleaf) git repository
+project-report/
