@@ -4,6 +4,51 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-24 18:47  A2  Lowering: key switching, rescale, ModRaise  [done]
+- Implemented:
+  - `simfhe/multigpu/lowering.py`: a `Trace` builder with ids, hierarchical scopes, and
+    cached SimFHE op counts.
+  - Lowering functions, each emitting per-GPU ComputeEvents and the group CommEvents:
+    - `bcast_ks`: rotation or relinearization, optionally hoisted over n baby steps;
+    - `agg_ks` over g giant steps;
+    - `rescale` and double rescale;
+    - `modraise`.
+  - Kernel sequences follow Cerium's compiler: `keyswitch_ciphertext_impl`, and
+    `bsgs_giantstep_accumulate_keyswitch_iterations` on its "#if 1" path (ModDown, then
+    ReduceScatter).
+  - Limb sets follow terms.h: Par, Usp, Ext, PaE, ExC.
+  - Cost model:
+    - Op counts come from SimFHE primitives at the limb counts each GPU works on.
+    - HBM bytes come from a kernel IO model (each kernel reads its inputs and writes
+      its outputs once, plus key reads).
+    - Each ComputeEvent records the number of kernel launches it represents.
+  - `experiments/table2_sizes.py` computes Table 2 (PLAN 2.4) through the lowering
+    path and writes results/table2_sizes/.
+- Files:
+  - simfhe/multigpu/lowering.py, simfhe/multigpu/__init__.py
+  - experiments/table2_sizes.py
+  - tests/test_lowering.py, tests/test_table2_experiment.py
+- Tests: pytest: 102 passed, 1 skipped (the CERIUM_SRC table check).
+- Experiments: `python -m experiments.table2_sizes` writes results/table2_sizes/
+  (table2.csv, summary.json, config.json, command.txt). At P = 8:
+  - bcast KS: ring 12.25 MiB per GPU, 8.9% zeros; multicast 1.75 MiB.
+  - agg KS: ring 24.5 MiB each way in 7 steps; switch reduce receives 3.5 MiB in
+    1 step.
+  - rescale: ring 3.5 MiB, 87.5% zeros; with F1 + F4 only the owner sends, 0.5 MiB.
+- Key numbers, compute side (op counts only, not yet time):
+  - At P = 1, broadcast KS ops match SimFHE's `evaluator.key_switch` to within 0.5%
+    (L = 51, dnum = 4, K = 13).
+  - Per-GPU KS ops fall only 3.3x from P = 1 to P = 8, because the K special limbs are
+    computed on every GPU. Aggregation KS runs its ModDown over all 51 limbs on every
+    GPU.
+- Report-ready: yes: Table 2 -> results/table2_sizes/
+- Commit: this entry's code commit, then a results commit (hashes in the next entry)
+- Open issues / next:
+  - The AllReduce merge (Fig. 8 rewrite, `allreduce_merge` knob) needs operation
+    sequences, so it comes with the bootstrap builder (A6).
+  - Baby-step plaintext multiply-accumulate is part of BSGS (A6).
+  - Next step: A3 (analytic network model L1).
+
 ## 2026-11-24 18:20  A1  Foundations: Cerium preset, limb layout, sizes, events  [done]
 - Implemented:
   - `PolyContext.word_bytes`, optional. The default `None` keeps N * limbs * logq / 8;
