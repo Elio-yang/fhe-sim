@@ -168,6 +168,12 @@ collective also costs several us of synchronization on top (Section 4.7).
   (`blocking=0, collnetEnable=1, minCTAs=32`) but the communicator constructor passes
   `nullptr` instead (`nccl_ops.cuh:52-54`). So NCCL defaults apply, and **CollNet
   (in-network reduction) is not enabled**.
+- (verified in NCCL 2.32) **NVLS might still be used.** NCCL's NVLS path accepts
+  `uint32` and `int32` Sum (`ncclNvlsSupported`, `src/include/device.h`), and
+  `NCCL_NVLS_ENABLE` defaults to auto. So on H100/B200 servers, Cerium's AllReduce and
+  ReduceScatter calls could already be reduced inside the NVSwitch whenever NCCL's
+  tuner predicts that is faster. Only a real run (`NCCL_DEBUG=INFO`) would show it; the
+  simulator treats it as a knob.
 - **Communication uses GPU cores.** NCCL kernels occupy SMs that FHE kernels could
   otherwise use. An in-switch reduction would free that capacity.
 
@@ -206,7 +212,7 @@ collective also costs several us of synchronization on top (Section 4.7).
 |---|---|---|
 | Per-operation cost | Yes: modular ops + DRAM bytes, for one device | keep; reuse as the per-GPU compute cost |
 | Parameters | 50-bit limbs; `size_in_bytes = N*limbs*logq/8` | Cerium preset: N = 2^16, 28-bit primes stored in **4-byte words**, L = 51, separate CoeffToSlot and SlotToCoeff stage counts |
-| Time | No: counts only; cycle fields are dropped when costs are summed (`perf_counter.py:109`) | rough roofline time per kernel, sanity-checked against Cerium |
+| Time | No: counts and cycle estimates only (cycle totals now sum correctly) | rough roofline time per kernel, sanity-checked against Cerium |
 | Multi-GPU | No | limb ownership `i % P`, task subgroups, communication events |
 | Network | No | topology, collective algorithms, analytic and packet-level models, switch features |
 | Scale | one tree node per call (~7.6K per bootstrap) | event traces with repeat counts (BERT/Llama come later) |
@@ -231,7 +237,7 @@ collective also costs several us of synchronization on top (Section 4.7).
    overlap, plus optional "as implemented" rules (serialized collectives, staging copies).
 6. **Outputs:** one interval log plus a per-run directory (config, summary,
    per-collective, per-link, switch, timeline). Figures and sweeps are built from it
-   (Section 5).
+   (Section 7).
 
 ### 4.2 Event and packet formats
 
@@ -264,8 +270,8 @@ The `kind` field directly answers "what can the switch see?" for each packet.
 
 The bootstrap builder follows `bootstrap_32K/bootstrap.py`, using its exact baby/giant
 step lists for each stage, with EvalMod in 2 streams of P/2 GPUs. Compute cost per event
-comes from the existing SimFHE functions (`evaluator.py`), evaluated at the local limb
-count.
+comes from the existing SimFHE functions (`simfhe/evaluator.py`), evaluated at the local
+limb count.
 
 ### 4.4 Compute-time model
 
@@ -280,10 +286,18 @@ count.
 
 ### 4.5 Network models
 
+Three levels of detail, all writing the same output tables (Section 5.3 gives the
+formulas and constants):
+
 - **L1 analytic (Milestone A).** For each collective and algorithm, compute the bytes on
   each link and the number of steps.
   - Time = steps $\cdot \alpha$ + (bytes on the busiest link) / $\beta$, plus per-collective synchronization.
   - This is fast enough for sweeps.
+- **L1.5 chunk-level, congestion-aware.** Collectives are expanded into chunks that walk
+  a route; each link is a first-in-first-out queue and every hop costs
+  latency + size / bandwidth (as in ASTRA-sim's congestion-aware backend). This captures
+  contention between collectives that run at the same time, such as EvalMod's two
+  streams, without packet-level cost.
 - **L2 packet-level (Milestone B).**
   - A discrete-event simulator built on `heapq`, with no extra dependency.
   - Messages are split into packets (MTU is a knob). Each port has an output queue with
@@ -291,13 +305,10 @@ count.
   - Records per-link and per-port time series, queue occupancy, packet latency, and a
     packet log (CSV).
 
-### 4.6 Topologies (presets plus knobs)
+### 4.6 Topologies
 
-- **8-GPU NVSwitch server (B200, H100):** modeled as one logical switch with a
-  per-GPU aggregate link. Real systems use several switch chips; that's left as a knob.
-- **4-GPU direct NVLink:** fully connected, no switch.
-- **PCIe only:** a tree through the host. This is the low-bandwidth baseline.
-- **Host link** (PCIe/C2C): for Llama weight streaming, in Milestone C.
+See Section 5: building blocks, presets for 2 to 16+ GPUs, collective algorithms and
+their knobs.
 
 ### 4.7 The computable switch
 
@@ -329,43 +340,200 @@ L2.
   Cerium's threat model treats as public. The switch could still **corrupt** sums.
   Integrity is out of scope, as it is in Cerium.
 
-### 4.9 Code layout (new; existing files untouched)
+### 4.9 Code layout
+
+New packages go under `simfhe/`, next to the existing single-GPU model, which stays
+unchanged and keeps supplying per-operation costs.
 
 ```
-multigpu/
-  cerium_params.py     # N=2^16, 28-bit primes / 4-byte words, L=51, dnum and K tables, P in {1,2,4,8}
-  limbs.py             # ownership i % P, chunk size m, padding, prime ids
-  events.py            # ComputeEvent, CommEvent, Packet; JSON/CSV writers
-  lowering.py          # bcast_ks, agg_ks, rescale, double_rescale, modraise, AllReduce merge
-  workloads/keyswitch.py, workloads/bootstrap_cerium.py
-netsim/
-  topology.py          # NVSwitch star (B200/H100), 4-GPU mesh, PCIe tree
-  collectives.py       # ring / direct / switch_multicast / switch_reduce; produces transfers and steps
-  analytic.py          # alpha-beta timing + list scheduler (compute stream, comm stream)
-  packet.py            # Milestone B: discrete-event packet model
-  switch.py            # forward, multicast, reduce (int add / mod-aware), buffer accounting
-  security.py          # link encryption cost, NVLS availability, payload classification
-obs/
-  log.py               # the interval log: every busy interval and counter sample
-  metrics.py           # all metrics in Section 5.2, computed from the log after the run
-  export.py            # run directory: config.json, summary.json, *.csv, timeline.json (Perfetto)
-  plots.py             # the standard figures in Section 5.4 (matplotlib)
-  sweep.py             # config grid, many runs, one sweep.csv; one-at-a-time, 2-D grids, tornado
+simfhe/
+  multigpu/
+    cerium_params.py   # N=2^16, 28-bit primes / 4-byte words, L=51, dnum and K tables, P in {1,2,4,8,16}
+    limbs.py           # ownership i % P, chunk size m, padding, prime ids
+    events.py          # ComputeEvent, CommEvent, Packet; JSON/CSV writers
+    lowering.py        # bcast_ks, agg_ks, rescale, double_rescale, modraise, AllReduce merge
+  netsim/
+    topology.py        # building blocks and presets (Section 5.1)
+    collectives.py     # algorithms (Section 5.2); produces transfers and steps
+    analytic.py        # L1 alpha-beta timing + list scheduler (compute stream, comm stream)
+    chunked.py         # L1.5 congestion-aware chunk model
+    packet.py          # L2 discrete-event packet model (Milestone B)
+    switch.py          # forward, multicast, reduce (int add / mod-aware), buffer accounting
+    security.py        # link encryption cost, NVLS availability, payload classification
+  obs/
+    log.py             # the interval log: every busy interval and counter sample
+    metrics.py         # all metrics in Section 7.2, computed from the log after the run
+    export.py          # run directory: config.json, summary.json, *.csv, timeline.json (Perfetto)
+    plots.py           # the standard figures in Section 7.4 (matplotlib)
+    sweep.py           # config grid, many runs, one sweep.csv; one-at-a-time, 2-D grids, tornado
+  workloads/
+    keyswitch_mg.py, bootstrap_cerium.py   # multi-GPU builders (Milestone A)
+    transformer.py                         # BERT / Llama builders (Section 6)
 configs/baseline_*.json         # named baselines (e.g. 8-GPU B200-like, bootstrap, as-implemented)
 experiments/e1_*.py to e8_*.py
 tests/test_multigpu_sizes.py    # checks the worked-sizes table in Section 2.4
-tests/test_obs_invariants.py    # conservation checks (Section 5.6)
+tests/test_obs_invariants.py    # conservation checks (Section 7.6)
 ```
 
 ---
 
-## 5. Observability: metrics, outputs, figures, knobs
+## 5. Topologies and collective algorithms
+
+Goal: run the same FHE trace on 2, 4, 8, 16 or more GPUs with different fabrics and
+collective algorithms, to see how topology changes what the collectives cost and what a
+computable switch is worth.
+
+Sources read in this session (Section 11): NCCL 2.32 (tuning model and topology code),
+nccl-tests (bandwidth definitions), ASTRA-sim (collective algorithms, analytical network
+backend) and SimAI (NVLS model). "(verified)" means checked in the source.
+
+### 5.1 Building blocks and presets
+
+As in ASTRA-sim, a topology is a list of dimensions. Each dimension is one building block
+with its own size, link bandwidth and latency, so two 8-GPU servers form
+`[Switch(8), Switch(2)]`.
+
+| Block | Hops between two GPUs | Typical system | Notes |
+|---|---|---|---|
+| Switch | 2: GPU, switch, GPU (verified, ASTRA-sim) | NVSwitch in DGX/HGX H100 and B200 | the only block where switch features F1-F5 apply |
+| FullyConnected | 1 (verified) | direct NVLink mesh, e.g. 4 GPUs | each GPU's bandwidth is split over its $P-1$ peers |
+| Ring | the shorter way around, $\min(d, P-d)$ (verified) | NVLink rings; a 2-D torus is `[Ring, Ring]` | many hops, no switch |
+| PCIe tree | 2 to 4, through PCIe switches and the host bridge | PCIe-only servers | low-bandwidth baseline; also the host link |
+
+Presets (every value is a knob; bandwidth is per GPU per direction):
+
+| Preset | Shape | Link bandwidth | Notes |
+|---|---|---|---|
+| `b200x8` | Switch(8) | 900 GB/s nominal (18 NVLink 5 links); NCCL assumes 40.1 GB/s per link, about 720 GB/s | default |
+| `h100x8` | Switch(8) | 450 GB/s nominal (18 NVLink 4 links); NCCL assumes 20.6 GB/s per link, about 370 GB/s | |
+| `mesh4` | FullyConnected(4) | each pair gets a share of the GPU's NVLink bandwidth | no switch |
+| `ring8` | Ring(8) | one link to each neighbor | worst case for hop count |
+| `pcie8` | PCIe tree | about 64 GB/s nominal for Gen5 x16; NCCL derives 48 GB/s | low-bandwidth baseline |
+| `b200x16` | `[Switch(8), Switch(2)]` | NVLink inside a server; about 50 GB/s per GPU NIC (400 Gb/s) between servers | scale-out, context only |
+| `nvl16`, `nvl32`, `nvl64` | Switch(16/32/64) | as `b200x8` | what-if: one larger NVLink domain |
+
+GPU sub-groups (Cerium's `CeriumStream` and `Partition`) are aligned contiguous blocks of
+$P/2, P/4, \ldots$ GPUs (verified, `nccl_ops.cu`). A `group_placement` knob also allows
+strided groups, which matters once a group spans servers or ring segments.
+
+### 5.2 Collective algorithms
+
+$P$ is the number of GPUs in the group. $S$ is the collective's full buffer, as
+nccl-tests defines it: the gathered output for AllGather, the full input for
+ReduceScatter, and the buffer for AllReduce. "Send" and "recv" are bytes per GPU.
+
+| Algorithm | AllGather | ReduceScatter | AllReduce | Needs |
+|---|---|---|---|---|
+| Ring | $P-1$ steps; send = recv = $(P-1)S/P$ | as AllGather | $2(P-1)$ steps; send = recv = $2(P-1)S/P$ | any topology |
+| Direct (one shot) | 1 step: $P-1$ concurrent sends of $S/P$ | as AllGather | ReduceScatter then AllGather: 2 steps | Switch or FullyConnected |
+| Halving-doubling | $\log_2 P$ steps; $(P-1)S/P$ | $\log_2 P$ steps; $(P-1)S/P$ | $2 \log_2 P$ steps; $2(P-1)S/P$ | $P$ a power of two |
+| Double binary tree | none | none | about $2 \log_2 P$ steps; each GPU sends about $S$, pipelined | AllReduce only |
+| Switch multicast (F1, like NVLS) | 1 step; send $S/P$, recv $(P-1)S/P$ | none | used together with F2 | Switch |
+| Switch reduce (F2/F3, like NVLS) | none | 1 step; send $(P-1)S/P$, recv $S/P$ | 2 steps (reduce, then multicast); send = recv = $S$ | Switch |
+| Hierarchical (ASTRA-sim `localBWAware`) | per dimension, in reverse order | per dimension | ReduceScatter inside servers, AllReduce across, AllGather inside | multi-dimensional topologies |
+
+Step counts follow NCCL's model (AllReduce $2(P-1)$, AllGather and ReduceScatter $P-1$;
+NVLS 2 and 1 steps) and ASTRA-sim's implementations of Ring, Direct, HalvingDoubling and
+DoubleBinaryTree (verified, `astraccl/native_collectives/collective_algorithm/`).
+AllToAll, not used by Cerium but common in LLM tensor layouts, is $P-1$ concurrent sends
+of $S/P$ with Direct, and relayed around the ring otherwise.
+
+Example: on an 8-GPU switch, switch reduce cuts each GPU's AllReduce traffic from $1.75S$
+to $S$ in each direction, and the step count from 14 to 2.
+
+### 5.3 Cost models and default constants
+
+The three levels of Section 4.5. The analytic level reuses NCCL's own tuning model, so
+its defaults trace back to a real library.
+
+- **NCCL time model** (verified, `src/tuning/tuning_general.cc`): time in us is
+  lat + $S$ / (1000 $\cdot$ algBW), where for Ring lat = baseLat + steps $\cdot$ hwLat
+  and algBW = busBW $\cdot P$ / steps, with busBW = per-channel bandwidth $\cdot$
+  channels.
+- **NVLS:** latency 25 us on NVLink; bandwidth = link bandwidth $\cdot$ efficiency
+  (Hopper 0.85, Blackwell 0.74), doubled for AllReduce (verified, `src/tuning/nvls.cc`,
+  `model.h`).
+- **Protocols** trade latency for bandwidth: LL gets 0.5 of the bandwidth, LL128 120/128,
+  Simple all of it (verified, `model.h`).
+- **Per message** (ASTRA-sim, congestion-unaware, verified): hops $\cdot$ latency +
+  size / bandwidth.
+- **Per chunk** (ASTRA-sim, congestion-aware, verified): links are first-in-first-out
+  queues; each hop costs latency + size / bandwidth.
+
+Default latencies in us (NCCL 2.32 `src/tuning/cost_model.cc`, verified), as
+LL / LL128 / Simple:
+
+| Algorithm | baseLat | hwLat, NVLink | hwLat, PCIe |
+|---|---|---|---|
+| Ring | 6.6 / 14.0 / 8.4 | 0.6 / 1.9 / 3.4 | 1.0 / 2.5 / 5.7 |
+| Tree | 6.8 / 14.0 / 8.4 | 0.6 / 1.25 / 4.0 | 1.0 / 1.9 / 4.0 |
+| NVLS | 0 | 25 (Simple only) | not available |
+
+Why this matters for FHE: an 8-GPU ring AllReduce with the Simple protocol has a fixed
+latency of 8.4 + 14 $\cdot$ 3.4 = 56 us, while the key-switching AllGather of Section 2.4
+moves 12.25 MiB, about 14 us at 900 GB/s. For FHE-sized messages the step count matters as
+much as the bandwidth, and that is exactly what switch features change.
+
+Bandwidth is reported both ways (verified, nccl-tests `doc/PERFORMANCE.md`):
+algBW = $S$ / time, and busBW = algBW $\cdot$ factor, where the factor is $2(P-1)/P$ for
+AllReduce, $(P-1)/P$ for AllGather, ReduceScatter and AllToAll, and 1 for Broadcast.
+
+Algorithm choice is a knob: `fixed` (one algorithm per collective type) or `nccl_like`
+(pick the lowest predicted time among the enabled algorithms and protocols, as NCCL's
+tuner does in `src/tuning/tuning.cc`).
+
+### 5.4 Topology and collective knobs
+
+These join the knob tables in Section 7.5.
+
+| Knob | Default | Range | Tests |
+|---|---|---|---|
+| `P` | 8 | 2, 4, 8, 16, 32, 64 | scaling; limb parallelism runs out near $P = L$ (51 limbs) |
+| `topology` | `b200x8` | presets above, or a custom list of dimensions | fabric shape |
+| `dims` | `[Switch(8)]` | list of (block, size, bandwidth, latency) | custom and hierarchical fabrics |
+| `link_bw_GBps`, `link_efficiency` | 900, 0.8 | 50-1800, 0.5-1 | bandwidth |
+| `links_per_gpu`, `switch_planes` | 18, 1 | 1-18, 1-4 | how NVLinks spread over several switch chips |
+| `hop_latency_us`, `switch_latency_ns` | NCCL constants above | 0.1-10 us, 100-1000 ns | latency |
+| `collective_algorithm` (per collective type) | ring | ring, direct, halving_doubling, tree, switch, hierarchical, nccl_like | algorithm choice |
+| `protocol` | simple | ll, ll128, simple | latency vs bandwidth |
+| `channels` | NCCL-like | 1-32 | parallelism inside one collective |
+| `chunk_bytes` | 512 KiB (one NCCL Simple step) | 4 KiB-4 MiB | pipelining granularity (L1.5, L2) |
+| `group_placement` | contiguous (Cerium) | contiguous, strided | whether sub-groups share links or servers |
+| `multi_dim_schedule` | baseline | baseline, local_bw_aware | hierarchical collectives |
+| `concurrent_collectives` | 1 per GPU (Cerium as implemented) | 1-8 | overlap between collectives |
+
+### 5.5 Questions for the topology study (experiment E4)
+
+- **E4a, bandwidth curves:** AllGather, ReduceScatter and AllReduce bandwidth vs message
+  size for each preset and algorithm at $P$ = 2 to 16, in nccl-tests style. Sanity check
+  against the NCCL model and published numbers such as the 185 GB/s 4-GPU B200 all-reduce.
+- **E4b, crossover maps:** the fastest algorithm for each ($P$, message size, topology),
+  with the message sizes of real FHE traces (E2) overlaid. Shows whether FHE traffic is
+  latency-bound or bandwidth-bound on each fabric.
+- **E4c, workload vs fabric:** bootstrap and transformer-block time and exposed
+  communication for each topology at equal total bandwidth (switch, mesh, ring, PCIe), and
+  as $P$ grows.
+- **E4d, switch vs bandwidth:** is a computable switch (F1-F3) worth more than extra link
+  bandwidth?
+- **E4e, scaling limit:** how far limb-level parallelism scales ($P$ up to about $L$)
+  before ciphertext-level parallelism is needed, and what that does to traffic.
+
+---
+
+## 6. Transformer and LLM workloads
+
+Research in progress (Cerium's BERT-Base and Llama3-8B implementations, and published FHE
+transformer systems). This section will specify the workload builders.
+
+---
+
+## 7. Observability: metrics, outputs, figures, knobs
 
 The simulator exists to be looked at. Every run should be able to answer "where did the
 time go, and where did the bytes go" at any level of detail, and every knob should be
 sweepable without code changes.
 
-### 5.1 Principles
+### 7.1 Principles
 
 - **One raw log, everything derived.** The scheduler and network write a single
   *interval log*:
@@ -388,7 +556,7 @@ sweepable without code changes.
 - **Cheap sweeps.** A sweep is a list of config overrides. It produces `sweep.csv` with one
   row per run: all knobs plus the headline metrics.
 
-### 5.2 Metrics catalog
+### 7.2 Metrics catalog
 
 **A. End to end (one value per run; `summary.json`)**
 
@@ -451,7 +619,7 @@ sweepable without code changes.
 - Collective counts per phase and operation.
 - **Traffic matrix:** bytes between each pair of GPUs, plus GPU-to-switch.
 
-### 5.3 Output files (one directory per run)
+### 7.3 Output files (one directory per run)
 
 | File | Contents | Main use |
 |---|---|---|
@@ -467,7 +635,7 @@ sweepable without code changes.
 | `packets.csv` | L2 only; off, sampled, or full | packet-level debugging and figures |
 | `sweep.csv` | one row per run of a sweep: knobs + headline metrics | sensitivity plots |
 
-### 5.4 Standard figures (`obs/plots.py`)
+### 7.4 Standard figures (`simfhe/obs/plots.py`)
 
 | ID | Figure | Built from |
 |---|---|---|
@@ -486,7 +654,7 @@ sweepable without code changes.
 | Fm | compute breakdown by kernel class (NTT, basis conversion, elementwise, automorphism) per phase | kernels |
 | Fn | predicted vs published bootstrap time at P = 1/2/4/8 (sanity check) | sweep + Cerium Table 1 |
 
-### 5.5 Knobs for sensitivity studies
+### 7.5 Knobs for sensitivity studies
 
 Every knob lives in one config dataclass, serialized to `config.json`, and can be set from
 the command line or a sweep file. Defaults describe an "8-GPU B200-like, Cerium
@@ -529,7 +697,7 @@ as-implemented" baseline.
 | `kernel_launch_us` | ~2 | 0-10 | launch overhead |
 | `comm_sm_fraction` | 0 | 0-0.3 | NCCL taking SMs away from compute |
 
-**Network and topology**
+**Network and topology** (the full topology and collective knob list is in Section 5.4)
 
 | Knob | Default | Range | Tests |
 |---|---|---|---|
@@ -566,16 +734,16 @@ as-implemented" baseline.
 **Simulation control:** `fidelity` (L1/L2), `time_bin_us`, `packet_log`
 (off/sampled/full), `seed`.
 
-**How sensitivity studies are run** (`obs/sweep.py`):
+**How sensitivity studies are run** (`simfhe/obs/sweep.py`):
 1. One knob at a time around a named baseline (Fh).
 2. Halve and double each knob, for a tornado chart (Fi).
 3. A few 2-D grids for interacting knobs (Fj).
 4. Cumulative on/off ladders for features and optimizations (Fg).
 
 Each study is a small JSON file (baseline name + overrides), so a figure is
-`python -m obs.sweep studies/<name>.json && python -m obs.plots <name>`.
+`python -m simfhe.obs.sweep studies/<name>.json && python -m simfhe.obs.plots <name>`.
 
-### 5.6 Keeping the numbers trustworthy
+### 7.6 Keeping the numbers trustworthy
 
 `tests/test_obs_invariants.py` checks conservation on every workload:
 - Bytes sent = bytes received + bytes absorbed by in-switch reduction.
@@ -586,14 +754,14 @@ Each study is a small JSON file (baseline name + overrides), so a figure is
 
 ---
 
-## 6. Experiments
+## 8. Experiments
 
 | # | Question | Main figures |
 |---|---|---|
 | E1 | Traffic of one key switch (broadcast vs aggregation) at P = 2/4/8 | Section 2.4 table, Fc, Ff |
 | E2 | Traffic profile of one bootstrap | Fa, Fb, Fc, Fd, Fe, Fm |
 | E3 | Sanity check: predicted bootstrap time at P = 1/2/4/8 vs Table 1; the Fig. 13a steps | Fn, Fa |
-| E4 | Topology and link sensitivity | Fh, Fi, Fj |
+| E4 | Topology, collective algorithm and GPU-count study (E4a-E4e, Section 5.5) | Fh, Fi, Fj, plus bandwidth curves and crossover maps |
 | E5 | Computable switch, features F1-F4 | Fg, Fe, Ff |
 | E6 | Confidential-computing mode vs "FHE flows exempt" | Fl, Fg |
 | E7 | Switch buffer and incast (packet-level) | Fk, Fe |
@@ -601,11 +769,11 @@ Each study is a small JSON file (baseline name + overrides), so a figure is
 
 ---
 
-## 7. Milestones
+## 9. Milestones
 
 | Milestone | Scope | Target |
 |---|---|---|
-| **A: presentation-ready** | `multigpu/` (params, limbs, events, lowering), key-switch and bootstrap builders; analytic network model with ring / multicast / reduce; confidential-computing knob; `obs/` interval log, run directory, Perfetto timeline, sweep runner and figures Fa-Fd, Fg, Fh, Fn; E1, E2, E3 (rough), E5 and E6 (analytic) | **Dec 3** final presentation |
+| **A: presentation-ready** | `simfhe/multigpu/` (params, limbs, events, lowering), key-switch and bootstrap builders; analytic network model with ring / multicast / reduce; confidential-computing knob; `simfhe/obs/` interval log, run directory, Perfetto timeline, sweep runner and figures Fa-Fd, Fg, Fh, Fn; E1, E2, E3 (rough), E5 and E6 (analytic) | **Dec 3** final presentation |
 | B: packet level | `netsim/packet.py` + `switch.py` buffer model; L2 metrics (queues, packet latency, switch buffer), figures Fe, Fi-Fk; E4, E7; packet log | after Dec 3 |
 | C: LLM workloads | BERT attention/FFN and Llama block builders following `bert_cerium.py` / `llama_cerium.py`; host link; E8; repeat counts for scale | later |
 | D (optional): cross-check | export Chakra execution traces and run them in ASTRA-sim; read Cerium's per-GPU instruction files (`.comm_size`, `.comm_num_limbs`; `cuda_kernel.cc:1859-1890`) as reference traces | only if time allows; needs a Linux machine with Docker |
@@ -618,13 +786,13 @@ Suggested order for A:
 
 ---
 
-## 8. Assumptions and risks
+## 10. Assumptions and risks
 
 **Assumed in the simulator** (each is a config knob, per Section 0):
 
 | Assumption | Default | Real-world status (for context only) |
 |---|---|---|
-| The switch can reduce `uint32`, or reduce mod q | on, when F2/F3 is enabled | NVLS data-type support unconfirmed |
+| The switch can reduce `uint32` (F2), or reduce mod q (F3) | on, when F2/F3 is enabled | F2: NVLS supports `uint32`/`int32` Sum (verified in NCCL source). F3 is hypothetical |
 | Collective algorithm | chosen per experiment: ring / direct / switch | real NCCL choice unknown without a run |
 | FHE flows can skip link encryption in confidential-computing mode | allowed in the what-if | hardware/policy question |
 | Switch | one logical switch; buffer, latency, MTU swept | NVSwitch internals not public |
@@ -638,10 +806,18 @@ Suggested order for A:
 3. **Scope creep in the switch model.** Keep F1-F4 simple. F5 is a discussion point
    unless there's time left.
 
-## 9. References
+## 11. References
 
 - Cerium paper and code (links above). Cinnamon (ASPLOS '25) for the two key-switching
   schemes. MAD (MICRO '23) for SimFHE's memory model.
-- ASTRA-sim and Chakra for optional cross-validation: it reads Chakra execution traces
-  and has analytical, ns-3 and htsim network backends.
-- NCCL documentation for collectives and NVLS.
+- NCCL 2.32, <https://github.com/NVIDIA/nccl>: tuning model (`src/tuning/`), topology
+  and path bandwidths (`src/graph/topo.h`), NVLS data types (`src/include/device.h`).
+- nccl-tests, <https://github.com/NVIDIA/nccl-tests>: algBW and busBW definitions
+  (`doc/PERFORMANCE.md`).
+- ASTRA-sim, <https://github.com/astra-sim/astra-sim>: collective algorithms
+  (`astra-sim/system/astraccl/`), topology configs (`inputs/network/`), Chakra execution
+  trace input. Its analytical backend,
+  <https://github.com/astra-sim/astra-network-analytical>: per-message and per-chunk
+  timing for Ring, Switch and FullyConnected.
+- SimAI, <https://github.com/aliyun/SimAI>: NCCL-like algorithm choice and an NVLS
+  bandwidth model on top of ASTRA-sim and ns-3; NVSwitch nodes in its ns-3 topologies.
