@@ -159,7 +159,9 @@ def _allreduce(event: CommEvent, algorithm: Algorithm, eliminate_padding: bool):
         send_real = recv_real = S_real
         steps = 2
     else:
-        # Ring and direct both move 2 (P - 1) / P of the buffer each way.
+        # Ring and direct both move 2 (P - 1) / P of the buffer each way. Floor
+        # division is exact for P a power of two; otherwise (P = 12) it is off by
+        # less than one byte.
         send = recv = 2 * (P - 1) * S // P
         send_real = recv_real = 2 * (P - 1) * S_real // P
         steps = 2 * (P - 1) if algorithm == Algorithm.RING else 2

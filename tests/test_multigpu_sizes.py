@@ -242,6 +242,23 @@ def test_cap_split_and_error():
         apply_cap(ev, 63, "error")
 
 
+def test_cap_pieces_get_ids_and_run_back_to_back():
+    # Review note on A1: pieces need distinct ids, and piece k depends on piece k-1.
+    ev = allreduce_ct(8)
+    ev.id, ev.deps = 10, (3,)
+    pieces = apply_cap(ev, 40)  # m = 102 -> 40 + 40 + 22
+    assert [p.chunk_limbs for p in pieces] == [40, 40, 22]
+    assert [p.id for p in pieces] == [10, 11, 12]
+    assert [p.part for p in pieces] == [0, 1, 2]
+    assert [p.deps for p in pieces] == [(3,), (10,), (11,)]
+    fresh = iter([100, 101])
+    assert [p.id for p in apply_cap(ev, 40, new_id=lambda: next(fresh))] == [
+        10,
+        100,
+        101,
+    ]
+
+
 def test_cerium_limit_warnings():
     # Cerium evaluator.cpp: AllGather asserts P * m < 64 (:1186), ReduceScatter and
     # AllReduce assert m < 64 (:1293, :1408); the staging buffer is N * 64 * P words

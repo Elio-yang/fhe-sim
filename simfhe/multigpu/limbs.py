@@ -74,13 +74,21 @@ class LimbLayout:
         return self.rank_limbs(range(self.limbs - drop, self.limbs))
 
 
-def apply_cap(event: CommEvent, cap: int, policy: str = "split") -> List[CommEvent]:
+def apply_cap(
+    event: CommEvent, cap: int, policy: str = "split", new_id=None
+) -> List[CommEvent]:
     """Enforce max_limbs_per_collective on one call.
 
     If m <= cap the call is returned unchanged. Otherwise policy "split" cuts every
     rank's chunk into consecutive pieces of at most `cap` slots and returns one call
-    per piece, issued back to back with the same id (OUR ASSUMPTION: Cerium has no
-    split, it would assert). Policy "error" raises, as Cerium would.
+    per piece (OUR ASSUMPTION: Cerium has no split, it would assert). Policy "error"
+    raises, as Cerium would.
+
+    The pieces run back to back: piece 0 keeps the event's id and deps, piece k > 0
+    gets a new id from ``new_id()`` (default: event.id + k, the same convention as
+    ``CommEvent.from_rank_limbs(fusion=False)``) and depends on piece k - 1. Each
+    piece records ``part = k``. Anything that depended on the event should depend on
+    the last piece.
     """
     if policy not in CAP_POLICIES:
         raise ValueError(f"policy must be one of {CAP_POLICIES}")
@@ -92,9 +100,15 @@ def apply_cap(event: CommEvent, cap: int, policy: str = "split") -> List[CommEve
             f"collective {event.id} carries {m} limbs per rank, over the cap of {cap}"
         )
     pieces = []
-    for start in range(0, m, cap):
+    for k, start in enumerate(range(0, m, cap)):
         slots = tuple(s[start : start + cap] for s in event.slots)
-        pieces.append(replace(event, slots=slots))
+        if k == 0:
+            pieces.append(replace(event, slots=slots, part=0))
+        else:
+            pid = new_id() if new_id is not None else event.id + k
+            pieces.append(
+                replace(event, id=pid, slots=slots, part=k, deps=(pieces[-1].id,))
+            )
     return pieces
 
 

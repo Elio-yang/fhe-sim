@@ -11,7 +11,12 @@ from pathlib import Path
 import pytest
 
 from simfhe.multigpu import _cerium_digit_tables
-from simfhe.multigpu.cerium_params import digit_split, ks_digits, special_limbs
+from simfhe.multigpu.cerium_params import (
+    aggregation_digits,
+    digit_split,
+    ks_digits,
+    special_limbs,
+)
 
 
 @pytest.mark.parametrize(
@@ -61,6 +66,22 @@ def test_digit_splits_at_51():
     for kind, P in (("broadcast", 4), ("aggregation", 2), ("aggregation", 8)):
         limbs = sorted(i for d in digit_split(kind, 51, P) for i in d)
         assert limbs == list(range(51))
+
+
+def test_aggregation_digits_per_gpu():
+    # A GPU's aggregation digit is a Cerium range intersected with its own limbs, so
+    # every digit has at most K limbs (K from compiler_keyswitch.cc:199-227).
+    d8 = aggregation_digits(51, 8)
+    assert [len(d) for d in d8] == [1] * 8  # (8, 1): one range of all 51 limbs
+    assert [len(d[0]) for d in d8] == [7, 7, 7, 6, 6, 6, 6, 6]  # K = 7
+    assert d8[2][0] == (2, 10, 18, 26, 34, 42, 50)
+    d2 = aggregation_digits(51, 2)  # (2, 2): ranges 0..25 and 26..50
+    assert [[len(x) for x in d] for d in d2] == [[13, 13], [13, 12]]  # K = 13
+    for P in (2, 4, 8, 16):
+        K = special_limbs("aggregation", 51, P)
+        digits = [x for d in aggregation_digits(51, P) for x in d]
+        assert max(map(len, digits)) <= K
+        assert sorted(i for x in digits for i in x) == list(range(51))
 
 
 def test_missing_tables_raise():

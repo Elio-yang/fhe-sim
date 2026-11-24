@@ -119,6 +119,17 @@ class CeriumParams:
         return contributors * q_max < (1 << (8 * self.word_bytes))
 
 
+def special_prime_ids(K: int, num_primes: int = 64):
+    """Prime ids of the K special (extension) limbs: the top of the prime chain.
+
+    Cerium places extension limb i at prime index 63 - i (compl_max_level = 63,
+    compiler/backend/terms.h:625,665-667,693-695,715-720). Q limb i is prime i.
+    """
+    if K > num_primes:
+        raise ValueError(f"K={K} exceeds the {num_primes}-prime chain")
+    return tuple(num_primes - 1 - i for i in range(K))
+
+
 def ks_digits(kind: str, level: int, P: int, group_size: int = None):
     """Cerium's (dnum_glo, dnum_loc) for one key switch.
 
@@ -160,6 +171,13 @@ def digit_split(kind: str, level: int, P: int, group_size: int = None):
     of at most K limbs (compute_keyswitch_split_by_stride, compiler_keyswitch.cc:69-99).
     Aggregation digits are contiguous: dnum_loc blocks, the first level % dnum_loc of
     them one limb longer (compute_keyswitch_split_aggregation, :199-227).
+
+    For aggregation these are Cerium's local ranges, not whole digits: the digit a
+    GPU works on is a range intersected with that GPU's own (round-robin) limbs, so
+    there are dnum_glo * dnum_loc digits of at most K limbs each. At P = 8, (8, 1)
+    gives one range of 51 limbs, i.e. 7 or 6 per GPU, so K = 7; at P = 2, (2, 2)
+    gives ranges of 26 and 25, split over 2 GPUs into at most 13 = K.
+    ``aggregation_digits`` returns those per-GPU digits.
     """
     dnum_glo, dnum_loc = ks_digits(kind, level, P, group_size)
     ext = special_limbs(kind, level, P, group_size)
@@ -175,3 +193,23 @@ def digit_split(kind: str, level: int, P: int, group_size: int = None):
             split.append(tuple(range(start, start + size)))
             start += size
     return split
+
+
+def aggregation_digits(level: int, P: int, group_size: int = None, layout=None):
+    """Per rank, the aggregation digits that rank decomposes: each of Cerium's local
+    ranges (``digit_split``) intersected with the rank's own limbs.
+
+    ``layout`` is a LimbLayout of the group (default round-robin over group_size).
+    Returns a tuple per rank of tuples of limb ids; empty intersections are dropped.
+    """
+    from simfhe.multigpu.limbs import LimbLayout
+
+    group_size = P if group_size is None else group_size
+    layout = layout or LimbLayout(level, group_size)
+    ranges = digit_split(AGGREGATION, level, P, group_size)
+    out = []
+    for rank in range(group_size):
+        own = set(layout.limbs_of(rank))
+        digits = [tuple(i for i in r if i in own) for r in ranges]
+        out.append(tuple(d for d in digits if d))
+    return tuple(out)

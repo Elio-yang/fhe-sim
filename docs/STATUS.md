@@ -40,7 +40,7 @@ first.
 - Experiments: none
 - Report-ready: yes: report Table 2 (PLAN 2.4 worked sizes). Each value is asserted in
   tests/test_multigpu_sizes.py.
-- Commit: see git log ("A1: ...")
+- Commit: 0737df7; review follow-ups in the next commit (A1 review notes 1-3)
 - Open issues / next:
   - Special-prime ids are not assigned yet; they come in A2.
   - The run-summary warning for collectives over the cap will use

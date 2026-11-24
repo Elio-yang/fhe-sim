@@ -66,6 +66,7 @@ class ComputeEvent:
     deps: Tuple[int, ...] = ()
     scope: str = ""  # hierarchical label, e.g. "bootstrap/CTS.2/agg_ks"
     count: int = 1  # identical repeats represented by this one event
+    kernels: int = 1  # GPU kernel launches this event stands for (launch overhead)
 
     def to_dict(self):
         d = dict(self.__dict__)
@@ -90,9 +91,11 @@ class CommEvent:
     deps: Tuple[int, ...] = ()
     scope: str = ""
     count: int = 1
+    part: int = 0  # index of this piece when a call is split by the limb cap
 
     def __post_init__(self):
         self.group = tuple(self.group)
+        self.deps = tuple(self.deps)
         self.slots = tuple(tuple(s) for s in self.slots)
         self.collective = Collective(self.collective)
         self.origin = Origin(self.origin)
@@ -224,6 +227,7 @@ class CommEvent:
             "deps": list(self.deps),
             "scope": self.scope,
             "count": self.count,
+            "part": self.part,
         }
 
     @classmethod
@@ -239,6 +243,7 @@ class CommEvent:
             deps=tuple(d.get("deps", ())),
             scope=d.get("scope", ""),
             count=d.get("count", 1),
+            part=d.get("part", 0),
         )
 
 
