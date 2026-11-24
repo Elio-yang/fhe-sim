@@ -119,4 +119,10 @@ class Profiler:
             obj = getattr(module, name)
             if isinstance(obj, types.FunctionType):
                 # print("adding profiling to function", obj)
-                setattr(module, name, profiling_decorator(obj))
+                ## Wrap the original function, not a previous Profiler's wrapper.
+                ## Otherwise every new Profiler adds another layer and each
+                ## profiled call gets slower over a sweep.
+                obj = getattr(obj, "_profiler_original", obj)
+                wrapper = profiling_decorator(obj)
+                wrapper._profiler_original = obj
+                setattr(module, name, wrapper)

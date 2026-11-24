@@ -1,0 +1,7 @@
+tabulate
+tqdm
+# simplified_scripts/ and sizes.py
+matplotlib
+numpy
+# tests
+pytest

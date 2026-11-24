@@ -2,6 +2,7 @@ from math import ceil, exp, log
 from dataclasses import dataclass, field
 from typing import List, Dict
 import csv
+import os
 import tqdm
 import tabulate
 
@@ -55,7 +56,7 @@ def get_table(data, attr_dict, depth):
 
 
 def save_csv(headers, data, filepath):
-    headers = ["logN", "dnum", "fft_iters", "fresh_limbs", "op_count", "total_mem"]
+    os.makedirs(os.path.dirname(filepath) or ".", exist_ok=True)
     with open(filepath, "w") as csvfile:
         csvwriter = csv.writer(csvfile, dialect="excel")
         csvwriter.writerow(headers)

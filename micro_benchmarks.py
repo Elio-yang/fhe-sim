@@ -16,7 +16,7 @@ def mod_down(poly_ctxt: params.PolyContext, scheme_params: params.SchemeParams):
     return PerfCounter()
 
 
-def decomp(poly_ctxt: params.PolyContext):
+def decomp(poly_ctxt: params.PolyContext, scheme_params: params.SchemeParams):
     stats = PerfCounter()
     ## TODO: large cache check
     stats.arch.dram_limb_rd += poly_ctxt.size_in_bytes

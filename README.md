@@ -25,3 +25,18 @@ Organization of the Repo:
 5) poly.py - Defines all polynomial level operations such as poly add, mult, NTT, iNTT, and automorph.
 
 You will need Python3 or up to run various scripts in this repo.
+
+## Getting started
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+python experiment.py   # bootstrapping cost under each algorithmic optimization
+./run_test.sh          # unit tests
+```
+
+Results are reported in units of 10^9: modular operations for compute, bytes for DRAM traffic.
+To run a different benchmark, edit the `__main__` block of `experiment.py`; the helpers there write CSVs to `data/`.
+The scripts in `simplified_scripts/` import from the repo root, so run them as `PYTHONPATH=. python simplified_scripts/<script>.py`.
