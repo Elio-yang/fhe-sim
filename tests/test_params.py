@@ -1,6 +1,6 @@
 import pytest
 
-import params
+from simfhe import params
 
 
 def test_N():
@@ -57,4 +57,4 @@ def test_bsgs_iters(logN, fft_iters, expected):
 def test_not_enough_fresh_limbs():
     p = params.SchemeParams(logN=16, dnum=1, fft_iters=15)
     with pytest.raises(ValueError, match="not enough fresh limbs"):
-        p.fresh_limbs
+        _ = p.fresh_limbs

@@ -1,7 +1,2 @@
-tabulate
-tqdm
-# simplified_scripts/ and sizes.py
-matplotlib
-numpy
-# tests
-pytest
+# Installs simfhe in editable mode with the optional script and dev dependencies.
+-e .[scripts,dev]

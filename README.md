@@ -17,26 +17,57 @@ SimFHE can help answer questions like how changing a specific CKKS algorithm par
 This, in turn, helps save significant design and development time.
 Moreover, the security level constraints limit the number of possible parameter sets, so the optimal parameter search takes only a few minutes.
 
-Organization of the Repo:
-1) params.py - Add/Modify all the architectural and scheme-related parameters in this file.
-2) perf_counter.py and profiler.py - These two scripts together account for the operation count and data transfers from main memory.
-3) experiment.py - Run this script to execute the various benchmarks. It imports params, perf_counter, and profiler.
-4) evaluator.py - Defines all primitive operations in the CKKS FHE scheme.
-5) poly.py - Defines all polynomial level operations such as poly add, mult, NTT, iNTT, and automorph.
+## Repository layout
 
-You will need Python3 or up to run various scripts in this repo.
+| Path | Purpose |
+|---|---|
+| `simfhe/` | The simulator library. |
+| `simfhe/params.py` | CKKS scheme parameters, architecture parameters (cache size, optimizations) and named presets. |
+| `simfhe/perf_counter.py` | The cost counters every operation returns: modular ops, cycles and DRAM bytes. |
+| `simfhe/poly.py` | Polynomial operations: add, multiply, NTT/iNTT, automorphism. |
+| `simfhe/evaluator.py` | Ciphertext operations: multiply, rotate, key switching, rescale. |
+| `simfhe/fft.py`, `eval_sine.py`, `poly_eval.py`, `bootstrap.py` | Bootstrapping and its parts (homomorphic FFT, EvalMod, polynomial evaluation). |
+| `simfhe/workloads/` | Single-operation benchmarks and applications (logistic regression). |
+| `simfhe/profiler.py`, `report.py`, `runner.py` | Record call trees, aggregate them, and print or save tables. |
+| `experiments/benchmarks.py` | Named experiments (command-line entry point). |
+| `scripts/` | Standalone scripts: `key_sizes.py` and closed-form cost models in `simplified/`. |
+| `prototypes/` | Unfinished sketches that are not part of the simulator. |
+| `tests/` | Unit and regression tests. |
+| `docs/PLAN.md` | Roadmap for the multi-GPU, network-focused extension. |
 
 ## Getting started
+
+Requires Python 3.9 or later.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.txt     # installs simfhe in editable mode
 
-python experiment.py   # bootstrapping cost under each algorithmic optimization
-./run_test.sh          # unit tests
+python -m experiments.benchmarks    # bootstrap cost as each algorithmic optimization is added
+./run_test.sh                       # unit tests
 ```
 
-Results are reported in units of 10^9: modular operations for compute, bytes for DRAM traffic.
-To run a different benchmark, edit the `__main__` block of `experiment.py`; the helpers there write CSVs to `data/`.
-The scripts in `simplified_scripts/` import from the repo root, so run them as `PYTHONPATH=. python simplified_scripts/<script>.py`.
+Table values are in units of 10^9: modular operations for compute, bytes for DRAM traffic.
+
+## Running experiments
+
+```bash
+python -m experiments.benchmarks --list                     # available experiments
+python -m experiments.benchmarks mem-ladder                 # bootstrap cost vs cache size
+python -m experiments.benchmarks low-level aux --preset gpu # single operations, GPU-like parameters
+python -m experiments.benchmarks fft-sweep --out data       # parameter sweep, saved to data/fft.csv
+```
+
+Parameter presets (`--preset`) are defined in `simfhe/params.py`: `best`, `gpu`, `lattigo`, `huge`
+and `alg-opt`. To profile any other function, use the runner directly:
+
+```python
+from simfhe import params, runner
+from simfhe.runner import Target
+
+p = params.BEST_PARAMS
+runner.print_table(*runner.run_single(Target("bootstrap.bootstrap", 2, [p])))
+```
+
+The standalone scripts run directly, e.g. `python scripts/simplified/fft_cost_bsgs.py`.

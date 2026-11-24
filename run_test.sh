@@ -1,4 +1,3 @@
 #!/bin/bash
-
-export PYTHONPATH="$PYTHONPATH:$PWD"
-pytest tests
+# Run the test suite from the repository root.
+cd "$(dirname "$0")" && python3 -m pytest "$@"
