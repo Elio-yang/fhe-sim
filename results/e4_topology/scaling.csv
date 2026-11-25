@@ -1,0 +1,6 @@
+P,time_us,exposed_comm_share,wire_MiB,warnings,speedup
+1,14500.00000000005,0.0,0.0,,1.0
+2,9558.535532159118,0.06555435073686697,225.0,"collective 381 (allgather, m=42, P=2): Cerium debug assert fails (84 >= 64)",1.516968781589572
+4,8070.007999083289,0.19584528649380384,919.0,"collective 749 (allgather, m=22, P=4): Cerium debug assert fails (88 >= 64)",1.7967764098433574
+8,7499.809754156466,0.3021205749852547,2062.0,"collective 1485 (allgather, m=12, P=8): Cerium debug assert fails (96 >= 64)",1.9333823757281325
+16,7270.529289798892,0.3552490141016526,2936.0,"collective 51 (allgather, m=4, P=16): Cerium debug assert fails (64 >= 64); collective 565 (allgather, m=4, P=16): Cerium debug assert fails (64 >= 64); collective 2957 (allgather, m=6, P=16): Cerium ",1.9943527385749833
