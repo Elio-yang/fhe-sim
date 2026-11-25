@@ -172,11 +172,13 @@ class Trace:
         deps: Sequence[int] = (),
         kernels: int = 1,
         meta: Optional[dict] = None,
+        op_scale: float = 1.0,
     ) -> int:
         """Append one ComputeEvent; ``fn`` calls the SimFHE primitives it costs.
 
         rd, wr and key_rd are limb counts (input, output and key limbs) for the
-        kernel IO model. Costs are cached by ``cost_key``.
+        kernel IO model. Costs are cached by ``cost_key``. ``op_scale`` multiplies the
+        op counts (one fused kernel doing op_scale times the work of ``fn``).
         """
         if cost_key not in self._costs:
             self._costs[cost_key] = measure(fn)
@@ -186,8 +188,8 @@ class Trace:
             gpu=gpu,
             kind=kind,
             limbs=limbs,
-            mults=c.sw.mult,
-            adds=c.sw.add,
+            mults=c.sw.mult * op_scale,
+            adds=c.sw.add * op_scale,
             dram_bytes=(rd + wr + key_rd) * self.cp.limb_bytes,
             deps=tuple(deps),
             scope=self.scope_path,
@@ -398,7 +400,11 @@ def _mod_up(tr: Trace, gpu, digit_sizes, target_sizes, rd: int, deps):
 
 
 def bcast_ks(
-    tr: Trace, ct: MgCiphertext, kind: str = ROTATION, rotations: int = 1
+    tr: Trace,
+    ct: MgCiphertext,
+    kind: str = ROTATION,
+    rotations: int = 1,
+    digit_size_one: bool = False,
 ) -> List[MgCiphertext]:
     """Broadcast key switch (rotation or relinearization) of ``ct``, PLAN 4.3.
 
@@ -411,14 +417,21 @@ def bcast_ks(
     ``rotations > 1`` is a hoisted group (baby steps): INTT, AllGather and ModUp run
     once, then every rotation permutes the raised digits and does its own key
     multiply, Pmu and ModDown. Returns one ciphertext per rotation.
+
+    ``digit_size_one`` is Cerium's keyswitch2 (relinearize2 / rotate2): one digit per
+    limb and a single special limb (compute_keyswitch2_split, compiler_keyswitch.cc:
+    244-251).
     """
     if kind not in KS_INPUTS:
         raise ValueError(f"kind must be one of {KS_INPUTS}")
     if kind == RELIN and rotations != 1:
         raise ValueError("hoisting applies to rotations only")
     cp, L, P = tr.cp, ct.level, ct.P
-    K = special_limbs(BROADCAST, L, cp.P, P)
-    digits = digit_split(BROADCAST, L, cp.P, P)
+    if digit_size_one:
+        K, digits = 1, [(i,) for i in range(L)]
+    else:
+        K = special_limbs(BROADCAST, L, cp.P, P)
+        digits = digit_split(BROADCAST, L, cp.P, P)
     layout = tr.layout(L, P)
     own = [set(layout.limbs_of(r)) for r in range(P)]
     # Relinearization folds in ct0 and ct1, a rotation only ct0 (compiler_keyswitch.cc
@@ -756,9 +769,9 @@ def modswitch(ct: MgCiphertext, n: int = 1) -> MgCiphertext:
     return MgCiphertext(ct.level - n, ct.group, dict(ct.ready), ct.polys, ct.ct1_full)
 
 
-def relinearize(tr: Trace, ct: MgCiphertext) -> MgCiphertext:
+def relinearize(tr: Trace, ct: MgCiphertext, digit_size_one=False) -> MgCiphertext:
     """Relinearize a 3-polynomial ciphertext (broadcast key switch of ct2)."""
-    (out,) = bcast_ks(tr, ct, kind=RELIN)
+    (out,) = bcast_ks(tr, ct, kind=RELIN, digit_size_one=digit_size_one)
     return out
 
 

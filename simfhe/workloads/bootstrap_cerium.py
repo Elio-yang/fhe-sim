@@ -175,13 +175,15 @@ def bootstrap(
     refresh_level=None,
     ct=None,
     group=None,
+    cts_stages=None,
 ):
     """One Cerium bootstrap; returns the output ciphertext.
 
     By default a fresh input on all of the trace's GPUs. ``ct`` bootstraps a given
     ciphertext (first mod-switched down to level 2, as Cerium does before ModRaise);
     ``group`` runs it on a GPU sub-group (e.g. one stream of a transformer function).
-    ``refresh_level`` sets the output level (ModRaise to refresh_level + 33).
+    ``refresh_level`` sets the output level (ModRaise to refresh_level + 33, or + 31
+    with ``cts_stages`` = 3 as in Cerium's b33_2 variant: one CTS stage, 2 levels, less).
     Phases are scoped ModRaise, CTS (CTS.1-4), EvalMod (receive, stream0/1, reduce)
     and STC (STC.1-3).
     """
@@ -192,7 +194,9 @@ def bootstrap(
     P = len(group)
     streams = cp.evalmod_streams if evalmod_streams is None else evalmod_streams
     refresh = REFRESH_LEVEL if refresh_level is None else refresh_level
-    top = refresh + MODRAISE_EXTRA
+    stages_all = CTS_SINGLE if P == 1 else CTS_MULTI
+    n_cts = len(stages_all) if cts_stages is None else int(cts_stages)
+    top = refresh + MODRAISE_EXTRA - CTS_RESCALE_LEVELS * (len(stages_all) - n_cts)
     if allreduce_merge is True or allreduce_merge is False:  # legacy booleans
         allreduce_merge = "all" if allreduce_merge else "off"
     if allreduce_merge not in MERGE_MODES:
@@ -207,7 +211,7 @@ def bootstrap(
     with tr.scope("ModRaise"):
         ct = modraise(tr, ct, top)
         ct = elementwise(tr, ct, "scalar_mult", mults=1)  # x * sf
-    stages = CTS_SINGLE if P == 1 else CTS_MULTI
+    stages = stages_all[:n_cts]
     with tr.scope("CTS"):
         for k, (bs, gs) in enumerate(stages):
             with tr.scope(f"CTS.{k + 1}"):

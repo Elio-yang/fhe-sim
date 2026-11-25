@@ -14,7 +14,7 @@ model that repeats one structurally identical block is simulated once and scaled
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Optional
 
-from simfhe.workloads import bootstrap_cerium, fhe_ops, helr_mg
+from simfhe.workloads import bootstrap_cerium, fhe_ops, helr_mg, inventory
 
 
 def evalmod_op(tr, level=42, streams=None):
@@ -66,6 +66,16 @@ for _a in (
         bootstrap_cerium.bootstrap,
         published_ms={1: 14.5, 2: 9.9, 4: 8.2, 8: 7.5},
         note="Cerium Table 1; P = 1 and 8 are the calibration points",
+    ),
+    App(
+        "llama_block",
+        "app",
+        "Llama-3-8B",
+        inventory.block_builder("llama3_8b_block"),
+        published_ms={1: 241e3, 2: 147e3, 4: 71e3, 8: 43e3},
+        repeat=32,
+        note="one block of the 32-block prefill (128 tokens); published = full "
+        "prefill (Cerium Table 1), compared as 32 x block",
     ),
     App(
         "helr",

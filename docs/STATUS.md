@@ -4,7 +4,43 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
-## 2026-11-24 22:20  C (part 1)  App suite, T1 operations table, HELR  [in progress]
+## 2026-11-24 22:41  C (part 2)  Llama-3-8B block from Cerium's code  [in progress]
+- Implemented:
+  - simfhe/workloads/inventories/llama3_8b_block.json: an operation inventory of one
+    Llama-3-8B block, extracted from Cerium's llama_cerium.py and bootstrap.py with
+    file:line references. It records 12 steps, the stream mapping of each (and of
+    each phase), op counts by level (P-dependent counts as expressions), bootstrap
+    variants (b35_2, b35, b33_2), the matmul algorithms and the uncertainties.
+  - simfhe/workloads/inventory.py turns an inventory into events.
+    - Streams map to aligned GPU groups (stream k on group k mod G).
+    - One representative per op, repeated with Trace.repeat.
+    - Plaintext multiplies and adds are fused: one kernel per op entry and stream.
+    - Receives are all-GPU AllGathers (Cerium Drm); rotations follow their hoisting
+      style; keyswitch2 variants use one-limb digits.
+  - Lowering: bcast_ks(digit_size_one=True) (Cerium keyswitch2); bootstrap
+    cts_stages (b33_2 uses 3 CTS stages); Trace.compute(op_scale) for fused kernels.
+  - Suite: llama_block (repeat 32; published = the full prefill, 241 / 147 / 71 /
+    43 s).
+- Files:
+  - simfhe/workloads/{inventory,suite,bootstrap_cerium}.py
+  - simfhe/workloads/inventories/llama3_8b_block.json
+  - simfhe/multigpu/lowering.py
+  - tests/test_transformer.py
+- Tests: pytest: 261 passed, 1 skipped. Pinned: 184 bootstraps per block at
+  P = 1/2/4/8; two blocks take 2x one block to within 1e-5; the stream mapping.
+- Experiments: Llama-3-8B prefill, 32 x block, no fitting: 188.5 / 98.9 / 54.1 /
+  33.6 s at P = 1/2/4/8 vs Cerium 241 / 147 / 71 / 43. Our speedup at P = 8 is
+  5.61x vs 5.60x; absolute times are 22-33% low (no embedding or head; fused-matmul
+  cost).
+  - At P = 8 a block has 52.8 k events and schedules in 0.4 s.
+- Report-ready: not yet (validation rows with BERT).
+- Commit: C part 2 infrastructure 5f76713; this entry's hash goes in the next entry.
+- Open issues / next:
+  - BERT and ResNet-20 inventories (agents extracting).
+  - Host-link weight streaming (C3).
+  - Then the suite-wide figures.
+
+## 2026-11-24 22:02  C (part 1)  App suite, T1 operations table, HELR  [in progress]
 - Implemented:
   - simfhe/workloads/suite.py: the app suite (tiers op / kernel / app) with
     published times where they exist. Runner workload type "suite" (app: <name>).

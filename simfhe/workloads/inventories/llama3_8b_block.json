@@ -1,0 +1,622 @@
+{
+  "model": "llama3_8b_block",
+  "source_commit": "6b48704",
+  "source_files": {
+    "llama_cerium.py": "Cerium/benchmarks/llama/llama_cerium.py",
+    "bootstrap.py": "Cerium/benchmarks/llama/bootstrap.py",
+    "dsl": "Cerium/cerium/python/compiler/dsl/__init__.py",
+    "frontend": "Cerium/cerium/compiler/frontend/function.h",
+    "backend": "Cerium/cerium/compiler/backend/{compiler.cc,compiler_dispatch.cc,compiler_keyswitch.cc,compiler_partition.cc,cerium.cc,keyswitch_pass.cc}"
+  },
+  "conventions": {
+    "level": "Ciphertext limb count exactly as .level() reports it (Term::getLevel). rescale -1, doubleRescale -2, modswitch -1, relinearize(r) -r, BsgsMultiplyAccumulate(...,rescaleLevels=r) -r (frontend/function.h:L939-1015, L927-929, L1072-1084). Key-switching special primes are not included.",
+    "scale_bits": "log2 of the CKKS scale; SCALE=28 bits = one RNS prime (llama_cerium.py:L26, L1892). ct x pt adds the scales; rescale subtracts 28.",
+    "P": "GPU count (--gpus). The multi-GPU functions assert P in {2,4,8} (llama_cerium.py:L835, L928, L975, L1371, L1445). S4=min(4,P), S7=min(P,7).",
+    "counts": "Per whole block, multiplied out over loops, calls and streams. Ops inside bootstraps are NOT in the step op lists; they are listed per call under bootstrap_variants and added separately in totals.including_bootstrap_internals.",
+    "rotate": "One Galois key switch by a nonzero slot index. Index 0 is free everywhere (compiler.cc:L707-711, L762-781, L1077-1080, L2250-2253). Conjugations are listed separately as op 'conjugate' (also one key switch each).",
+    "hoisting": "input_hoisted = HoistedRotate or BSGS baby steps: one ModUp (Broadcast key switch) of the input shared by all rotations in the group, then per-rotation evk multiply + ModDown (compiler.cc:L957-1152). output_aggregated = RotateAccumulateMany or BSGS giant steps: per-rotation ModUp + evk multiply, products accumulated in the extended basis, ONE ModDown for the sum (compiler.cc:L2158-2455). none = independent key switch (keyswitch / keyswitch_vec).",
+    "keyswitch2": "relinearize2 and rotate2 use keyswitch2, whose digit split is compute_keyswitch_split_by_stride(level,1,level): digit size 1 (dnum = level), extension of 1 prime (compiler_keyswitch.cc:L244-251, compiler.cc:L902-926, compiler_dispatch.cc:L409-417). conjugate2() in Python is bound to the ordinary makeConjugate (python/compiler/wrapper.cpp:L78).",
+    "pt_mult kinds": "scalar = PlaintextInput(...,scalar=True), a broadcast constant (includes the scale-0 'scale factor' multiplies after bootstraps). plaintext = full or PeriodicPlaintextInput vector (weights, masks).",
+    "ct_mult": "ciphertext x ciphertext tensor product. relin=true means each product is relinearized individually; relin='lazy' means products are summed first and relinearized once (counts given in the relinearize entry).",
+    "add": "Explicit DSL add/sub (ct+ct, ct+pt, ct-ct, scalar adds). Accumulations inside RotateAccumulateMany/BSGS are not included; for every RotAcc used here the internal add count equals its nonzero-rotation count.",
+    "receive": "Receive op after CommonReceiveEliminatorPass (backend/cerium.cc:L60-66, keyswitch_pass.cc:L190-276): same-term receives to the same partition are merged, and receives of one term to several partitions of the same size become one multicast Receive2 (compiler_partition.cc:L97-155). count = receive ops; deliveries = ciphertext copies arriving at destinations. Receives are auto-inserted by makeTerm when an operand lives in another partition (frontend/function.h:L128-170). ReductionRewriter is disabled (CERIUM_REDUCTION_REWRITE=0, llama_cerium.py:L1996). A ciphertext in a size-P partition is limb-distributed (limb j on GPU j mod P, compiler_partition.cc:L266-281), so P->1 is a gather of limb shares and 1->P a scatter.",
+    "streams": "CeriumStream(stream_size, num_streams, fn) runs fn for sid=0..num_streams-1 in partition (stream_size, sid mod (P/stream_size)) (dsl/__init__.py:L316-329). So stream sid runs on GPU sid mod P when stream_size=1; with more streams than GPUs, a GPU runs several streams serially."
+  },
+  "input": {
+    "ciphertexts": 16,
+    "level": 2,
+    "scale_bits": 56,
+    "layout": "each ciphertext = 128 tokens x 256 columns (32768 slots); odd-indexed ciphertexts carry their values in the imaginary part (needed for paired bootstraps)",
+    "source": "llama_cerium.py:L1795"
+  },
+  "output": {
+    "ciphertexts": 16,
+    "level": 2,
+    "scale_bits": 56,
+    "source": "llama_cerium.py:L1822-1828"
+  },
+  "bootstrap_variants": {
+    "b35_2": {
+      "modraise_level": 49,
+      "output_level": 16,
+      "output_level_note": "The callee always returns level 16 (=14+2). The wrapper then modswitches down to availableLevels+2. availableLevels is set at the call site, max 14. In this block it is 14 everywhere except the softmax-sum call (12), which comes out at level 14.",
+      "input_level": 2,
+      "input_scale_bits": 56,
+      "paired": true,
+      "levels_consumed": 33,
+      "function": "bootstrap_32K_35lvl_t1_vec (CeriumFunction partition size 1)",
+      "source": "bootstrap.py:L760-778 (wrapper), L655-743 (function), dispatch L430-431; registered at llama_cerium.py:L1860; ModRaise target BootstrapLVL-3 at bootstrap.py:L669 with BootstrapLVL=52 from llama_cerium.py:L1890-1894",
+      "level_path": "ModRaise 49 -> CtS 4 BSGS x 2 levels -> 41 -> rescale 40 -> EvalMod (40->38 f0/f1, Chebyshev 38->26, 3 double-angle 26->20) -> StC 3 BSGS x 1 level -> 17 -> rescale 16",
+      "structure": {
+        "coeff_to_slot_bsgs": [
+          {"baby": 4, "giant": 4, "level": 49, "rescale_levels": 2, "nonzero_baby": 3, "nonzero_giant": 3, "plaintexts": 16, "source": "bootstrap.py:L676-679"},
+          {"baby": 4, "giant": 8, "level": 47, "rescale_levels": 2, "nonzero_baby": 3, "nonzero_giant": 8, "plaintexts": 32, "source": "bootstrap.py:L683-688"},
+          {"baby": 4, "giant": 8, "level": 45, "rescale_levels": 2, "nonzero_baby": 3, "nonzero_giant": 8, "plaintexts": 32, "source": "bootstrap.py:L691-696"},
+          {"baby": 3, "giant": 5, "level": 43, "rescale_levels": 2, "nonzero_baby": 2, "nonzero_giant": 5, "plaintexts": 15, "source": "bootstrap.py:L699-704"}
+        ],
+        "eval_mod": "compute_homomorphic_mod_ds_vec (bootstrap.py:L348-401) on a 2-ct vector [x*f0, x*f1] (the real and imaginary coefficient halves). Chebyshev degree-16 (compute_chebyshev_new_ds_pmu L246-346), HK_r=3 double-angle steps (L380-388), then z = val0*piqx0 + val1*piqx1.",
+        "slot_to_coeff_bsgs": [
+          {"baby": 8, "giant": 8, "level": 20, "rescale_levels": 1, "nonzero_baby": 7, "nonzero_giant": 7, "plaintexts": 64, "source": "bootstrap.py:L714-717"},
+          {"baby": 8, "giant": 8, "level": 19, "rescale_levels": 1, "nonzero_baby": 7, "nonzero_giant": 7, "plaintexts": 64, "source": "bootstrap.py:L719-722"},
+          {"baby": 4, "giant": 8, "level": 18, "rescale_levels": 1, "nonzero_baby": 3, "nonzero_giant": 7, "plaintexts": 32, "source": "bootstrap.py:L725-728 (cp -> z0)"},
+          {"baby": 4, "giant": 8, "level": 18, "rescale_levels": 1, "nonzero_baby": 3, "nonzero_giant": 7, "plaintexts": 32, "source": "bootstrap.py:L730-731 (cp_im = -i*cp -> z1)"}
+        ]
+      },
+      "per_call_ops": {
+        "modraise": 1,
+        "to_ephemeral": 1,
+        "rotations": 83,
+        "rotations_input_hoisted": 31,
+        "rotations_output_aggregated": 52,
+        "conjugates": {"count": 4, "by_level": {"40": 2, "17": 2}},
+        "ct_mults": {"count": 24, "by_level": {"38": 2, "36": 2, "34": 4, "32": 8, "30": 2, "26": 2, "24": 2, "22": 2}},
+        "relinearize": {"count": 22, "by_level": {"38": 2, "36": 2, "34": 4, "32": 6, "30": 2, "26": 2, "24": 2, "22": 2}, "note": "the 2 at level 30 are relinearize(2) with a fused 2-level rescale (bootstrap.py:L339)"},
+        "pt_mults_plaintext": 291,
+        "pt_mults_plaintext_note": "287 BSGS diagonals (95 CtS + 192 StC), plus f0,f1 at level 40 and piqx0,piqx1 at level 20",
+        "pt_mults_scalar": 39,
+        "rescales_single": 3,
+        "rescales_double": 24,
+        "rescales_fused": "4 CtS BSGS x 2 levels + 4 StC BSGS x 1 level + relinearize(2) on 2 cts",
+        "modswitches": 56,
+        "adds_approx": 85
+      },
+      "notes": "Paired: the wrapper adds the two inputs (x[0]+x[1], bootstrap.py:L772). The second input is produced with *_im masks, so it carries its values in the imaginary part. One ModRaise/CtS/EvalMod then serves both, and the last StC stage runs twice (cp -> real part z0, cp_im -> imaginary part z1), each followed by z + conj(z) and rescale. The whole bootstrap runs on ONE GPU: it is a partition-size-1 CeriumFunction called from size-1 streams."
+    },
+    "b35": {
+      "modraise_level": 49,
+      "output_level": 16,
+      "output_level_note": "Callee level 16; wrapper modswitches to availableLevels+2. Used here with availableLevels 14 (-> 16), 8 (-> 10) and 10 (-> 12).",
+      "input_level": 2,
+      "paired": false,
+      "levels_consumed": 33,
+      "function": "bootstrap_32K_35lvl_t1_vec (same function as b35_2)",
+      "source": "bootstrap.py:L780-794. This second definition of bootstrap_32K_35lvl_t1 shadows the one at L745-758. dispatch L428-429.",
+      "per_call_ops": "identical to b35_2: the same paired function is called with a single ciphertext and only z0 is kept (L790-791)",
+      "notes": "Effectively a paired bootstrap with half its output discarded. The non-vec function bootstrap_32K_35lvl_t1_function (L572-653, ModRaise BootstrapLVL=52, single StC output) is never registered in llama_program_* (llama_cerium.py:L1857-1878), so it is dead code."
+    },
+    "b33_2": {
+      "modraise_level": 52,
+      "output_level": 21,
+      "output_level_note": "19+2. Called only with availableLevels 19, so the wrapper does no modswitch.",
+      "input_level": 2,
+      "input_scale_bits": 56,
+      "paired": true,
+      "levels_consumed": 31,
+      "function": "bootstrap_32K_33lvl_t1_vec (CeriumFunction partition size 1)",
+      "source": "bootstrap.py:L797-815 (wrapper), L500-570 (function, ModRaise hard-coded 52 at L515), dispatch L426-427; registered at llama_cerium.py:L1861",
+      "level_path": "ModRaise 52 -> CtS 3 BSGS x 2 levels -> 46 -> rescale 45 -> EvalMod 45->43->31->25 -> StC 3 x 1 -> 22 -> rescale 21",
+      "structure": {
+        "coeff_to_slot_bsgs": [
+          {"baby": 8, "giant": 4, "level": 52, "rescale_levels": 2, "nonzero_baby": 7, "nonzero_giant": 3, "plaintexts": 32, "source": "bootstrap.py:L522-526"},
+          {"baby": 8, "giant": 8, "level": 50, "rescale_levels": 2, "nonzero_baby": 7, "nonzero_giant": 7, "plaintexts": 64, "source": "bootstrap.py:L528-531"},
+          {"baby": 8, "giant": 8, "level": 48, "rescale_levels": 2, "nonzero_baby": 7, "nonzero_giant": 7, "plaintexts": 64, "source": "bootstrap.py:L533-536"}
+        ],
+        "eval_mod": "same as b35_2, shifted 5 levels up",
+        "slot_to_coeff_bsgs": "same 4 BSGS as b35_2 at levels 25, 24, 23, 23 (bootstrap.py:L542-558); final z+conj(z) on the 2-vector and rescale (L560-562)"
+      },
+      "per_call_ops": {
+        "modraise": 1,
+        "to_ephemeral": 1,
+        "rotations": 86,
+        "rotations_input_hoisted": 41,
+        "rotations_output_aggregated": 45,
+        "conjugates": {"count": 4, "by_level": {"45": 2, "22": 2}},
+        "ct_mults": {"count": 24, "by_level": {"43": 2, "41": 2, "39": 4, "37": 8, "35": 2, "31": 2, "29": 2, "27": 2}},
+        "relinearize": {"count": 22, "by_level": {"43": 2, "41": 2, "39": 4, "37": 6, "35": 2, "31": 2, "29": 2, "27": 2}},
+        "pt_mults_plaintext": 356,
+        "pt_mults_scalar": 39,
+        "rescales_single": 3,
+        "rescales_double": 24,
+        "modswitches": 56,
+        "adds_approx": 85
+      },
+      "notes": "Uses a 3-stage CoeffToSlot instead of 4 (invFFTDepth 5 vs 4 in get_bootstrap_runner_inputs, bootstrap.py:L1011-1016), so it consumes 31 limbs instead of 33 and returns 19 usable levels. Used only by SiLU."
+    },
+    "b33": {
+      "modraise_level": 52,
+      "output_level": 21,
+      "paired": false,
+      "source": "bootstrap.py:L817-831 (wrapper over the b33_2 function, keeps z0); the non-vec bootstrap_32K_33lvl_t1_function (L435-498, ModRaise BootstrapLVL) is never registered",
+      "notes": "Not used in the Llama block."
+    },
+    "vs_benchmarks_bootstrap_32K": "benchmarks/bootstrap_32K/bootstrap.py builds stand-alone programs 'bootstrap_32Kslots_33levels_{1gpus,Ngpus}' (L299-429) with Output('z') instead of FunctionOutput. They ModRaise to refreshLevel+33 = 51 and output level 18: the same 33-limb depth and 4-stage CtS as llama b35, but +2 limbs at both ends. Output is single (non-paired): the StC has only ap, bp, cp, with no cp_im. The single-GPU program uses different CtS BSGS splits (bu 8x4, cu 8x4, du 5x3 vs llama 4x8, 4x8, 3x5). Its single-GPU EvalMod (compute_homomorphic_mod_single_gpu + compute_homomorphic_mod_chebyshev_single_gpu) is identical to llama's compute_homomorphic_mod_ds_vec + compute_chebyshev_new_ds_pmu. It also has a real multi-GPU EvalMod (compute_homomorphic_mod_multi_gpu L156-191: the two halves run in CeriumStream(P/2,2), and val0/val1 are relinearized separately), and it sets CERIUM_REDUCTION_REWRITE=1 / CERIUM_CROSS_CHIP_OPTIMIZE=1 (L365-366). Llama's bootstrap.py has no multi-GPU bootstrap: its split path raises 'Unimplemented' (L404-409), and BootstrapSplit stays False. Llama adds the paired/vec 2-output variants and the 3-stage-CtS b33_2 (52 -> 21). It also carries dead code (compute_chebyshev L41-127, compute_homomorphic_mod_split/_split_new L131-244)."
+  },
+  "bootstrap_breakdown": {
+    "rmsnorm_att": {"b35_2": 8, "b35": 6},
+    "attention_softmax": {"b35_2": 80, "b35": 48},
+    "rmsnorm_ffn": {"b35_2": 8, "b35": 6},
+    "ffn_silu": {"b33_2": 28},
+    "by_variant": {"b35_2": 96, "b35": 60, "b33_2": 28},
+    "total": 184,
+    "ciphertexts_refreshed": 308
+  },
+  "matmul_algorithms": {
+    "matmul_ct128xHeight_ptHeightxWidth": {
+      "source": "llama_cerium.py:L85-141",
+      "inputs": "h = Height/256 ciphertexts (128 tokens x 256 columns) at level L, scale 84 bits in every use",
+      "outputs": "w = Width/256 ciphertexts at level L (no rescale inside; callers rescale by 3-4 limbs)",
+      "algorithm": "Diagonal method per 256x256 weight block with BSGS 16 baby (0..15, L94) x 16 giant (16k for k=-8..7, L95) = 256 diagonal offsets -128..127. Baby steps: one HoistedRotate per input ciphertext (L100), shared by all w outputs of the call. For output j, input i, giant g and baby b there are 2 plaintext multiplies, one from each diagonal set pt[j][i] and pt[j][h+i] (L107-113; PeriodicPlaintextInput period 256, remapable, L163/L179). These are accumulated over b (bsSum) and over i (acc0[g], acc1[g]) (L114-126). Each set is then giant-step reduced by RotateAccumulateMany: 16 terms, 15 nonzero rotations (L128-129). Epilogue without RoPE: result0*m0 + rot(result1*m[-128],-128) + rot(result1*m[128],128), i.e. 3 plaintext mults and 2 rotations (L138-139). Epilogue with RoPE (use_freqs_cis): 3 masks on result0 at offsets -1,0,1 and 6 masks on result1 at -129,-128,-127,127,128,129, giving 9 plaintext mults and 8 rotations, then x + conj(x) (L131-136).",
+      "per_call": {
+        "rotations_input_hoisted": "15*h (h groups of 15)",
+        "pt_mults_weights": "512*h*w",
+        "adds": "w*(512*h - 32), plus w for x+conj with RoPE",
+        "rotations_output_aggregated": "w*(30 + 8) with RoPE, w*(30 + 2) without",
+        "pt_mults_masks": "9*w with RoPE, 3*w without",
+        "conjugates": "w with RoPE, else 0",
+        "levels_consumed": 0
+      },
+      "calls_multi_gpu": [
+        {"use": "Q", "source": "llama_cerium.py:L859", "height": 4096, "width": "4096/P", "rope": true, "level": 13, "calls": "P (one per stream)"},
+        {"use": "K", "source": "llama_cerium.py:L885", "height": 4096, "width": "1024/min(4,P)", "rope": true, "level": 13, "calls": "min(4,P)"},
+        {"use": "V", "source": "llama_cerium.py:L890", "height": 4096, "width": "1024/min(4,P)", "rope": false, "level": 13, "calls": "min(4,P)"},
+        {"use": "attention O", "source": "llama_cerium.py:L948", "height": 4096, "width": "4096/P", "rope": false, "level": 6, "calls": "P"},
+        {"use": "FFN W (up, multiplies SiLU output)", "source": "llama_cerium.py:L1399", "height": 4096, "width": "14336/min(P,7)", "rope": false, "level": 12, "calls": "min(P,7)"},
+        {"use": "FFN V (gate, SiLU input)", "source": "llama_cerium.py:L1417", "height": 4096, "width": "14336/min(P,7)", "rope": false, "level": 6, "calls": "min(P,7)"},
+        {"use": "FFN O (down)", "source": "llama_cerium.py:L1516", "height": 14336, "width": "4096/P", "rope": false, "level": 6, "calls": "P"}
+      ],
+      "note": "Because the baby-step HoistedRotate sits inside the helper, splitting by output columns across streams replicates the 15*h baby-step rotations in every stream, and K and V in one stream each redo them. There is no CSE pass."
+    },
+    "matmul_ct128x128_ct128x128_transpose": {
+      "source": "llama_cerium.py:L190-245 (CeriumFunction, partition size 1)",
+      "purpose": "Q K^T scores for 2 Q ciphertexts (4 heads) against 1 K ciphertext (2 KV heads, GQA)",
+      "inputs": "A0, A1 = Q[i], Q[i+1] at level 9 (scale 84); B = K[i//4] at level 9",
+      "outputs": "2 ciphertexts at level 4 (scale 56); sum1 multiplied by mask_im (imaginary part). The caller modswitches both to level 2 (L987-988).",
+      "algorithm": "B: HoistedRotate by 256*i, i=0..7 (7 rotations, 1 group), giving an 8-ct vector, rescaled 9->8. A0, A1: HoistedRotate by -2048*i, i=0..15 (15 each), rescaled. For n in {0,1} and gs in 0..15: Bs (8-vector) x A_n[gs] gives 8 ct_mult + 8 relinearize at level 8. Then a 7-step rotate-and-add tree (<<1,2,...,64) on the 8-vector (56 rotations, 56 adds), x mask (8 pt_mult), and RotateAccumulateMany over the 8 with indices -bs (7 rotations). Per n: RotateAccumulateMany over 16 with indices (2048-8)*gs (15 rotations), then 2 doubleRescale (8->4).",
+      "per_call": {
+        "rotations": 2083,
+        "rotations_input_hoisted": 37,
+        "rotations_tree_unhoisted": 1792,
+        "rotations_output_aggregated": 254,
+        "ct_mults": 256,
+        "relinearize": 256,
+        "pt_mults": 256,
+        "adds": 1792,
+        "rescales_single": 40,
+        "rescales_double": 4,
+        "levels_consumed": 5
+      },
+      "calls_per_block": 8
+    },
+    "matmul_ct128x128_ct128x128": {
+      "source": "llama_cerium.py:L635-703 (CeriumFunction, partition size 1)",
+      "purpose": "softmax(QK^T) x V for 4 score ciphertexts (8 heads) against 1 V ciphertext (2 KV heads)",
+      "inputs": "A0..A3 = softmax outputs at level 9 (scale 84); B = V at level 10 (scale 84)",
+      "outputs": "4 ciphertexts at level 6 (scale 84)",
+      "algorithm": "diag = BsgsMultiplyAccumulate(B, 128 periodic plaintexts, baby 256*[0..7], giant 2048*[0..15], rescaleLevels=1): 7 hoisted + 15 aggregated rotations, 128 pt_mult, 10->9 (L641-644). diag: HoistedRotate by 256*bs (7 rotations) giving an 8-vector, doubleRescale 9->7 (L646-649). For each of the 4 inputs: HoistedRotate by (8-2048)*gs, gs=0..15 (15 rotations, L652). For each gs: two more HoistedRotates of ct1_gs[gs], by bs=0..7 (7 rotations) and by -128+bs (8 rotations) (L657-658). Then 16 pt_mult (maskL, maskR), 8 adds, doubleRescale 9->7, 8 ct_mult with the diag vector, and 7 adds of unrelinearized products (L660-668). Then relinearize 16 (lazy, L672-674), RotateAccumulateMany over 16 with indices 2048*gs (15 rotations, L676), and rescale 7->6.",
+      "per_call": {
+        "rotations": 1109,
+        "rotations_in_bsgs": 22,
+        "rotations_input_hoisted_outside_bsgs": 1027,
+        "rotations_output_aggregated_outside_bsgs": 60,
+        "input_hoisted_groups": 134,
+        "ct_mults": 512,
+        "relinearize": 64,
+        "pt_mults": 1152,
+        "pt_mults_in_bsgs": 128,
+        "adds": 960,
+        "rescales_double": 520,
+        "rescales_single": 4,
+        "levels_consumed": 4
+      },
+      "calls_per_block": 4
+    },
+    "attention_matmul_qkv/_o, ffn_matmul_vw/_o (and *_parallel_function)": "CeriumFunction wrappers that call matmul_ct128xHeight_ptHeightxWidth and rescale its outputs; see the corresponding steps."
+  },
+  "steps": [
+    {
+      "name": "rmsnorm_att",
+      "source": "llama_cerium.py:L1186-1260 (rmsnorm_function_parallel), called at L1799 via L1263-1277; inverse_sqrt L1053-1117",
+      "mapping": {
+        "kind": "streams",
+        "phases": [
+          {"phase": "A", "stream_size": 1, "num_streams": 8, "source": "llama_cerium.py:L1192-1213", "comment": "stream sid on GPU sid mod P: 1 paired bootstrap of x[2sid],x[2sid+1] plus the squares; 8/P streams per GPU, run serially"},
+          {"phase": "B", "stream_size": "P", "num_streams": 1, "source": "llama_cerium.py:L1215-1219", "comment": "P-partition: gather of the bootstrapped x and of the P partial sums, P-1 adds"},
+          {"phase": "C", "stream_size": 1, "num_streams": 1, "source": "llama_cerium.py:L1221-1252", "comment": "one stream on GPU 0: column sum, mean, inverse_sqrt (6 serial bootstraps) and the 16 output products. Independent of P."},
+          {"phase": "D", "stream_size": "P", "num_streams": 1, "source": "llama_cerium.py:L1254-1256", "comment": "outputs received into the P-partition"}
+        ],
+        "comment": "Only phase A scales with P."
+      },
+      "ops": [
+        {"op": "receive", "count": 16, "deliveries": 16, "level": 2, "from_partition_size": "P", "to_partition_size": 1, "phase": "A", "source": "llama_cerium.py:L1197", "note": "auto-inserted by MakeVector: each stream pulls its 2 input cts"},
+        {"op": "bootstrap", "variant": "b35_2", "count": 8, "ciphertexts_per_op": 2, "level_in": 2, "level_out": 16, "phase": "A", "source": "llama_cerium.py:L1197"},
+        {"op": "add", "count": 8, "level": 2, "phase": "A", "source": "bootstrap.py:L772", "note": "x[0]+x[1] packing add inside the b35_2 wrapper"},
+        {"op": "pt_mult", "kind": "scalar", "count": 16, "level": 16, "phase": "A", "source": "llama_cerium.py:L1198-1200", "note": "scale-0 x_rescale_factor"},
+        {"op": "ct_mult", "count": 16, "level": 16, "relin": true, "phase": "A", "source": "llama_cerium.py:L1201-1202", "note": "x_i^2"},
+        {"op": "relinearize", "count": 16, "level": 16, "phase": "A", "source": "llama_cerium.py:L1201-1202"},
+        {"op": "add", "count": "16-P", "count_by_P": {"2": 14, "4": 12, "8": 8}, "level": 16, "phase": "A", "source": "llama_cerium.py:L1204-1207", "note": "8 (x_sq0+x_sq1) plus 8-P per-GPU accumulations"},
+        {"op": "receive", "count": "P", "count_by_P": {"2": 2, "4": 4, "8": 8}, "level": 16, "from_partition_size": 1, "to_partition_size": "P", "phase": "B", "source": "llama_cerium.py:L1217-1219", "note": "per-GPU partial sums of squares (auto)"},
+        {"op": "add", "count": "P-1", "count_by_P": {"2": 1, "4": 3, "8": 7}, "level": 16, "phase": "B", "source": "llama_cerium.py:L1218-1219"},
+        {"op": "receive", "count": 16, "level": 16, "from_partition_size": 1, "to_partition_size": "P", "phase": "B", "source": "llama_cerium.py:L1215", "note": "bootstrapped x_i"},
+        {"op": "receive", "count": 1, "level": 16, "from_partition_size": "P", "to_partition_size": 1, "phase": "C", "source": "llama_cerium.py:L1225", "note": "w_sum into GPU 0 (two auto receives merged)"},
+        {"op": "rotate", "hoisting": "none", "count": 8, "level": 16, "phase": "C", "source": "llama_cerium.py:L1224-1225", "note": "w_sum >> 1,2,...,128 (sum over 256 columns), serial chain"},
+        {"op": "add", "count": 8, "level": 16, "phase": "C", "source": "llama_cerium.py:L1225"},
+        {"op": "add", "kind": "scalar", "count": 1, "level": 16, "phase": "C", "source": "llama_cerium.py:L1227-1228", "note": "+eps"},
+        {"op": "pt_mult", "kind": "plaintext", "count": 1, "level": 16, "phase": "C", "source": "llama_cerium.py:L1232-1233", "note": "oneByN mask"},
+        {"op": "rotate", "hoisting": "none", "count": 8, "level": 16, "phase": "C", "source": "llama_cerium.py:L1235-1236", "note": "w_mean << 1..128 broadcast"},
+        {"op": "add", "count": 8, "level": 16, "phase": "C", "source": "llama_cerium.py:L1236"},
+        {"op": "rescale", "levels_dropped": 2, "count": 2, "by_level": {"16": 1, "14": 1}, "phase": "C", "source": "llama_cerium.py:L1237"},
+        {"op": "bootstrap", "variant": "b35", "count": 6, "ciphertexts_per_op": 1, "level_in": 2, "level_out_by_count": {"16": 2, "10": 4}, "phase": "C", "source": "inverse_sqrt: L1069 (1, out 16); Newton loop L1106-1111 bootstraps when y reaches level 2, i.e. at i=1,3,5,7 (4, availableLevels 8 -> out 10) and i=9 (1, outDepth 14 -> out 16)"},
+        {"op": "ct_mult", "count": 37, "relin": true, "by_level": {"16": 1, "14": 1, "12": 1, "10": 11, "8": 6, "6": 11, "4": 6}, "phase": "C", "source": "inverse_sqrt: 4 squarings L1063-1066 (10,8,6,4), 3 squarings L1072-1075 (16,14,12), 10 Newton iterations x 3 (y*y L1085, x*y L1094, xy*y^2 L1096; at 10,10,8 for even i and 6,6,4 for odd i)"},
+        {"op": "relinearize", "count": 37, "by_level": {"16": 1, "14": 1, "12": 1, "10": 11, "8": 6, "6": 11, "4": 6}, "phase": "C", "source": "same lines as the ct_mults"},
+        {"op": "pt_mult", "kind": "scalar", "count": 23, "by_level": {"16": 2, "12": 6, "10": 5, "8": 5, "6": 5}, "phase": "C", "source": "L1057-1058, L1070-1071, L1092-1093 (x10), L1098-1099 (x10), L1115-1116"},
+        {"op": "rescale", "levels_dropped": 2, "count": 48, "by_level": {"16": 1, "14": 1, "12": 7, "10": 11, "8": 11, "6": 11, "4": 6}, "phase": "C", "source": "L1059, L1066, L1075, L1086, L1093, L1095, L1105"},
+        {"op": "conjugate", "count": 10, "by_level": {"8": 5, "4": 5}, "phase": "C", "source": "L1104"},
+        {"op": "add", "count": 21, "by_level": {"10": 1, "8": 10, "4": 10}, "phase": "C", "source": "L1076 (y=x+x), L1102 (10 subs), L1104 (10)"},
+        {"op": "add", "kind": "scalar", "count": 3, "phase": "C", "source": "L1056, L1061, L1078"},
+        {"op": "modswitch", "count": 64, "phase": "C", "source": "L1090-1091 (20: 12->8 in odd i), L1100 (20), bootstrap.py:L792-793 (24: 16->10 after each availableLevels-8 bootstrap)"},
+        {"op": "receive", "count": 16, "level": 16, "from_partition_size": "P", "to_partition_size": 1, "phase": "C", "source": "llama_cerium.py:L1247", "note": "x_i, already gathered to the P-partition in phase B, pulled back to GPU 0 (auto)"},
+        {"op": "pt_mult", "kind": "plaintext", "count": 16, "level": 16, "phase": "C", "source": "llama_cerium.py:L1246-1247", "note": "isqrt * weight_i (remapable plaintext)"},
+        {"op": "ct_mult", "count": 16, "level": 16, "relin": true, "phase": "C", "source": "llama_cerium.py:L1247"},
+        {"op": "relinearize", "count": 16, "level": 16, "phase": "C", "source": "llama_cerium.py:L1247"},
+        {"op": "rescale", "levels_dropped": 2, "count": 16, "level": 16, "phase": "C", "source": "llama_cerium.py:L1247"},
+        {"op": "rescale", "levels_dropped": 1, "count": 16, "level": 14, "phase": "C", "source": "llama_cerium.py:L1247"},
+        {"op": "receive", "count": 16, "level": 13, "from_partition_size": 1, "to_partition_size": "P", "phase": "D", "source": "llama_cerium.py:L1254-1255"}
+      ],
+      "bootstraps": 14,
+      "summary": {"rotations": 16, "conjugates": 10, "ct_mults": 69, "relinearize": 69, "relinearize2": 0, "pt_mults": 56, "pt_mults_scalar": 39, "rescales_single": 16, "rescales_double": 66, "modswitches": 64, "adds": 64, "receive_ops": "65+P", "receive_deliveries": "65+P"},
+      "level_out": 13,
+      "scale_out_bits": 84,
+      "notes": "Mean of squares over the 4096 hidden dims: sum of 16 squares, 8 rotate-adds within the 256-column row, oneByN mask, 8 rotate-adds to broadcast. inverse_sqrt is exp-based init ((1+x/2^7)^(2^7)-style: 4 squarings, bootstrap, 3 squarings) followed by 10 Newton iterations of 4 levels each (y <- y*(3/2 - x*y^2/2), realified with y+conj(y)). The x_i make a round trip GPU(sid mod P) -> P-partition -> GPU 0."
+    },
+    {
+      "name": "attention_qkv",
+      "source": "llama_cerium.py:L833-914 (attention_matmul_qkv_parallel_function), called at L1019 via L918-924; helper L85-141",
+      "mapping": {
+        "kind": "streams",
+        "phases": [
+          {"phase": "Q", "stream_size": 1, "num_streams": "P", "source": "llama_cerium.py:L842-866", "comment": "each GPU computes 16/P Q ciphertexts (Wq columns sid*4096/P..)"},
+          {"phase": "KV", "stream_size": "max(1,P/4)", "num_streams": "min(4,P)", "source": "llama_cerium.py:L868-898", "comment": "each stream computes 4/min(4,P) K and V ciphertexts. For P=8 each K/V stream spans 2 GPUs (limb-distributed key switches)."}
+        ],
+        "comment": "Both phases read all 16 inputs, so the inputs are multicast."
+      },
+      "ops": [
+        {"op": "receive", "count": "16 (P<=4) or 192 (P=8)", "count_by_P": {"2": 16, "4": 16, "8": 192}, "deliveries_by_P": {"2": 32, "4": 64, "8": 192}, "level": 13, "from_partition_size": "P", "to_partition_size": "1 (and 2 for the K/V streams when P=8)", "source": "llama_cerium.py:L100 via L859/L885/L890 (auto)", "note": "For P in {2,4}, the Q and K/V streams sit on the same size-1 partitions, so the receives merge into 16 multicast Receive2, one per X_i to all P GPUs. For P=8 the destination sizes differ (1 and 2), so no batching: 16x8 receives 8->1 plus 16x4 receives 8->2."},
+        {"op": "rotate", "hoisting": "input_hoisted", "count": "240*(P+2*min(4,P))", "count_by_P": {"2": 1440, "4": 2880, "8": 3840}, "level": 13, "hoisted_group": 15, "groups_by_P": {"2": 96, "4": 192, "8": 256}, "source": "llama_cerium.py:L94, L100", "note": "baby steps 1..15 of all 16 inputs, redone in each of the P Q-calls, min(4,P) K-calls and min(4,P) V-calls"},
+        {"op": "pt_mult", "kind": "plaintext", "count": 196608, "level": 13, "source": "llama_cerium.py:L107-113", "note": "weight diagonals: 24 output cts x 16 input cts x 512 (Wq,Wk scale 56 bits; Wv 42)"},
+        {"op": "add", "count": 195840, "level": 13, "source": "llama_cerium.py:L114-126", "note": "24 x 8160"},
+        {"op": "rotate", "hoisting": "output_aggregated", "count": 720, "level": 13, "source": "llama_cerium.py:L128-129", "note": "giant steps: 24 outputs x 2 RotateAccumulateMany x 15"},
+        {"op": "pt_mult", "kind": "plaintext", "count": 192, "level": 13, "source": "llama_cerium.py:L134 (Q,K: 9 each), L138 (V: 3 each)", "note": "RoPE / wrap-fix masks"},
+        {"op": "rotate", "hoisting": "output_aggregated", "count": 168, "level": 13, "source": "llama_cerium.py:L135 (Q,K: 8 each = 160), L139 (V: 2 each = 8)"},
+        {"op": "conjugate", "count": 20, "level": 13, "source": "llama_cerium.py:L136 (Q,K)"},
+        {"op": "add", "count": 20, "level": 13, "source": "llama_cerium.py:L136"},
+        {"op": "rescale", "levels_dropped": 2, "count": 44, "by_level": {"13": 24, "11": 20}, "source": "llama_cerium.py:L860 (Q: 2 each), L886 (K: 2 each), L891 (V: 1 each)"},
+        {"op": "rescale", "levels_dropped": 1, "count": 4, "level": 11, "source": "llama_cerium.py:L891 (V)"},
+        {"op": "receive", "count": 16, "level": 9, "from_partition_size": 1, "to_partition_size": "P", "source": "llama_cerium.py:L903-904", "note": "Q"},
+        {"op": "receive", "count": 8, "by_level": {"9": 4, "10": 4}, "from_partition_size": "max(1,P/4)", "to_partition_size": "P", "source": "llama_cerium.py:L906-910", "note": "K (level 9), V (level 10)"}
+      ],
+      "bootstraps": 0,
+      "summary": {"rotations": "888+240*(P+2*min(4,P))", "rotations_by_P": {"2": 2328, "4": 3768, "8": 4728}, "conjugates": 20, "ct_mults": 0, "pt_mults": 196800, "pt_mults_scalar": 0, "rescales_single": 4, "rescales_double": 44, "modswitches": 0, "adds": 195860, "receive_ops_by_P": {"2": 40, "4": 40, "8": 216}, "receive_deliveries_by_P": {"2": 56, "4": 88, "8": 216}},
+      "level_out": "Q,K: 9 (scale 84); V: 10 (scale 84)",
+      "notes": "Outputs: Q 16 cts, K 4, V 4. RoPE is folded into the Q/K matmul epilogue (offset-+/-1 masks plus conjugate)."
+    },
+    {
+      "name": "attention_qk",
+      "source": "llama_cerium.py:L973-1002 (attention_score_softmax_parallel_function; QK part L981-988), called at L1026 via L1006-1012; matmul function L190-245",
+      "mapping": {"kind": "streams", "stream_size": 1, "num_streams": 8, "source": "llama_cerium.py:L995", "comment": "stream sid (Q[2sid],Q[2sid+1] vs K[sid//2]) on GPU sid mod P; 8/P streams per GPU. Same streams as attention_softmax."},
+      "ops": [
+        {"op": "receive", "count": 16, "level": 9, "from_partition_size": "P", "to_partition_size": 1, "source": "llama_cerium.py:L986", "note": "Q"},
+        {"op": "receive", "count": 4, "deliveries": 8, "level": 9, "from_partition_size": "P", "to_partition_size": 1, "source": "llama_cerium.py:L986", "note": "each K used by 2 streams on different GPUs, so one multicast Receive2 per K"},
+        {"op": "rotate", "hoisting": "input_hoisted", "count": 296, "level": 9, "groups": 24, "hoisted_group": "7 (B), 15 (A0), 15 (A1) per call", "source": "llama_cerium.py:L204, L207, L211"},
+        {"op": "rescale", "levels_dropped": 1, "count": 320, "level": 9, "source": "llama_cerium.py:L205, L208, L212", "note": "40 per call (8+16+16)"},
+        {"op": "ct_mult", "count": 2048, "level": 8, "relin": true, "source": "llama_cerium.py:L221", "note": "8 calls x 2 x 16 x 8"},
+        {"op": "relinearize", "count": 2048, "level": 8, "source": "llama_cerium.py:L222"},
+        {"op": "rotate", "hoisting": "none", "count": 14336, "level": 8, "source": "llama_cerium.py:L223-226", "note": "rotate-and-add tree <<1,2,...,64 on 8-ct vectors: 8 calls x 32 x 7 x 8"},
+        {"op": "add", "count": 14336, "level": 8, "source": "llama_cerium.py:L225"},
+        {"op": "pt_mult", "kind": "plaintext", "count": 2048, "level": 8, "source": "llama_cerium.py:L200-202, L227", "note": "mask_re / mask_im (period 128, scale 56)"},
+        {"op": "rotate", "hoisting": "output_aggregated", "count": 1792, "level": 8, "source": "llama_cerium.py:L229", "note": "256 RotAcc of 8 terms (indices -bs)"},
+        {"op": "rotate", "hoisting": "output_aggregated", "count": 240, "level": 8, "source": "llama_cerium.py:L231", "note": "16 RotAcc of 16 terms (indices 2040*gs)"},
+        {"op": "rescale", "levels_dropped": 2, "count": 32, "by_level": {"8": 16, "6": 16}, "source": "llama_cerium.py:L232-233"},
+        {"op": "modswitch", "count": 32, "by_level": {"4": 16, "3": 16}, "source": "llama_cerium.py:L987-988"}
+      ],
+      "bootstraps": 0,
+      "summary": {"rotations": 16664, "conjugates": 0, "ct_mults": 2048, "relinearize": 2048, "relinearize2": 0, "pt_mults": 2048, "pt_mults_scalar": 0, "rescales_single": 320, "rescales_double": 32, "modswitches": 32, "adds": 14336, "receive_ops": 20, "receive_deliveries": 24},
+      "level_out": 2,
+      "notes": "8 calls of matmul_ct128x128_ct128x128_transpose. Each output ct holds 2 heads' 128x128 score matrices."
+    },
+    {
+      "name": "attention_softmax",
+      "source": "llama_cerium.py:L990 -> softmax_128x128_vec_function L561-613; array_max_new_vec_short L537-552; max_new_vec_short L498-534; sign_new_short L454-496; g3_f3 L353-396; exp_vec L276-297; inverse_sqrt2 L300-351",
+      "mapping": {"kind": "streams", "stream_size": 1, "num_streams": 8, "source": "llama_cerium.py:L995", "comment": "same streams as attention_qk; each stream does 1 softmax call on 2 cts (16 bootstraps on one GPU, serial). 8/P calls per GPU."},
+      "ops": [
+        {"op": "bootstrap", "variant": "b35_2", "count": 80, "ciphertexts_per_op": 2, "level_in": 2, "level_out_by_count": {"16": 72, "14": 8}, "source": "L568 (input, 8), L544 (max tournament: 7 rounds x 8 = 56), L289 (exp, 8), L596 (row-sum, 8, availableLevels 12, input modswitched 8->2)"},
+        {"op": "bootstrap", "variant": "b35", "count": 48, "ciphertexts_per_op": 1, "level_in": 2, "level_out_by_count": {"10": 32, "12": 16}, "source": "L601 -> inverse_sqrt2 L341-345: 2 calls (one per ct) x 3 (i=1,3 -> out 10; i=5 -> out 12)"},
+        {"op": "add", "count": 80, "level": 2, "source": "bootstrap.py:L772", "note": "packing add in the b35_2 wrapper"},
+        {"op": "rotate", "variant": "rotate2 (keyswitch2)", "hoisting": "none", "count": 112, "level": 16, "source": "L539-541", "note": "max tournament: 7 rounds (shifts -1,-2,...,-64) x 2 cts x 8 calls"},
+        {"op": "rotate", "hoisting": "none", "count": 336, "by_level": {"16": 112, "12": 112, "11": 112}, "source": "L549-550 (max broadcast <<1..64), L587-588 (row sum >>1..64), L592-593 (sum broadcast <<1..64); 7 x 2 cts x 8 each"},
+        {"op": "conjugate", "count": 544, "by_level": {"13": 112, "10": 112, "8": 48, "7": 112, "4": 160}, "source": "L395 via sign_new_short (4 per sign, 112 signs = 448), L339 (inverse_sqrt2, 6 per isqrt x 16 = 96)"},
+        {"op": "ct_mult", "count": 3200, "relin": true, "by_level": {"16": 16, "15": 112, "14": 240, "13": 336, "12": 160, "11": 224, "10": 432, "9": 112, "8": 272, "7": 336, "6": 224, "5": 224, "4": 512}, "source": "sign_new_short x 112 (24 each: g3_f3 L366-388 at levels L,L-1,L-1,L-2,L-2,L-2 for L=15,12,9,6) = 2688; max product L526 (112 at 4); exp L284-287 (80) + L293-295 (32); att_mask L583 (16 at 12); inverse_sqrt2 L312,L321,L325 (240); L603 (16 at 12); L605 (16 at 10)"},
+        {"op": "relinearize", "variant": "relinearize2 (keyswitch2)", "count": 2800, "by_level": {"15": 112, "14": 224, "13": 336, "12": 112, "11": 224, "10": 336, "9": 112, "8": 224, "7": 336, "6": 112, "5": 224, "4": 448}, "source": "g3_f3 relinType=2 (L355-357) and L526"},
+        {"op": "relinearize", "count": 400, "by_level": {"16": 16, "14": 16, "12": 48, "10": 96, "8": 48, "6": 112, "4": 64}, "source": "L285, L294, L583, L312, L323, L327, L603, L606"},
+        {"op": "pt_mult", "kind": "scalar", "count": 2192, "by_level": {"16": 160, "15": 448, "14": 16, "12": 512, "10": 48, "9": 448, "8": 64, "6": 496}, "source": "sign coefficients L457-494 (1792), A_sf L569-570, array_max scale factor L545-546, softmax_80 L575-576, exp_bootstrap_sf L290-291, softmax_sum_sf L597-598, inverse_sqrt2 L319-334, L349-350"},
+        {"op": "pt_mult", "kind": "plaintext", "count": 272, "by_level": {"16": 240, "14": 16, "11": 16}, "source": "zeroPt5_0/_1 (period 2) L514-517 (224), array_max2_eighty L547-548, exp_oneBy2N (period 1) L278-279, softmax_one (period 128) L590-591"},
+        {"op": "rescale", "levels_dropped": 1, "count": 2736, "by_level": {"16": 112, "15": 336, "14": 224, "13": 112, "12": 352, "11": 224, "10": 128, "9": 352, "8": 224, "7": 112, "6": 336, "5": 224}, "source": "L508 (112), sign_new_short (23 each: g3_f3 L368,L373,L376,L391 + L462/L472/L482), L589, L594, L607"},
+        {"op": "rescale", "levels_dropped": 2, "count": 1696, "by_level": {"16": 160, "15": 224, "14": 32, "12": 320, "11": 16, "10": 96, "9": 224, "8": 112, "6": 336, "4": 176}, "source": "g3_f3 L380,L385; L517, L532, L551, L577, L280, L286, L295, L585, L594, inverse_sqrt2 L313,L320,L324,L340, L603"},
+        {"op": "modswitch", "count": 4320, "source": "max: AB_ 14->4 (L520-521, 160), AB 16->4 (L529-530, 192), sign internals (L387, L392: 128) per call-round; softmax-sum bootstrap wrapper 8->2 and 16->14 (bootstrap.py:L767-768, L776-777: 128); inverse_sqrt2 L317-318, L335 (incl. 32 on plaintexts), wrapper bootstrap.py:L792-793 (832)"},
+        {"op": "add", "count": 2688, "source": "max: AB, AB_ (L499-500), g3_f3 adds L394-395, result+AB L531 (2128); max broadcast L550 (112); A-m L578 (16); exp one+x L282 (16); row-sum and broadcast L588, L593 (224); inverse_sqrt2 L337, L339 (192)"},
+        {"op": "receive", "count": 16, "level": 9, "from_partition_size": 1, "to_partition_size": "P", "source": "llama_cerium.py:L997-998"}
+      ],
+      "bootstraps": 128,
+      "summary": {"rotations": 448, "rotations_keyswitch2": 112, "conjugates": 544, "ct_mults": 3200, "relinearize": 400, "relinearize2": 2800, "pt_mults": 2464, "pt_mults_scalar": 2192, "rescales_single": 2736, "rescales_double": 1696, "modswitches": 4320, "adds": 2768, "receive_ops": 16, "receive_deliveries": 16},
+      "per_call": {"calls": 8, "bootstraps": 16, "b35_2": 10, "b35": 6, "rotations": 56, "conjugates": 68, "ct_mults": 400, "pt_mults": 308, "sign_evaluations": 14, "max_rounds": 7},
+      "level_out": 9,
+      "notes": "Per call on a 2-ct vector: bootstrap the input, then a 7-round max tournament. Each round: rotate2, then max(a,b) = (a+b)/2 + (a-b)/2*sign(a-b), where sign = g3,g3,f3,f3 (4 odd degree-7 polynomials) per ct, then bootstrap. Then broadcast the max, subtract, exp via (1+x/128)^128 (5 squarings, bootstrap, 2 squarings), multiply by the encrypted causal mask (att_mask is a CiphertextInput, L582), row sum (7 rotate-adds), mask, broadcast, and bootstrap. 1/sum is computed as inverse_sqrt2(sum)^2: 6 Newton iterations, the first with a plaintext initial guess, bootstrapping every 2 iterations."
+    },
+    {
+      "name": "attention_sv",
+      "source": "llama_cerium.py:L1031-1044 (attention_streamfn inside attention_parallel L1017-1050); matmul function L635-703",
+      "mapping": {"kind": "streams", "stream_size": 1, "num_streams": 4, "source": "llama_cerium.py:L1042", "comment": "stream sid (softmax[4sid..4sid+3] x V[sid]) on GPU sid mod P: 2 per GPU for P=2, 1 per GPU for P=4, GPUs 4-7 idle for P=8"},
+      "ops": [
+        {"op": "receive", "count": 16, "level": 9, "from_partition_size": "P", "to_partition_size": 1, "source": "llama_cerium.py:L1034", "note": "softmax outputs"},
+        {"op": "receive", "count": 4, "level": 10, "from_partition_size": "P", "to_partition_size": 1, "source": "llama_cerium.py:L1036", "note": "V"},
+        {"op": "bsgs", "count": 4, "baby": 8, "giant": 16, "level": 10, "rescale_levels": 1, "plaintexts_per_call": 128, "rotations_per_call": 22, "rotations_input_hoisted_per_call": 7, "rotations_output_aggregated_per_call": 15, "source": "llama_cerium.py:L641-644", "note": "diag transform of V: baby 256*[0..7], giant 2048*[0..15], periodic-128 plaintexts scale 42; output level 9"},
+        {"op": "rotate", "hoisting": "input_hoisted", "count": 4108, "level": 9, "groups": 532, "source": "llama_cerium.py:L646 (4x7), L652 (16x15), L657 (256x7), L658 (256x8)", "note": "L657 and L658 rotate the same ciphertext with two separate HoistedRotate calls (2 ModUps)"},
+        {"op": "pt_mult", "kind": "plaintext", "count": 4096, "level": 9, "source": "llama_cerium.py:L660-662", "note": "maskL/maskR (period 128, scale 42); plus 512 inside the BSGS"},
+        {"op": "add", "count": 3840, "by_level": {"9": 2048, "7": 1792}, "source": "llama_cerium.py:L662, L666-668"},
+        {"op": "rescale", "levels_dropped": 2, "count": 2080, "level": 9, "source": "llama_cerium.py:L649 (32), L663 (2048)"},
+        {"op": "ct_mult", "count": 2048, "level": 7, "relin": "lazy", "source": "llama_cerium.py:L664", "note": "8 products summed unrelinearized, one relinearize per sum"},
+        {"op": "relinearize", "count": 256, "level": 7, "source": "llama_cerium.py:L672-674"},
+        {"op": "rotate", "hoisting": "output_aggregated", "count": 240, "level": 7, "source": "llama_cerium.py:L676"},
+        {"op": "rescale", "levels_dropped": 1, "count": 16, "level": 7, "source": "llama_cerium.py:L677"},
+        {"op": "receive", "count": 16, "level": 6, "from_partition_size": 1, "to_partition_size": "P", "source": "llama_cerium.py:L1044"}
+      ],
+      "bootstraps": 0,
+      "summary": {"rotations": 4436, "rotations_note": "4108 hoisted + 240 aggregated + 88 inside the 4 BSGS", "conjugates": 0, "ct_mults": 2048, "relinearize": 256, "relinearize2": 0, "pt_mults": 4608, "pt_mults_note": "4096 + 512 inside BSGS", "pt_mults_scalar": 0, "rescales_single": 16, "rescales_single_fused_in_bsgs": 4, "rescales_double": 2080, "modswitches": 0, "adds": 3840, "receive_ops": 36, "receive_deliveries": 36},
+      "level_out": 6,
+      "notes": "4 calls of matmul_ct128x128_ct128x128. Output: 16 attention ciphertexts."
+    },
+    {
+      "name": "attention_o",
+      "source": "llama_cerium.py:L926-963 (attention_matmul_o_parallel_function), called at L1046 via L966-970; helper L85-141",
+      "mapping": {"kind": "streams", "stream_size": 1, "num_streams": "P", "source": "llama_cerium.py:L952-955", "comment": "each GPU computes 16/P output cts (Wo columns), each over all 16 inputs"},
+      "ops": [
+        {"op": "receive", "count": 16, "deliveries": "16*P", "deliveries_by_P": {"2": 32, "4": 64, "8": 128}, "level": 6, "from_partition_size": "P", "to_partition_size": 1, "source": "llama_cerium.py:L948 -> L100 (auto)", "note": "multicast of every attention ct to all P streams"},
+        {"op": "rotate", "hoisting": "input_hoisted", "count": "240*P", "count_by_P": {"2": 480, "4": 960, "8": 1920}, "level": 6, "hoisted_group": 15, "groups": "16*P", "source": "llama_cerium.py:L100"},
+        {"op": "pt_mult", "kind": "plaintext", "count": 131072, "level": 6, "source": "llama_cerium.py:L107-113", "note": "Wo diagonals, scale 42: 16 x 8192"},
+        {"op": "add", "count": 130560, "level": 6, "source": "llama_cerium.py:L114-126"},
+        {"op": "rotate", "hoisting": "output_aggregated", "count": 480, "level": 6, "source": "llama_cerium.py:L128-129"},
+        {"op": "pt_mult", "kind": "plaintext", "count": 48, "level": 6, "source": "llama_cerium.py:L937-942, L138", "note": "maskO_re/maskO_im alternate, so odd outputs land in the imaginary part (for paired bootstraps)"},
+        {"op": "rotate", "hoisting": "output_aggregated", "count": 32, "level": 6, "source": "llama_cerium.py:L139"},
+        {"op": "rescale", "levels_dropped": 2, "count": 32, "by_level": {"6": 16, "4": 16}, "source": "llama_cerium.py:L949"},
+        {"op": "receive", "count": 16, "level": 2, "from_partition_size": 1, "to_partition_size": "P", "source": "llama_cerium.py:L957-959"}
+      ],
+      "bootstraps": 0,
+      "summary": {"rotations": "512+240*P", "rotations_by_P": {"2": 992, "4": 1472, "8": 2432}, "conjugates": 0, "ct_mults": 0, "pt_mults": 131120, "pt_mults_scalar": 0, "rescales_single": 0, "rescales_double": 32, "modswitches": 0, "adds": 130560, "receive_ops": 32, "receive_deliveries": "16*P+16"},
+      "level_out": 2
+    },
+    {
+      "name": "residual_att",
+      "source": "llama_cerium.py:L1803-1807",
+      "mapping": {"kind": "partition", "stream_size": "P", "num_streams": 1, "comment": "adds on limb-distributed P-partition ciphertexts"},
+      "ops": [
+        {"op": "add", "count": 16, "level": 2, "source": "llama_cerium.py:L1806-1807", "note": "H = O + X"}
+      ],
+      "bootstraps": 0,
+      "summary": {"adds": 16}
+    },
+    {
+      "name": "rmsnorm_ffn",
+      "source": "llama_cerium.py:L1186-1260 (rmsnorm_function_parallel 'ffn'), called at L1817; identical to rmsnorm_att",
+      "mapping": {
+        "kind": "streams",
+        "phases": [
+          {"phase": "A", "stream_size": 1, "num_streams": 8, "source": "llama_cerium.py:L1192-1213", "comment": "as rmsnorm_att"},
+          {"phase": "B", "stream_size": "P", "num_streams": 1, "source": "llama_cerium.py:L1215-1219", "comment": "as rmsnorm_att"},
+          {"phase": "C", "stream_size": 1, "num_streams": 1, "source": "llama_cerium.py:L1221-1252", "comment": "as rmsnorm_att (GPU 0)"},
+          {"phase": "D", "stream_size": "P", "num_streams": 1, "source": "llama_cerium.py:L1254-1256", "comment": "as rmsnorm_att"}
+        ],
+        "comment": "Same function body as rmsnorm_att, with different weight plaintext names."
+      },
+      "ops": [
+        {"op": "receive", "count": 16, "deliveries": 16, "level": 2, "from_partition_size": "P", "to_partition_size": 1, "phase": "A", "source": "llama_cerium.py:L1197"},
+        {"op": "bootstrap", "variant": "b35_2", "count": 8, "ciphertexts_per_op": 2, "level_in": 2, "level_out": 16, "phase": "A", "source": "llama_cerium.py:L1197"},
+        {"op": "add", "count": 8, "level": 2, "phase": "A", "source": "bootstrap.py:L772"},
+        {"op": "pt_mult", "kind": "scalar", "count": 16, "level": 16, "phase": "A", "source": "llama_cerium.py:L1198-1200"},
+        {"op": "ct_mult", "count": 16, "level": 16, "relin": true, "phase": "A", "source": "llama_cerium.py:L1201-1202"},
+        {"op": "relinearize", "count": 16, "level": 16, "phase": "A", "source": "llama_cerium.py:L1201-1202"},
+        {"op": "add", "count": "16-P", "count_by_P": {"2": 14, "4": 12, "8": 8}, "level": 16, "phase": "A", "source": "llama_cerium.py:L1204-1207"},
+        {"op": "receive", "count": "P", "count_by_P": {"2": 2, "4": 4, "8": 8}, "level": 16, "from_partition_size": 1, "to_partition_size": "P", "phase": "B", "source": "llama_cerium.py:L1217-1219"},
+        {"op": "add", "count": "P-1", "count_by_P": {"2": 1, "4": 3, "8": 7}, "level": 16, "phase": "B", "source": "llama_cerium.py:L1218-1219"},
+        {"op": "receive", "count": 16, "level": 16, "from_partition_size": 1, "to_partition_size": "P", "phase": "B", "source": "llama_cerium.py:L1215"},
+        {"op": "receive", "count": 1, "level": 16, "from_partition_size": "P", "to_partition_size": 1, "phase": "C", "source": "llama_cerium.py:L1225"},
+        {"op": "rotate", "hoisting": "none", "count": 8, "level": 16, "phase": "C", "source": "llama_cerium.py:L1224-1225"},
+        {"op": "add", "count": 8, "level": 16, "phase": "C", "source": "llama_cerium.py:L1225"},
+        {"op": "add", "kind": "scalar", "count": 1, "level": 16, "phase": "C", "source": "llama_cerium.py:L1227-1228"},
+        {"op": "pt_mult", "kind": "plaintext", "count": 1, "level": 16, "phase": "C", "source": "llama_cerium.py:L1232-1233"},
+        {"op": "rotate", "hoisting": "none", "count": 8, "level": 16, "phase": "C", "source": "llama_cerium.py:L1235-1236"},
+        {"op": "add", "count": 8, "level": 16, "phase": "C", "source": "llama_cerium.py:L1236"},
+        {"op": "rescale", "levels_dropped": 2, "count": 2, "by_level": {"16": 1, "14": 1}, "phase": "C", "source": "llama_cerium.py:L1237"},
+        {"op": "bootstrap", "variant": "b35", "count": 6, "ciphertexts_per_op": 1, "level_in": 2, "level_out_by_count": {"16": 2, "10": 4}, "phase": "C", "source": "llama_cerium.py:L1069, L1109, L1111"},
+        {"op": "ct_mult", "count": 37, "relin": true, "by_level": {"16": 1, "14": 1, "12": 1, "10": 11, "8": 6, "6": 11, "4": 6}, "phase": "C", "source": "llama_cerium.py:L1063-1075, L1085, L1094, L1096"},
+        {"op": "relinearize", "count": 37, "by_level": {"16": 1, "14": 1, "12": 1, "10": 11, "8": 6, "6": 11, "4": 6}, "phase": "C", "source": "same lines as the ct_mults"},
+        {"op": "pt_mult", "kind": "scalar", "count": 23, "by_level": {"16": 2, "12": 6, "10": 5, "8": 5, "6": 5}, "phase": "C", "source": "L1057-1058, L1070-1071, L1092-1093, L1098-1099, L1115-1116"},
+        {"op": "rescale", "levels_dropped": 2, "count": 48, "by_level": {"16": 1, "14": 1, "12": 7, "10": 11, "8": 11, "6": 11, "4": 6}, "phase": "C", "source": "L1059, L1066, L1075, L1086, L1093, L1095, L1105"},
+        {"op": "conjugate", "count": 10, "by_level": {"8": 5, "4": 5}, "phase": "C", "source": "L1104"},
+        {"op": "add", "count": 21, "by_level": {"10": 1, "8": 10, "4": 10}, "phase": "C", "source": "L1076, L1102, L1104"},
+        {"op": "add", "kind": "scalar", "count": 3, "phase": "C", "source": "L1056, L1061, L1078"},
+        {"op": "modswitch", "count": 64, "phase": "C", "source": "L1090-1091, L1100, bootstrap.py:L792-793"},
+        {"op": "receive", "count": 16, "level": 16, "from_partition_size": "P", "to_partition_size": 1, "phase": "C", "source": "llama_cerium.py:L1247"},
+        {"op": "pt_mult", "kind": "plaintext", "count": 16, "level": 16, "phase": "C", "source": "llama_cerium.py:L1246-1247"},
+        {"op": "ct_mult", "count": 16, "level": 16, "relin": true, "phase": "C", "source": "llama_cerium.py:L1247"},
+        {"op": "relinearize", "count": 16, "level": 16, "phase": "C", "source": "llama_cerium.py:L1247"},
+        {"op": "rescale", "levels_dropped": 2, "count": 16, "level": 16, "phase": "C", "source": "llama_cerium.py:L1247"},
+        {"op": "rescale", "levels_dropped": 1, "count": 16, "level": 14, "phase": "C", "source": "llama_cerium.py:L1247"},
+        {"op": "receive", "count": 16, "level": 13, "from_partition_size": 1, "to_partition_size": "P", "phase": "D", "source": "llama_cerium.py:L1254-1255"}
+      ],
+      "bootstraps": 14,
+      "summary": {"rotations": 16, "conjugates": 10, "ct_mults": 69, "relinearize": 69, "relinearize2": 0, "pt_mults": 56, "pt_mults_scalar": 39, "rescales_single": 16, "rescales_double": 66, "modswitches": 64, "adds": 64, "receive_ops": "65+P", "receive_deliveries": "65+P"},
+      "level_out": 13,
+      "scale_out_bits": 84
+    },
+    {
+      "name": "ffn_vw",
+      "source": "llama_cerium.py:L1369-1433 (ffn_matmul_vw_parallel_function), called at L1747 via L1435-1441; helper L85-141",
+      "mapping": {"kind": "streams", "stream_size": 1, "num_streams": "min(P,7)", "source": "llama_cerium.py:L1427-1429", "comment": "each stream computes 56/min(P,7) W (up) cts and the same number of V (gate) cts. P=8 uses only 7 GPUs (8 cts each). Outputs stay on the stream GPU (FunctionOutput inside the stream, L1420-1422) and are consumed in place by ffn_silu."},
+      "ops": [
+        {"op": "modswitch", "count": 16, "level": 13, "source": "llama_cerium.py:L1376-1377", "note": "P-partition, 13->12"},
+        {"op": "receive", "count": 16, "deliveries": "16*min(P,7)", "deliveries_by_P": {"2": 32, "4": 64, "8": 112}, "level": 12, "from_partition_size": "P", "to_partition_size": 1, "source": "llama_cerium.py:L1399, L1406 (auto; merged per GPU, multicast)"},
+        {"op": "modswitch", "count": "96*min(P,7)", "count_by_P": {"2": 192, "4": 384, "8": 672}, "source": "llama_cerium.py:L1403-1406", "note": "each stream makes its own level-6 copies of all 16 inputs (12->6)"},
+        {"op": "rotate", "hoisting": "input_hoisted", "count": "240*min(P,7)", "count_by_P": {"2": 480, "4": 960, "8": 1680}, "level": 12, "hoisted_group": 15, "source": "llama_cerium.py:L1399 -> L100", "note": "W (up) baby steps"},
+        {"op": "pt_mult", "kind": "plaintext", "count": 458752, "level": 12, "source": "llama_cerium.py:L1397-1399", "note": "Ww diagonals, scale 42: 56 x 8192"},
+        {"op": "add", "count": 456960, "level": 12, "source": "llama_cerium.py:L114-126"},
+        {"op": "rotate", "hoisting": "output_aggregated", "count": 1792, "level": 12, "source": "llama_cerium.py:L128-129 (1680), L139 (112)"},
+        {"op": "pt_mult", "kind": "plaintext", "count": 168, "level": 12, "source": "llama_cerium.py:L1384, L138", "note": "maskW"},
+        {"op": "rescale", "levels_dropped": 2, "count": 112, "by_level": {"12": 56, "10": 56}, "source": "llama_cerium.py:L1400"},
+        {"op": "rotate", "hoisting": "input_hoisted", "count": "240*min(P,7)", "count_by_P": {"2": 480, "4": 960, "8": 1680}, "level": 6, "hoisted_group": 15, "source": "llama_cerium.py:L1417 -> L100", "note": "V (gate) baby steps on the level-6 copies"},
+        {"op": "pt_mult", "kind": "plaintext", "count": 458752, "level": 6, "source": "llama_cerium.py:L1415-1417", "note": "Wv diagonals"},
+        {"op": "add", "count": 456960, "level": 6, "source": "llama_cerium.py:L114-126"},
+        {"op": "rotate", "hoisting": "output_aggregated", "count": 1792, "level": 6, "source": "llama_cerium.py:L128-129, L139"},
+        {"op": "pt_mult", "kind": "plaintext", "count": 168, "level": 6, "source": "llama_cerium.py:L1409-1412, L138", "note": "maskV_re/maskV_im alternating (pairs for b33_2)"},
+        {"op": "rescale", "levels_dropped": 2, "count": 112, "by_level": {"6": 56, "4": 56}, "source": "llama_cerium.py:L1418"}
+      ],
+      "bootstraps": 0,
+      "summary": {"rotations": "3584+480*min(P,7)", "rotations_by_P": {"2": 4544, "4": 5504, "8": 6944}, "conjugates": 0, "ct_mults": 0, "pt_mults": 917840, "pt_mults_scalar": 0, "rescales_single": 0, "rescales_double": 224, "modswitches": "16+96*min(P,7)", "modswitches_by_P": {"2": 208, "4": 400, "8": 688}, "adds": 913920, "receive_ops": 16, "receive_deliveries": "16*min(P,7)"},
+      "level_out": "W: 8 (scale 56); V: 2 (scale 56)",
+      "notes": "56 W + 56 V output ciphertexts. In the code's naming V is the SiLU input (gate) and W the multiplier (up). The V matmul runs at level 6 to save limbs, since V only has to reach level 2 for bootstrapping."
+    },
+    {
+      "name": "ffn_silu",
+      "source": "llama_cerium.py:L1443-1482 (ffn_silu_parallel_function), called at L1748 via L1484-1492; silu function L1698-1726; silu_internal L1581-1695; sign_new2 L1539-1577; g3_f3 L353-396; g3_f3_new L398-451",
+      "mapping": {"kind": "streams", "stream_size": 1, "num_streams": "min(P,7)", "source": "llama_cerium.py:L1472-1475", "comment": "28 silu calls (2 cts each) split 28/min(P,7) per GPU (14, 7, 4 for P=2,4,8), run serially. Inputs come from the same GPU's ffn_vw stream, so there is no input receive."},
+      "ops": [
+        {"op": "bootstrap", "variant": "b33_2", "count": 28, "ciphertexts_per_op": 2, "level_in": 2, "level_out": 21, "source": "llama_cerium.py:L1583"},
+        {"op": "add", "count": 28, "level": 2, "source": "bootstrap.py:L809", "note": "packing add"},
+        {"op": "ct_mult", "count": 4536, "relin": true, "by_level": {"20": 168, "19": 336, "18": 504, "17": 168, "16": 392, "15": 504, "14": 224, "13": 336, "12": 728, "10": 336, "8": 672, "6": 168}, "source": "6 sign_new2 per call (168 total x 24: 3 g3_f3 at L=20,17,14, then g3_f3_new at 12); v2,v4,v6 L1632-1635; QW,PW,vw L1684-1686; b*() L1692"},
+        {"op": "relinearize", "variant": "relinearize2 (keyswitch2)", "count": 3024, "by_level": {"20": 168, "19": 336, "18": 504, "17": 168, "16": 336, "15": 504, "14": 168, "13": 336, "12": 504}, "source": "g3_f3 relinType=2 (L355-357) in sign_new2 stages 1-3 (L1546, L1555, L1564)"},
+        {"op": "relinearize", "count": 1400, "by_level": {"16": 56, "14": 56, "12": 224, "10": 336, "8": 672, "6": 56}, "source": "g3_f3_new relinType=1 (L1574 -> L398-451: 1008); L1632-1635, L1684-1686 (336); L1693 (56, lazy: 6 products summed then 2 relins per call)"},
+        {"op": "pt_mult", "kind": "scalar", "count": 3192, "by_level": {"21": 112, "20": 672, "17": 672, "16": 168, "14": 784, "12": 728, "10": 56}, "source": "sign coefficients L1542-1573 (2688); vRF0/1 L1585-1589; Q6,Q4,Q2,Q1 L1637-1651; P2,P1 L1660-1666; xRF2 L1677-1678"},
+        {"op": "conjugate", "count": 672, "by_level": {"18": 168, "15": 168, "12": 168, "8": 168}, "source": "L395 (via conjugate2, an ordinary conjugate) x3 and L450 per sign_new2"},
+        {"op": "rescale", "levels_dropped": 1, "count": 3024, "by_level": {"21": 168, "20": 504, "19": 336, "18": 168, "17": 504, "16": 336, "15": 168, "14": 504, "13": 336}, "source": "L1600-1602 (168), g3_f3 L368,L373,L376,L391 and L1547,L1556 (2856)"},
+        {"op": "rescale", "levels_dropped": 2, "count": 2688, "by_level": {"20": 336, "17": 336, "16": 112, "14": 392, "12": 728, "10": 448, "8": 336}, "source": "g3_f3 L380,L385; g3_f3_new L413,L418,L421,L427,L435; L1575; L1632-1635; L1655; L1672; L1679; L1684-1686"},
+        {"op": "modswitch", "count": 4536, "source": "sign_new2 internals L387,L392,L428,L436,L438,L445 (2688); L1627-1628, L1635, L1642, L1647, L1652, L1662, L1667, L1670, L1681-1682 (1848)"},
+        {"op": "add", "count": 3472, "source": "g3_f3/g3_f3_new adds (2688); L1596-1598, L1617-1619, L1643, L1648, L1653, L1658, L1668, L1675, L1692 (784)"},
+        {"op": "receive", "count": 56, "level": 6, "from_partition_size": 1, "to_partition_size": "P", "source": "llama_cerium.py:L1477-1478"}
+      ],
+      "bootstraps": 28,
+      "summary": {"rotations": 0, "conjugates": 672, "ct_mults": 4536, "relinearize": 1400, "relinearize2": 3024, "pt_mults": 3192, "pt_mults_scalar": 3192, "rescales_single": 3024, "rescales_double": 2688, "modswitches": 4536, "adds": 3500, "receive_ops": 56, "receive_deliveries": 56},
+      "per_call": {"calls": 28, "bootstraps": 1, "sign_evaluations": 6, "ct_mults": 162, "relinearize": 50, "relinearize2": 108, "pt_mults_scalar": 114, "conjugates": 24},
+      "level_out": 6,
+      "scale_out_bits": 84,
+      "notes": "Piecewise SiLU on 2 cts per call. Bootstrap gate (b33_2, 19 levels). Three comparisons sign(v - c_k), k=0..2, each sign = g3,g3,f3 (relinearize2) + f3 (g3_f3_new, relinearize), per ct. Interval indicators b1=s0-s1, b2=s1-s2, b3=s2+1. Result = b1*(P(v)*w) + b2*(Q(v)*w) + b3*(v*w), with Q of degree 6 (v2,v4,v6), P of degree 2, and w = up projection."
+    },
+    {
+      "name": "ffn_o",
+      "source": "llama_cerium.py:L1494-1530 (ffn_matmul_o_parallel_function), called at L1753 via L1532-1536; final rescale L1754-1756; helper L85-141",
+      "mapping": {"kind": "streams", "stream_size": 1, "num_streams": "P", "source": "llama_cerium.py:L1522-1525", "comment": "each GPU computes 16/P output cts, each over all 56 inputs. The final rescale runs in the P-partition."},
+      "ops": [
+        {"op": "receive", "count": 56, "deliveries": "56*P", "deliveries_by_P": {"2": 112, "4": 224, "8": 448}, "level": 6, "from_partition_size": "P", "to_partition_size": 1, "source": "llama_cerium.py:L1516 -> L100 (auto, multicast)"},
+        {"op": "rotate", "hoisting": "input_hoisted", "count": "840*P", "count_by_P": {"2": 1680, "4": 3360, "8": 6720}, "level": 6, "hoisted_group": 15, "groups": "56*P", "source": "llama_cerium.py:L100"},
+        {"op": "pt_mult", "kind": "plaintext", "count": 458752, "level": 6, "source": "llama_cerium.py:L1514-1516", "note": "Wo diagonals, 16 x 28672"},
+        {"op": "add", "count": 458240, "level": 6, "source": "llama_cerium.py:L114-126", "note": "16 x 28640"},
+        {"op": "rotate", "hoisting": "output_aggregated", "count": 480, "level": 6, "source": "llama_cerium.py:L128-129"},
+        {"op": "pt_mult", "kind": "plaintext", "count": 48, "level": 6, "source": "llama_cerium.py:L1505-1510, L138", "note": "maskO_re/im alternating"},
+        {"op": "rotate", "hoisting": "output_aggregated", "count": 32, "level": 6, "source": "llama_cerium.py:L139"},
+        {"op": "rescale", "levels_dropped": 2, "count": 16, "level": 6, "source": "llama_cerium.py:L1517"},
+        {"op": "rescale", "levels_dropped": 1, "count": 16, "level": 4, "source": "llama_cerium.py:L1517"},
+        {"op": "receive", "count": 16, "level": 3, "from_partition_size": 1, "to_partition_size": "P", "source": "llama_cerium.py:L1526-1527"},
+        {"op": "rescale", "levels_dropped": 1, "count": 16, "level": 3, "source": "llama_cerium.py:L1754-1755", "note": "P-partition"}
+      ],
+      "bootstraps": 0,
+      "summary": {"rotations": "512+840*P", "rotations_by_P": {"2": 2192, "4": 3872, "8": 7232}, "conjugates": 0, "ct_mults": 0, "pt_mults": 458800, "pt_mults_scalar": 0, "rescales_single": 32, "rescales_double": 16, "modswitches": 0, "adds": 458240, "receive_ops": 72, "receive_deliveries": "56*P+16"},
+      "level_out": 2
+    },
+    {
+      "name": "residual_ffn",
+      "source": "llama_cerium.py:L1822",
+      "mapping": {"kind": "partition", "stream_size": "P", "num_streams": 1, "comment": "P-partition"},
+      "ops": [
+        {"op": "add", "count": 16, "level": 2, "source": "llama_cerium.py:L1822", "note": "out = O + H"}
+      ],
+      "bootstraps": 0,
+      "summary": {"adds": 16}
+    }
+  ],
+  "totals": {
+    "scope": "Sum of the step ops above (bootstrap internals excluded) for the multi-GPU path; see including_bootstrap_internals and one_gpu_path",
+    "bootstraps": 184,
+    "bootstraps_by_variant": {"b35_2": 96, "b35": 60, "b33_2": 28},
+    "rotations": "27076 + 1320*P + 480*min(4,P) + 480*min(P,7)",
+    "rotations_by_P": {"2": 31636, "4": 36196, "8": 42916},
+    "rotations_P_independent_part": 27076,
+    "rotations_note": "Includes the 112 keyswitch2 rotate2 in softmax and the 88 rotations inside the 4 SV BSGS. The P-dependent part is the matmul baby steps replicated per stream: QKV 240*(P+2*min(4,P)), attention O 240*P, FFN VW 480*min(P,7), FFN O 840*P.",
+    "conjugates": 1256,
+    "ct_mults": 11970,
+    "relinearizations": {"relinearize": 4242, "relinearize2_keyswitch2": 5824, "total": 10066},
+    "pt_mults": 1716984,
+    "pt_mults_split": {"plaintext": 1711522, "scalar": 5462},
+    "pt_mults_note": "Dominated by the weight-diagonal products (QKV 196608, attention O 131072, FFN VW 917504, FFN O 458752).",
+    "rescales": {"single": 6164, "double": 6944, "limbs_dropped": 20052, "fused_in_bsgs": 4},
+    "modswitches": "9032 + 96*min(P,7)",
+    "modswitches_by_P": {"2": 9224, "4": 9416, "8": 9704},
+    "adds": 1723184,
+    "receives": {
+      "ops_by_P": {"2": 422, "4": 426, "8": 610},
+      "deliveries_by_P": {"2": 530, "4": 742, "8": 1214},
+      "note": "ops = Receive terms after CommonReceiveEliminatorPass; deliveries count each multicast destination. Per step (ops): rmsnorm 65+P (x2), QKV 40 (P<=4) / 216 (P=8), QK 20, softmax 16, SV 36, attention O 32, FFN VW 16, SiLU 56, FFN O 72."
+    },
+    "including_bootstrap_internals": {
+      "rotations_added": 15356,
+      "rotations_by_P": {"2": 46992, "4": 51552, "8": 58272},
+      "conjugates": 1992,
+      "ct_mults": 16386,
+      "relinearizations": 14114,
+      "pt_mults": 1779524,
+      "rescales_single": 6716,
+      "rescales_double": 11360,
+      "modraise": 184,
+      "note": "Adds 156 x b35-function (83 rotations, 4 conj, 24 ct_mult, 22 relin, 291+39 pt_mult, 3+24 rescales) and 28 x b33_2 (86, 4, 24, 22, 356+39, 3+24)"
+    },
+    "one_gpu_path": {
+      "rotations": 29356,
+      "rotations_with_bootstrap_internals": 44712,
+      "relinearize": 4212,
+      "modswitches": 9128,
+      "receives": 0,
+      "other_counts": "identical to the multi-GPU totals (bootstraps 184, ct_mults 11970, pt_mults 1716984, adds 1723184, rescales 6164/6944, conjugates 1256, relinearize2 5824)"
+    }
+  },
+  "one_gpu_differences": [
+    "llama_blocks_1gpu (llama_cerium.py:L1760-1790) calls rmsnorm/attention/ffn, which call the same per-head functions (transpose matmul, softmax, SV matmul, silu) in loops: L799-825, L1735-1738.",
+    "rmsnorm_function (L1121-1168): 8 paired bootstraps in sequence; the 16 squares are summed unrelinearized and relinearized once (L1132-1137). That is 1 relinearize instead of 16 per RMSNorm, so 54 instead of 69. No receives.",
+    "attention_matmul_qkv_function (L706-744): one call each for Q (W=4096), K and V (W=1024), so 3x240 = 720 baby-step rotations instead of 240*(P+2*min(4,P)).",
+    "attention_matmul_o_function (L756-779): 240 baby rotations. ffn_matmul_vw_function (L1279-1328): 2x240. ffn_matmul_o_function (L1337-1361): 840.",
+    "ffn (L1728-1743): same 16 modswitches plus 96 (L1285-1305) instead of 96*min(P,7)."
+  ],
+  "uncertain": [
+    "Paired-bootstrap packing (bootstrap.py:L770-775, L807-812): the wrapper adds the two inputs. That this packs re + i*im is inferred, not checked numerically. Evidence: cp_im = -i*cp (bootstrap.py:L1107) and the alternating *_re/*_im masks on the producers (llama_cerium.py:L200-202, L514-516, L764-767, L937-942, L1309-1312, L1505-1510).",
+    "Single b35 calls (bootstrap.py:L780-794) call the paired function and drop z1. I assume the callee still computes the cp_im BSGS, conjugate and rescale for z1: functions are compiled separately and makeFunctionCall materializes all outputs (frontend/function.h:L1236-1249). If the runtime prunes it, each of the 60 single bootstraps saves 10 rotations, 32 pt_mults, 1 conjugate and 1 rescale.",
+    "No CSE: I found no common-subexpression pass under Cerium/cerium, so every HoistedRotate/BSGS is a fresh ModUp. This drives the P-dependent rotation counts: K vs V baby steps (L885 vs L890), per-stream replication (L859, L948, L1399, L1417, L1516), the double HoistedRotate of the same ct (L657-658), and cp/cp_im (bootstrap.py:L727-731).",
+    "Receive counts depend on CommonReceiveEliminatorPass (backend/cerium.cc:L60-66; keyswitch_pass.cc:L190-276) merging and multicasting, with ReductionRewriter off (llama_cerium.py:L1996). Transfer volume per receive (limb shares, limb j on GPU j mod P per compiler_partition.cc:L266-281) is my reading of the backend, not verified.",
+    "QKV receives at P=8 (llama_cerium.py:L894-898): destinations have sizes 1 and 2, so the eliminator returns before batching (keyswitch_pass.cc:L243-264). Hence 192 point-to-point receives; the 2-GPU destinations may themselves be scatters.",
+    "Hoisting class of RotateAccumulateMany and BSGS giant steps (per-rotation ModUp, one shared ModDown) is read from compiler.cc:L2158-2455 and L2457-2670. HoistedRotate / BSGS baby steps: one ModUp, per-rotation ModDown (compiler.cc:L957-1152).",
+    "conjugate2 (g3_f3, llama_cerium.py:L395) is bound to the ordinary makeConjugate (python/compiler/wrapper.cpp:L78), so I counted it as a normal conjugate. Op::Conjugate2 (keyswitch2) is never generated.",
+    "Modswitches on plaintexts: inverse_sqrt2 i=0 modswitches a PlaintextInput twice (llama_cerium.py:L330-335), 32 per block, counted under modswitch.",
+    "Scale-0 'scale factor' multiplies after bootstraps (L1198, L261, L290, L349, L545, L569, L597, L1070, L1115, L1585-1586) are counted as scalar pt_mults; they may be nearly free.",
+    "Period-1/period-2 PeriodicPlaintextInputs (exp_oneBy2N/exp_one L278-281, zeroPt5 L514-516) are counted as plaintext, not scalar, mults.",
+    "Bootstrap internal adds and modswitches (adds_approx 85, modswitches 56) are hand-traced and approximate. Rotations, ct_mults, relins and pt_mults were traced exactly from bootstrap.py:L246-401 and L500-743.",
+    "relinearize(2) at bootstrap.py:L339 is read as relinearize with 2 fused rescale levels (frontend/function.h:L989-1015).",
+    "TEST=True (llama_cerium.py:L25) makes the 1-block program emit Output() of many intermediates (L1801, L1021-1029, L1039, L1048, L1750-1751, L1756, L1815, L1819). These are not HE ops and are ignored.",
+    "The dead plaintext list wv at L1402 (overwritten at L1415) creates unused inputs and no ops.",
+    "Rescale/modswitch by_level breakdowns in softmax/SiLU were derived by hand-tracing levels through sign_new_short / sign_new2 (start levels 15 and 20). Per-step totals were cross-checked against the per-call formulas.",
+    "Levels are .level() limb counts, excluding key-switching special primes. The keyswitch digit configuration per level (keyswitch_digits.cc get_keyswitch_dnum_*_28bit) is not reproduced here."
+  ]
+}
