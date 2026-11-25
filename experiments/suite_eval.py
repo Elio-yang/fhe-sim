@@ -28,6 +28,11 @@ Whole models made of identical blocks (Llama-3-8B) are simulated as one block; t
 full-model time is block time x repeat (CSV only).
 
     python -m experiments.suite_eval [--out DIR] [--apps a,b,c] [--plot-only]
+
+--extra runs the workloads beyond Cerium's (simfhe/workloads/suite.py EXTRA: GEMV,
+GEMM ct x pt and ct x ct, encrypted statistics, Llama decode, GPT-2 small,
+SimplePIR) into results/suite_extra, labeled by kind ("ext." = extrapolation,
+"what-if", "non-FHE"; Cerium-inventory steps unmarked).
 """
 
 import argparse
@@ -74,6 +79,19 @@ CC = [
 P_SHADES = {2: "#9db0dd", 4: "#5b78c4", 8: NAVY}  # light -> dark navy
 
 
+# figure labels of the extra workloads (suite.App.kind); Cerium's keep their label
+KIND_MARK = {
+    "cerium": "",
+    "extrapolation": " (ext.)",
+    "what-if": " (what-if)",
+    "non-FHE": " (non-FHE)",
+}
+
+
+def label_of(app):
+    return app.label + KIND_MARK[app.kind]
+
+
 def default_apps():
     return [a.name for a in suite.apps("kernel")] + [a.name for a in suite.apps("app")]
 
@@ -104,7 +122,7 @@ def evaluate(names, P=8):
             scaling.append(
                 {
                     "app": name,
-                    "label": app.label,
+                    "label": label_of(app),
                     "tier": app.tier,
                     "P": p,
                     "time_us": times[p],
@@ -120,7 +138,7 @@ def evaluate(names, P=8):
                 }
             )
         # payload S by collective type, real vs padding (key switch / cross-partition)
-        row = {"app": name, "label": app.label, "tier": app.tier}
+        row = {"app": name, "label": label_of(app), "tier": app.tier}
         total = pad_ks = pad_xp = 0.0
         for ty in TYPES:
             evs = [e for e in tr8.comm_events if e.collective.value == ty]
@@ -151,7 +169,7 @@ def evaluate(names, P=8):
         breakdown.append(
             {
                 "app": name,
-                "label": app.label,
+                "label": label_of(app),
                 "tier": app.tier,
                 "makespan_us": res8.makespan,
                 "work_us": work,
@@ -185,7 +203,7 @@ def evaluate(names, P=8):
                 switch.append(
                     {
                         "app": name,
-                        "label": app.label,
+                        "label": label_of(app),
                         "tier": app.tier,
                         "model": model,
                         "step": step,
@@ -199,7 +217,7 @@ def evaluate(names, P=8):
             cc.append(
                 {
                     "app": name,
-                    "label": app.label,
+                    "label": label_of(app),
                     "tier": app.tier,
                     "variant": label,
                     "time_us": res.makespan,
@@ -505,14 +523,21 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default=None)
     ap.add_argument("--apps", default=None, help="comma-separated suite names")
+    ap.add_argument(
+        "--extra",
+        action="store_true",
+        help="the workloads beyond Cerium's (suite.EXTRA) into results/suite_extra",
+    )
     ap.add_argument("--plot-only", action="store_true")
     args = ap.parse_args(argv)
-    out = out_dir("suite_eval", args.out)
+    out = out_dir("suite_extra" if args.extra else "suite_eval", args.out)
     files = ("scaling", "traffic", "switch", "cc", "breakdown")
     if args.plot_only:
         plot_all(*(read_csv(out / f"{f}.csv") for f in files), out)
         return
     names = args.apps.split(",") if args.apps else default_apps()
+    if args.extra and not args.apps:
+        names = list(suite.EXTRA)
     data = evaluate(names)
     for f, rows in zip(files, data):
         write_csv(out / f"{f}.csv", rows)

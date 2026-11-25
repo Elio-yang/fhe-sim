@@ -531,6 +531,7 @@ def plot(out, ks, boot, bd, st, tw):
         "F5 100x": (NAVY, "x"),
     }
     handles, hl = [], []
+    XMAX = 1.6  # points beyond are drawn at the edge with their value (fhe-sim)
     for var, (color, mk) in marks.items():
         for model, alpha in (("nccl", 0.35), ("alpha_beta", 1.0)):
             xs = [
@@ -544,7 +545,20 @@ def plot(out, ks, boot, bd, st, tw):
                 )
                 for a in names
             ]
-            hd = ax.plot(xs, range(n), mk, color=color, alpha=alpha, markersize=4)[0]
+            xc = [min(x, XMAX) for x in xs]
+            hd = ax.plot(xc, range(n), mk, color=color, alpha=alpha, markersize=4)[0]
+            for i, x in enumerate(xs):
+                if x > XMAX:
+                    ax.annotate(
+                        f"{x:.2f}",
+                        (XMAX, i),
+                        xytext=(-4, 3.5),
+                        textcoords="offset points",
+                        ha="right",
+                        fontsize=5.5,
+                        color=color,
+                        alpha=max(alpha, 0.6),
+                    )
             if model == "alpha_beta":
                 handles.append(hd)
                 hl.append(var)
@@ -552,7 +566,7 @@ def plot(out, ks, boot, bd, st, tw):
     hl.append("light = nccl")
     ax.axvline(1.0, color=TEXT, linewidth=0.6)
     xs_all = [num(r, "relative") for r in st]
-    ax.set_xlim(min(xs_all) - 0.03, max(xs_all) + 0.03)
+    ax.set_xlim(min(xs_all) - 0.03, min(max(xs_all), XMAX) + 0.04)
     ax.set_xlabel("Time vs as implemented, P = 8 (solid: alpha-beta)")
     fig.legend(
         handles,

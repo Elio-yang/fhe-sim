@@ -4,6 +4,53 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 07:02  X  Extra workloads beyond Cerium's benchmarks (suite_extra)  [done]
+- Implemented (user request: "more apps, like GEMM, GEMV, SimplePIR, more diverse
+  workloads"):
+  - simfhe/workloads/extra.py:
+    - gemv: an encrypted 4096-vector times a plaintext 4096 x 4096 matrix, one
+      BSGS (64 x 64), compressed weights;
+    - enc_stats: mean and variance of 64 x 2^15 encrypted values (squares,
+      sums, 2 x 15 serial rotations, one HMult);
+    - gpt2_small: 12 BERT-base layers + final LayerNorm + LM head (FFN-up scaled
+      by 50257 / 3072);
+    - simplepir: SimplePIR's online step, D . q mod 2^32 on a 1 GiB database.
+      Rows are split over the GPUs: the query goes host-to-GPU, the matvec is
+      memory-bound, and the answer is AllGathered. A 32-bit MAC counts as 1/4
+      of a modular op (knob).
+  - scripts/gen_llama_decode.py -> inventories/llama3_8b_decode.json: one Llama
+    layer generating one token against an encrypted 128-token KV cache. Every
+    count is derived from the prefill inventory; the assumptions are listed in
+    the file.
+  - suite.App.kind ("cerium", "extrapolation", "what-if", "non-FHE") and
+    suite.EXTRA: gemv, gemm_ctpt and gemm_ctct (BERT inventory steps), enc_stats,
+    llama_decode (x 32 layers), gpt2, simplepir, simplepir_b64. suite.apps()
+    leaves them out, so the default suite and its results are unchanged (checked:
+    all five CSVs identical).
+  - suite_eval --extra writes results/suite_extra, with kinds marked in the
+    labels.
+  - fig_e9_suite: fhe-sim's patch mirrored. Points beyond 1.6 are drawn at the
+    edge with their value; e9 figures are redrawn with --plot-only.
+  - RESULTS.md: the E4-regen rows are report-ready (fhe-sim REVIEW OK, report
+    8a1131f); new suite_extra row.
+- Files:
+  - simfhe/workloads/extra.py
+  - simfhe/workloads/suite.py
+  - simfhe/workloads/inventories/llama3_8b_decode.json
+  - scripts/gen_llama_decode.py
+  - experiments/suite_eval.py
+  - experiments/e9_switch_bconv.py
+  - tests/test_extra.py
+  - docs/RESULTS.md
+- Tests: pytest: 398 passed, 1 skipped. New: registration and kinds; GEMV is one
+  AG + one RS; stats 160 AG; SimplePIR sizes, split and memory-bound reads;
+  decode 23 bootstraps per layer; GPT-2 = 12 layers + ln_f bootstraps; each
+  schedules.
+- Report-ready: suite_extra is ready (results in the next commit).
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: talk material (16:9 figures, speaker table by
+  Observation).
+
 ## 2026-11-25 06:45  E4 (regen)  Every results directory regenerated with the as-compiled lowering  [done]
 - Implemented:
   - All 15 results directories regenerated at f061768 (clean tree), plus the new

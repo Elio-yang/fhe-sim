@@ -14,7 +14,7 @@ model that repeats one structurally identical block is simulated once and scaled
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Optional
 
-from simfhe.workloads import bootstrap_cerium, fhe_ops, helr_mg, inventory
+from simfhe.workloads import bootstrap_cerium, extra, fhe_ops, helr_mg, inventory
 
 
 def evalmod_op(tr, level=42, streams=None):
@@ -35,6 +35,10 @@ class App:
     published_ms: Optional[Dict[int, float]] = None  # Cerium B200, P -> ms
     repeat: int = 1  # the full model is `repeat` copies of this trace
     note: str = ""
+    # "cerium" (Cerium's programs or their inventories), or for the extra workloads
+    # (simfhe/workloads/extra.py): "extrapolation", "what-if", "non-FHE". The default
+    # suite (experiments/suite_eval.py) runs the "cerium" ones; EXTRA lists the rest.
+    kind: str = "cerium"
 
 
 SUITE: Dict[str, App] = {}
@@ -149,8 +153,98 @@ for _a in (
     register(_a)
 
 
+# Workloads beyond Cerium's benchmarks (experiments/suite_eval.py --extra).
+for _a in (
+    App(
+        "gemv",
+        "kernel",
+        "GEMV",
+        extra.gemv,
+        kind="extrapolation",
+        note="encrypted 4096-vector x plaintext 4096 x 4096 matrix, BSGS 64 x 64",
+    ),
+    App(
+        "gemm_ctpt",
+        "kernel",
+        "GEMM ct x pt",
+        inventory.block_builder("bert_base_layer", ["qkv_projection"]),
+        kind="cerium",
+        note="BERT-base QKV projection (128 x 768 by 768 x 2304), Cerium inventory",
+    ),
+    App(
+        "gemm_ctct",
+        "kernel",
+        "GEMM ct x ct",
+        inventory.block_builder("bert_base_layer", ["qk_transpose"]),
+        kind="cerium",
+        note="BERT-base Q K^T (12 heads, 128 x 64 by 64 x 128), Cerium inventory",
+    ),
+    App(
+        "enc_stats",
+        "kernel",
+        "Stats",
+        extra.enc_stats,
+        kind="extrapolation",
+        note="mean and variance of 64 x 2^15 encrypted values (rotate-and-sum)",
+    ),
+    App(
+        "llama_decode",
+        "app",
+        "Llama decode",
+        inventory.block_builder("llama3_8b_decode"),
+        repeat=32,
+        kind="what-if",
+        note="one generated token, encrypted KV cache of 128 tokens; 32 x layer "
+        "(scripts/gen_llama_decode.py)",
+    ),
+    App(
+        "gpt2",
+        "app",
+        "GPT-2 small",
+        extra.gpt2_small,
+        kind="extrapolation",
+        note="12 BERT-base-shaped blocks + final LayerNorm + LM head (50257), "
+        "128 tokens",
+    ),
+    App(
+        "simplepir",
+        "app",
+        "SimplePIR",
+        extra.simplepir,
+        kind="non-FHE",
+        note="1 GiB database, one query (memory-bound matrix-vector mod 2^32)",
+    ),
+    App(
+        "simplepir_b64",
+        "app",
+        "SimplePIR x64",
+        extra.simplepir,
+        {"batch": 64},
+        kind="non-FHE",
+        note="1 GiB database, 64 queries per pass",
+    ),
+):
+    register(_a)
+
+EXTRA = [
+    "gemv",
+    "gemm_ctpt",
+    "gemm_ctct",
+    "enc_stats",
+    "llama_decode",
+    "gpt2",
+    "simplepir",
+    "simplepir_b64",
+]
+
+
 def apps(tier: Optional[str] = None):
-    return [a for a in SUITE.values() if tier is None or a.tier == tier]
+    """The default suite (Cerium's workloads), optionally of one tier."""
+    return [
+        a
+        for a in SUITE.values()
+        if (tier is None or a.tier == tier) and a.name not in EXTRA
+    ]
 
 
 def build_app(tr, app: str, **overrides):
