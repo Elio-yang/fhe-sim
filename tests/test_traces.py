@@ -165,3 +165,51 @@ def test_import_rejects_collectives_without_sizes(tmp_path):
     (d / "ll.functions").write_text(_block(1, "drm") + "\n\n")
     with pytest.raises(ValueError, match="format drift"):
         traces.import_cerium(tmp_path / "f")
+
+
+def _compiled(tmp_path, partitions):
+    """A compiled-function directory: {partition: [(kind, size, m, dests)]}."""
+    for p, colls in partitions.items():
+        d = tmp_path / "fn" / f"partition_{p}"
+        d.mkdir(parents=True)
+        blocks = [
+            _block(i, k, comm_size=str(s), comm_num_limbs=str(m), comm_dests=dests)
+            for i, (k, s, m, dests) in enumerate(colls)
+        ]
+        (d / "ll.functions").write_text("\n\n".join(blocks) + "\n\n")
+    return tmp_path / "fn"
+
+
+def test_measure_cerium_padding_and_receivers(tmp_path):
+    # Two partitions, one AllGather of m = 2 (slots 0-1 from rank 0, 2-3 from rank
+    # 1). Partition 0 keeps its own slot 0 and rank 1's slot 2; partition 1 keeps
+    # rank 0's slot 1. Slot 3 is a zero on both, so it is padding.
+    d = _compiled(
+        tmp_path,
+        {
+            0: [("drm", 2, 2, "a(0), Z, b(1), Z, ")],
+            1: [("drm", 2, 2, "Z, c(2), Z, Z, ")],
+        },
+    )
+    ext = traces.extract_cerium(d)
+    assert ext["0"][0]["mask"] == "RZRZ" and ext["1"][0]["mask"] == "ZRZZ"
+    (row,) = traces.measure_cerium(ext)
+    assert (row["slots"], row["real_slots"]) == (4, 3)
+    assert row["senders"] == 2 and row["receivers"] == 2
+    assert row["useful_slots"] == 2  # slot 2 to rank 0, slot 1 to rank 1
+    assert traces.measure_cerium(d) == [row]  # straight from the directory
+
+
+def test_measure_cerium_aligns_sub_groups(tmp_path):
+    # Size-2 calls on partitions {0, 1} and {2, 3} are separate NCCL calls; the size-4
+    # call is one.
+    one = [("drm", 2, 1, "x(0), Z, "), ("ard", 4, 3, "y(0), y(1), Z, ")]
+    d = _compiled(tmp_path, {p: one for p in range(4)})
+    rows = traces.measure_cerium(d)
+    assert sorted((r["comm_size"], r["group"]) for r in rows) == [
+        (2, (0, 1)),
+        (2, (2, 3)),
+        (4, (0, 1, 2, 3)),
+    ]
+    ar = [r for r in rows if r["collective"] == "allreduce"][0]
+    assert (ar["slots"], ar["real_slots"]) == (3, 2)

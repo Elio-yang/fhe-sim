@@ -108,8 +108,8 @@ PRESETS = {
 # (14.5 and 7.5 ms, Cerium Table 1); P = 2 and 4 held out. The "<gpu>_cerium" presets
 # are what every baseline config and experiment uses; tests/test_c0_accuracy.py checks
 # that a fresh fit reproduces these numbers.
-CERIUM_KERNEL_FIXED_US = 4.274
-CERIUM_SCALE = 1.560775155506923
+CERIUM_KERNEL_FIXED_US = 4.631
+CERIUM_SCALE = 1.5982469359699063
 for _name in ("b200", "h100", "a100"):
     _base = PRESETS[_name]
     PRESETS[f"{_name}_cerium"] = replace(

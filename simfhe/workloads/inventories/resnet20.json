@@ -9916,5 +9916,7 @@
   "Levels assume the DSL level bookkeeping in cerium/compiler/frontend/function.h; I did not check that backend passes (e.g. compiler_rescale.cc) re-level anything."
  ],
  "simfhe_normalization": "simfhe (2026-11-24): in each bootstrap step the level-2 receive into the P-partition is moved before the bootstrap op (program order), and the EvalMod stream receives are tagged modeled_in, since bootstrap_cerium.bootstrap emits them. Counts unchanged.",
- "license_note": "Derived from Cerium (Apache-2.0) at 6b48704 by reading its source; counts and line references only."
+ "license_note": "Derived from Cerium (Apache-2.0) at 6b48704 by reading its source; counts and line references only.",
+ "simfhe_allreduce_merge": "all",
+ "simfhe_allreduce_merge_source": "resnet.py:827-828 sets CERIUM_CROSS_CHIP_OPTIMIZE=1 (E4, 2026-11-25)"
 }

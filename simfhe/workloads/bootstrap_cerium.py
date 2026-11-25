@@ -20,16 +20,15 @@ Simplifications (our assumptions):
   computations one after the other on the full group, with no sub-group traffic.
 - ``allreduce_merge`` selects where Cerium's AllReduce rewrite applies (Cerium turns
   the pass on for bootstrap, CERIUM_CROSS_CHIP_OPTIMIZE=1, :367):
-  - "cross_partition" (default; Cerium as implemented): only at the EvalMod exit.
-    The pass runs first in finish() (compiler_fusion.cc:622-626, before horizontal
-    fusion and splitting at :632-649) and skips any Ags with more than one
-    destination (:508, :568). The aggregation key switch emits ONE Ags with two
-    operand pairs (compiler.cc:2757-2762), so it is never rewritten; the
-    cross-partition reduce emits one Ags3 per polynomial
-    (compiler_partition.cc:208-218), and its ct1 qualifies.
-  - "all" (what-if): also between CTS stages and between STC stages, as if the
-    key-switch Ags were split per polynomial.
-  - "off": no AllReduce.
+  - "all" (default; Cerium as compiled): at all six stage boundaries, i.e. between
+    CTS stages, between STC stages and at the EvalMod exit. E4 compiled
+    bootstrap_32K at P = 8 (compile only) and its ll.functions hold 6 Ard per
+    partition whose sizes (m = 49, 47, 45 | 22 | 21, 20) match ours exactly.
+  - "cross_partition" (what-if): only at the EvalMod exit. This was our reading of
+    compiler_fusion.cc (the pass skips Ags with more than one destination, :508,
+    :568), which the compiled output contradicts.
+  - "off": no AllReduce (CERIUM_CROSS_CHIP_OPTIMIZE unset, its default 0,
+    compiler_fusion.cc:444: the BERT and Llama benchmarks).
 """
 
 MERGE_MODES = ("off", "cross_partition", "all")
@@ -40,6 +39,8 @@ from simfhe.multigpu.lowering import (
     bsgs,
     combine,
     elementwise,
+    fused,
+    horizontal_fuse,
     modraise,
     modswitch,
     receive,
@@ -155,7 +156,7 @@ def evalmod(tr, x, streams=2, merge_next=False):
             half = max(1, P // 2)
             groups = [x.group[:half], x.group[half:]]
         with tr.scope("receive"):
-            subs = receive(tr, x, groups)
+            subs = receive(tr, x, groups, per_poly=tr.cp.evalmod_receive_per_poly)
     elif streams == 1:
         subs = [x, x]
     else:
@@ -171,7 +172,7 @@ def evalmod(tr, x, streams=2, merge_next=False):
 def bootstrap(
     tr,
     evalmod_streams=None,
-    allreduce_merge="cross_partition",
+    allreduce_merge="all",
     refresh_level=None,
     ct=None,
     group=None,
@@ -224,7 +225,10 @@ def bootstrap(
         ct = tr.ciphertext(INPUT_LEVEL, group)
     elif ct.level > INPUT_LEVEL:
         ct = modswitch(ct, ct.level - INPUT_LEVEL)
+    start = len(tr.events)
     with tr.scope("ModRaise"):
+        if cp.bootstrap_to_ephemeral:  # x.toEphemeral(), bootstrap.py:376
+            (ct,) = bcast_ks(tr, ct, kind=ROTATION, digit_size_one=True)
         ct = modraise(tr, ct, top)
         ct = elementwise(tr, ct, "scalar_mult", mults=1)  # x * sf
     stages = stages_all[:n_cts]
@@ -242,6 +246,8 @@ def bootstrap(
                 last = k == len(STC) - 1
                 z = bsgs(tr, z, bs, gs, STC_RESCALE_LEVELS, merge_ks and not last)
         z = rescale(tr, z, drop=1)
+    if cp.bootstrap_horizontal_fusion:
+        z = fused(z, horizontal_fuse(tr, start))
     return z
 
 
@@ -254,20 +260,28 @@ def _steps(n, nonzero):
 def _bootstrap_structure(tr, st, group, streams, ct, refresh_level, allreduce_merge):
     """A bootstrap variant given by its BSGS stage table (see bootstrap())."""
     P = len(group)
+    if allreduce_merge not in MERGE_MODES:
+        raise ValueError(f"allreduce_merge must be one of {MERGE_MODES}")
+    merge_ks = allreduce_merge == "all" and P > 1
     merge_exit = allreduce_merge in ("cross_partition", "all") and P > 1
     if ct is None:
         ct = tr.ciphertext(INPUT_LEVEL, group)
     elif ct.level > INPUT_LEVEL:
         ct = modswitch(ct, ct.level - INPUT_LEVEL)
+    start = len(tr.events)
     with tr.scope("ModRaise"):
         if st.get("to_ephemeral", True):
             (ct,) = bcast_ks(tr, ct, kind=ROTATION, digit_size_one=True)
         ct = modraise(tr, ct, int(st["modraise"]))
         ct = elementwise(tr, ct, "scalar_mult", mults=1)
     with tr.scope("CTS"):
-        for k, (nb, ng, zb, zg) in enumerate(st["cts"]):
+        cts = list(st["cts"])
+        for k, (nb, ng, zb, zg) in enumerate(cts):
             with tr.scope(f"CTS.{k + 1}"):
-                ct = bsgs(tr, ct, _steps(nb, zb), _steps(ng, zg), CTS_RESCALE_LEVELS)
+                more = merge_ks and k < len(cts) - 1
+                ct = bsgs(
+                    tr, ct, _steps(nb, zb), _steps(ng, zg), CTS_RESCALE_LEVELS, more
+                )
         ct = rescale(tr, ct, drop=1)
     with tr.scope("EvalMod"):
         z = evalmod(tr, ct, streams, merge_next=merge_exit)
@@ -279,13 +293,18 @@ def _bootstrap_structure(tr, st, group, streams, ct, refresh_level, allreduce_me
                 last = k == len(stc) - 1
                 if last and st.get("twice_last"):
                     outs.append(bsgs(tr, z, _steps(nb, zb), _steps(ng, zg), 1))
-                z = bsgs(tr, z, _steps(nb, zb), _steps(ng, zg), STC_RESCALE_LEVELS)
+                more = merge_ks and not last
+                z = bsgs(
+                    tr, z, _steps(nb, zb), _steps(ng, zg), STC_RESCALE_LEVELS, more
+                )
         outs.insert(0, z)
         done = []
         for o in outs:
             (conj,) = bcast_ks(tr, o, kind=ROTATION)
             done.append(rescale(tr, combine(tr, conj, o), drop=1))
     z = done[0]
+    if tr.cp.bootstrap_horizontal_fusion:
+        z = fused(z, horizontal_fuse(tr, start))
     if refresh_level is not None and z.level > refresh_level:
         z = modswitch(z, z.level - refresh_level)
     return z

@@ -24,11 +24,14 @@ E4 Cerium instruction files (``parse_ll_functions`` / ``import_cerium``): the
    writes (compiler_io.cc:141-150; FusedKernel::write_instruction,
    cuda_kernel.cc:1707-1900): blocks "function<i> { .id: .. .type: drm|ags|ard|...
    .comm_size: <GPUs> .comm_num_limbs: <m> ... }". Drm = AllGather, Ags =
-   ReduceScatter, Ard = AllReduce (nccl_ops.cu). ``compare_with_trace`` sets the
+   ReduceScatter, Ard = AllReduce (nccl_ops.cu). .comm_dests lists the slots of the
+   collective's buffer with "Z" for a zero (padding) limb (write_value), so padding
+   is measured, not inferred. ``compare_with_trace`` sets the
    imported collectives next to a simulated trace's. Built from reading the writer
    code only; no Cerium program is run here.
 """
 
+import heapq
 import json
 import re
 from collections import Counter
@@ -197,6 +200,31 @@ def chakra_export(res, out_dir) -> List[Path]:
     return paths
 
 
+def _dep_order(nodes: Dict[int, dict]) -> List[int]:
+    """Node ids so that each follows its data deps, smallest id first among the
+    ready ones (horizontal fusion can make a call depend on later ids)."""
+    users: Dict[int, List[int]] = {i: [] for i in nodes}
+    need = {}
+    for i, n in nodes.items():
+        deps = {d for d in n["data_deps"] if d in nodes and d != i}
+        need[i] = len(deps)
+        for d in deps:
+            users[d].append(i)
+    ready = [i for i, k in need.items() if k == 0]
+    heapq.heapify(ready)
+    order = []
+    while ready:
+        i = heapq.heappop(ready)
+        order.append(i)
+        for u in users[i]:
+            need[u] -= 1
+            if need[u] == 0:
+                heapq.heappush(ready, u)
+    if len(order) != len(nodes):
+        raise ValueError("Chakra trace has a dependency cycle")
+    return order
+
+
 def chakra(tr, path):
     """Workload: import per-rank Chakra-schema JSON files (E3). Computes keep their
     durations; collectives are rebuilt (one per id across ranks) and retimed."""
@@ -208,7 +236,7 @@ def chakra(tr, path):
             n["_rank"] = doc["rank"]
             nodes.setdefault(n["id"], n)
     remap: Dict[int, int] = {}
-    for old in sorted(nodes):
+    for old in _dep_order(nodes):
         n = nodes[old]
         deps = tuple(remap[d] for d in n["data_deps"] if d in remap)
         if n["type"] == "COMP_NODE":
@@ -239,14 +267,107 @@ def parse_ll_functions(text: str) -> List[dict]:
         kind = f.get("type", "").strip()
         if kind not in CERIUM_TYPES:
             continue
+        srcs = [x.strip() for x in f.get("comm_srcs", "").split(",") if x.strip()]
+        dests = [x.strip() for x in f.get("comm_dests", "").split(",") if x.strip()]
         out.append(
             {
                 "id": int(f.get("id", "-1").strip() or -1),
                 "collective": CERIUM_TYPES[kind],
                 "comm_size": int(f.get("comm_size", "0").strip() or 0),
                 "comm_num_limbs": int(f.get("comm_num_limbs", "0").strip() or 0),
+                # after register allocation sources print as registers; the
+                # destination slots keep "Z" for a zero (padding) limb
+                # (FusedKernel::write_value, cuda_kernel.cc:1688-1705)
+                "srcs": len(srcs),
+                "dests": len(dests),
+                "dests_zero": sum(1 for x in dests if x == "Z"),
             }
         )
+    return out
+
+
+def extract_cerium(function_dir) -> Dict[str, List[dict]]:
+    """A compact copy of a compiled function's collectives, per partition (JSON
+    keys are strings): id, collective, comm_size, comm_num_limbs and ``mask``, one
+    character per .comm_dests slot ("Z" a zero limb, "R" a real one)."""
+    d = Path(function_dir)
+    colls = import_cerium(d)
+    out = {}
+    for p, cs in colls.items():
+        text = (d / f"partition_{p}" / "ll.functions").read_text()
+        rows = []
+        for block in _BLOCK.findall(text):
+            f = dict(_FIELD.findall(block))
+            if f.get("type", "").strip() in CERIUM_TYPES:
+                ds = [
+                    x.strip() for x in f.get("comm_dests", "").split(",") if x.strip()
+                ]
+                rows.append("".join("Z" if x == "Z" else "R" for x in ds))
+        out[str(p)] = [
+            {k: c[k] for k in ("id", "collective", "comm_size", "comm_num_limbs")}
+            | {"mask": m}
+            for c, m in zip(cs, rows)
+        ]
+    return out
+
+
+def measure_cerium(source) -> List[dict]:
+    """Each collective of a compiled Cerium function ONCE, with its measured padding.
+
+    ``source`` is a compiled function directory or an ``extract_cerium`` dict. The
+    k-th collective of group size s on every partition of an aligned block of s
+    partitions is one NCCL call. A buffer slot is real if any member's .comm_dests
+    holds a limb there ("Z" on every member = a zero limb); ``useful_slots`` counts,
+    per member, the real slots it keeps that another member sent, i.e. the bytes of a
+    ring or direct AllGather's (s - 1) m slots per receiver that someone needs."""
+    ext = source if isinstance(source, dict) else extract_cerium(source)
+    colls = {int(p): v for p, v in ext.items()}
+    seqs: Dict[tuple, Dict[int, List[int]]] = {}
+    for p, cs in colls.items():
+        for i, c in enumerate(cs):
+            s = c["comm_size"]
+            seqs.setdefault((s, p // s), {}).setdefault(p, []).append(i)
+    out = []
+    for (s, blk), members in sorted(seqs.items()):
+        n = {len(v) for v in members.values()}
+        if len(members) != s or len(n) != 1:
+            raise ValueError(f"group {blk} of size {s} does not align: {n}")
+        for k in range(n.pop()):
+            idx = {p: members[p][k] for p in members}
+            c = colls[blk * s][idx[blk * s]]
+            m, kind = c["comm_num_limbs"], c["collective"]
+            if any(colls[p][i]["comm_num_limbs"] != m for p, i in idx.items()):
+                raise ValueError(f"collective {k} of group {blk} differs in size")
+            rows = {p - blk * s: colls[p][i]["mask"] for p, i in idx.items()}
+            width = len(next(iter(rows.values())))
+            real = [any(r[j] == "R" for r in rows.values()) for j in range(width)]
+
+            def owner(j, m=m, width=width, s=s):
+                return j // m if width == s * m else -1
+
+            out.append(
+                {
+                    "collective": kind,
+                    "comm_size": s,
+                    "group": tuple(range(blk * s, blk * s + s)),
+                    "chunk_limbs": m,
+                    "slots": width,
+                    "real_slots": sum(real),
+                    "senders": len({owner(j) for j in range(width) if real[j]}),
+                    "receivers": sum(
+                        1
+                        for q, r in rows.items()
+                        if any(r[j] == "R" and owner(j) != q for j in range(width))
+                    ),
+                    "useful_slots": sum(
+                        1
+                        for q, r in rows.items()
+                        for j in range(width)
+                        if r[j] == "R" and owner(j) != q
+                    ),
+                    "first_id": c["id"],
+                }
+            )
     return out
 
 

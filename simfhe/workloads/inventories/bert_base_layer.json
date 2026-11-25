@@ -5533,5 +5533,7 @@
   "TestOutput/TestFunctionOutput are disabled (TEST=False, L25; TestFunctionOutput body is 'pass'), so they add no ops."
  ],
  "simfhe_normalization": "simfhe (2026-11-24): softmax mapping at P=8 gets arith_gpus 1 (its note: arithmetic on the even GPU of each pair, bootstraps on both); softmax count_scale_by_P {2: 4/3} and gelu {4: 8/6} encode the duplicated calls recorded in the mapping notes and totals.deltas_by_P. Counts unchanged.",
- "license_note": "Derived from Cerium (Apache-2.0) at 6b48704 by reading its source; counts and line references only."
+ "license_note": "Derived from Cerium (Apache-2.0) at 6b48704 by reading its source; counts and line references only.",
+ "simfhe_allreduce_merge": "off",
+ "simfhe_allreduce_merge_source": "CERIUM_CROSS_CHIP_OPTIMIZE is never set (default 0, compiler_fusion.cc:444) (E4, 2026-11-25)"
 }

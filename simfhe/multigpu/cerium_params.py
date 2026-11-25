@@ -59,6 +59,23 @@ class CeriumParams:
       cts_stages, stc_stages: BSGS stages of CoeffToSlot and SlotToCoeff (4 and 3).
       evalmod_degree, double_angle: Chebyshev degree 30, then 3 double-angle steps.
       evalmod_streams: EvalMod runs as 2 streams of P/2 GPUs (bootstrap.py:185-189).
+
+    Bootstrap details read from Cerium's compiled output (E4, ll.functions of
+    bootstrap_32K at P = 8; all on by default, as compiled):
+      bootstrap_to_ephemeral: x.toEphemeral() before ModRaise (bootstrap.py:376), a
+        keyswitch2 to the ephemeral key at level 2 (compiler_rescale.cc:29).
+      modraise_ext_gather: ModRaise's own key switch (bootstrap_mod_raise,
+        compiler_rescale.cc:32-230) gathers its input-level extension limbs from one
+        rank (one DistRecv). We model the gather; its compute is not modeled.
+      evalmod_receive_per_poly: the EvalMod entry receive is one Drm per polynomial,
+        and Cerium never merges receives (ReceiveInstruction::instructions_mergeable
+        returns false, kernel_instruction.h:2052).
+      bootstrap_horizontal_fusion: independent AllGathers of the same kind (key
+        switch, rescale or ModRaise gathers, DistRecvInstruction) on one group merge
+        into one call, greedily in program order (fuse_kernels_horizontal,
+        compiler_fusion.cc:329-363; KernelGroup::are_horizontally_mergeable,
+        kernel_group.h:176-241). In EvalMod's Chebyshev this fuses the T6 / T8
+        relinearizations and val0 / val1 / T16, and their rescales.
     """
 
     logN: int = 16
@@ -78,6 +95,10 @@ class CeriumParams:
     evalmod_degree: int = 30
     double_angle: int = 3
     evalmod_streams: int = 2
+    bootstrap_to_ephemeral: bool = True
+    modraise_ext_gather: bool = True
+    evalmod_receive_per_poly: bool = True
+    bootstrap_horizontal_fusion: bool = True
 
     # F5 (Milestone G1): lower broadcast key switches with their BConvs in the switch.
     # Set by run.build from system.switch.F5.

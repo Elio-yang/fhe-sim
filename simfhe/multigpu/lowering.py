@@ -25,6 +25,7 @@ Cost model of a ComputeEvent (our assumption, PLAN 4.4):
   rotation permutes the raised digits. Only HBM bytes depend on this choice.
 """
 
+import heapq
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from math import ceil
@@ -719,18 +720,20 @@ def agg_ks(
             partial[r] = (_mod_down(tr, g, K + r_lv, L - r_lv, 2, deps),)
         all_deps = [i for r in range(P) for i in partial[r]]
         if merge_ct1 and P > 1:
+            # ct1's AllReduce first, then ct0's ReduceScatter: the compiled order
+            # (E4, bootstrap_32K ll.functions)
             full = tuple(range(L - r_lv))
             done = tr.comm(
-                Collective.REDUCESCATTER,
+                Collective.ALLREDUCE,
                 ct.group,
-                [out_layout.rank_limbs()],
+                [[full] * P],
                 Origin.AGG_KS,
                 deps=all_deps,
             )
             done += tr.comm(
-                Collective.ALLREDUCE,
+                Collective.REDUCESCATTER,
                 ct.group,
-                [[full] * P],
+                [out_layout.rank_limbs()],
                 Origin.AGG_KS,
                 deps=all_deps,
             )
@@ -1004,7 +1007,111 @@ def modraise(tr: Trace, ct: MgCiphertext, to_level: int) -> MgCiphertext:
                     deps=gathered if P > 1 else pre[r],
                 ),
             )
+        if P > 1 and tr.cp.modraise_ext_gather:
+            # ModRaise's key switch: one rank's l0 extension limbs to every GPU
+            # (CeriumParams.modraise_ext_gather); rank to_level % P, as compiled
+            src = to_level % P
+            rl = [
+                tuple(range(to_level, to_level + l0)) if r == src else ()
+                for r in range(P)
+            ]
+            ext = tr.comm(
+                Collective.ALLGATHER, ct.group, [rl], Origin.MODRAISE, deps=ready[src]
+            )
+            ready = {r: tuple(ready[r]) + tuple(ext) for r in range(P)}
     return MgCiphertext(to_level, ct.group, ready)
+
+
+def horizontal_fuse(tr: Trace, start: int = 0) -> Dict[int, int]:
+    """Cerium's horizontal fusion of independent gathers (CeriumParams
+    .bootstrap_horizontal_fusion) over tr.events[start:]: an AllGather merges into an
+    earlier one of the same group and origin (key switch, rescale, ModRaise) when
+    neither depends on the other, greedily in program order; the merged call carries
+    both chunks and waits for both inputs, and the window is re-sorted so every
+    event follows its dependencies. Returns {merged-away id: the call it joined}
+    (apply it to live ciphertexts with ``fused``)."""
+    evs = tr.events[start:]
+    pos = {e.id: i for i, e in enumerate(evs)}
+    anc = []  # per event: bitmask of its ancestors within the window
+    for e in evs:
+        a = 0
+        for d in e.deps:
+            j = pos.get(d)
+            if j is not None:
+                a |= anc[j] | (1 << j)
+        anc.append(a)
+    ok = (Origin.BCAST_KS, Origin.RESCALE, Origin.MODRAISE)
+    cand = [
+        i
+        for i, e in enumerate(evs)
+        if isinstance(e, CommEvent)
+        and e.collective == Collective.ALLGATHER
+        and e.origin in ok
+        and e.count == 1
+        and not e.one_way
+    ]
+    into: Dict[int, int] = {}  # merged-away event id -> the call it joined
+    cap = tr.cp.max_limbs_per_collective
+    for x, i in enumerate(cand):
+        if evs[i].id in into:
+            continue
+        for j in cand[x + 1 :]:
+            a, b = evs[i], evs[j]
+            if b.id in into or (a.group, a.origin) != (b.group, b.origin):
+                continue
+            if a.chunk_limbs + b.chunk_limbs > cap:
+                continue
+            if anc[j] >> i & 1 or anc[i] >> j & 1:
+                continue
+            a.slots = tuple(sa + sb for sa, sb in zip(a.slots, b.slots))
+            a.polys += b.polys
+            a.deps = tuple(dict.fromkeys(a.deps + b.deps))
+            merged, bits = anc[i] | anc[j], (1 << i) | (1 << j)
+            anc[i] = merged
+            for k in range(len(evs)):
+                if anc[k] & bits:
+                    anc[k] |= merged | (1 << i)
+            into[b.id] = a.id
+    if not into:
+        return into
+    keep = [e for e in evs if e.id not in into]
+    for e in keep:
+        e.deps = tuple(dict.fromkeys(into.get(d, d) for d in e.deps if d != e.id))
+    # topological order, smallest id first among the ready events (a merged call
+    # may now wait for later events); the Chakra import (traces._dep_order) uses
+    # the same rule, so exported traces replay identically
+    by_id = {e.id: e for e in keep}
+    users: Dict[int, List[int]] = {i: [] for i in by_id}
+    need = {}
+    for e in keep:
+        deps = {d for d in e.deps if d in by_id}
+        need[e.id] = len(deps)
+        for d in deps:
+            users[d].append(e.id)
+    ready = [i for i, k in need.items() if k == 0]
+    heapq.heapify(ready)
+    order = []
+    while ready:
+        i = heapq.heappop(ready)
+        order.append(by_id[i])
+        for u in users[i]:
+            need[u] -= 1
+            if need[u] == 0:
+                heapq.heappush(ready, u)
+    if len(order) != len(keep):
+        raise RuntimeError("horizontal_fuse made a cycle")
+    tr.events[start:] = order
+    return into
+
+
+def fused(ct: MgCiphertext, into: Dict[int, int]) -> MgCiphertext:
+    """``ct`` with its dependencies renamed after horizontal_fuse."""
+    if not into:
+        return ct
+    ready = {
+        r: tuple(dict.fromkeys(into.get(d, d) for d in v)) for r, v in ct.ready.items()
+    }
+    return MgCiphertext(ct.level, ct.group, ready, ct.polys, ct.ct1_full)
 
 
 # -- local operations (no communication) -------------------------------------------------
@@ -1182,10 +1289,13 @@ def bsgs(
         )
 
 
-def receive(tr: Trace, ct: MgCiphertext, groups) -> List[MgCiphertext]:
+def receive(
+    tr: Trace, ct: MgCiphertext, groups, per_poly: bool = False
+) -> List[MgCiphertext]:
     """Move ``ct`` from its group to each sub-group (Cerium ReceiveInstruction, a Drm,
     i.e. one AllGather of ct0 + ct1 over the source group; compiler_partition.cc:63-95,
-    kernel_instruction.h:2031-2041). Sub-groups equal to the source need nothing."""
+    kernel_instruction.h:2031-2041), or one per polynomial with ``per_poly``.
+    Sub-groups equal to the source need nothing."""
     groups = [tuple(g) for g in groups]
     if all(g == ct.group for g in groups) or ct.P == 1:
         return [
@@ -1195,13 +1305,25 @@ def receive(tr: Trace, ct: MgCiphertext, groups) -> List[MgCiphertext]:
             for g in groups
         ]
     layout = tr.layout(ct.level, ct.P)
-    done = tr.comm(
-        Collective.ALLGATHER,
-        ct.group,
-        [layout.rank_limbs()] * 2,
-        Origin.CROSS_PARTITION,
-        deps=[i for r in range(ct.P) for i in ct.deps(r)],
-    )
+    deps = [i for r in range(ct.P) for i in ct.deps(r)]
+    if per_poly:  # one Drm per polynomial, never merged (CeriumParams)
+        done = ()
+        for _ in range(2):
+            done += tr.comm(
+                Collective.ALLGATHER,
+                ct.group,
+                [layout.rank_limbs()],
+                Origin.CROSS_PARTITION,
+                deps=deps,
+            )
+    else:
+        done = tr.comm(
+            Collective.ALLGATHER,
+            ct.group,
+            [layout.rank_limbs()] * 2,
+            Origin.CROSS_PARTITION,
+            deps=deps,
+        )
     return [MgCiphertext(ct.level, g, {r: done for r in range(len(g))}) for g in groups]
 
 

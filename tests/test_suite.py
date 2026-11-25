@@ -45,7 +45,7 @@ def test_every_app_builds_and_schedules(name, P):
         ("giant_steps8", {"reducescatter": 1}),
         ("rescale", {"allgather": 1}),
         ("double_rescale", {"allgather": 1}),
-        ("modraise", {"allgather": 1}),
+        ("modraise", {"allgather": 2}),  # the gather + its key switch's extension
         ("linear_transform", {"allgather": 1, "reducescatter": 1}),
     ],
 )
@@ -58,7 +58,8 @@ def test_helr_levels_and_bootstraps():
     # One bootstrap (refresh to 18), then 3 iterations of 5 levels each.
     tr, w = build("helr", 8)
     assert w.level == 3
-    assert sum(1 for e in tr.comm_events if e.origin.value == "modraise") == 1
+    # ModRaise: the input gather and its key switch's extension gather
+    assert sum(1 for e in tr.comm_events if e.origin.value == "modraise") == 2
 
 
 def test_suite_tiers():

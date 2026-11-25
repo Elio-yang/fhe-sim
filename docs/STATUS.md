@@ -4,6 +4,92 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 05:59  E4  Cerium compile-only ground truth; the bootstrap and Llama lowering as compiled  [done]
+- Implemented (user OK 2026-11-25: run Cerium's compiler, compile only; nothing ran
+  on a GPU):
+  - Built Cerium's compiler (6b48704) out of tree without its CUDA runtime.
+    Compiled bootstrap_32K and one Llama-3-8B block (all 9 functions) at P = 8.
+  - traces.extract_cerium / measure_cerium:
+    - each compiled collective counted once per NCCL call (aligned blocks of
+      partitions);
+    - a slot is padding if every member's .comm_dests shows "Z" there (after
+      register allocation .comm_srcs prints registers, so Z only survives in the
+      destinations);
+    - also senders, receivers and useful (needed) slots.
+  - experiments/e4_cerium_groundtruth.py: --extract writes a compact
+    cerium_collectives.json (committed with the results), so the comparison
+    regenerates without the compiler output.
+- Findings, and what changed in the lowering (each a named CeriumParams knob, on
+  by default as compiled):
+  - AllReduce merge: the compiled bootstrap has 6 Ard per partition (m = 49, 47,
+    45 | 22 | 21, 20), i.e. at all six stage boundaries. bootstrap()'s default is
+    now allreduce_merge="all"; "cross_partition" (our pre-E4 reading of
+    compiler_fusion.cc) stays as a what-if. Per inventory (simfhe_allreduce_merge):
+    resnet20 "all" (resnet.py:828 sets CERIUM_CROSS_CHIP_OPTIMIZE), BERT and Llama
+    "off" (never set; default 0, compiler_fusion.cc:444).
+  - bootstrap_to_ephemeral: x.toEphemeral() before ModRaise (bootstrap.py:376),
+    a keyswitch2 at level 2 (the transformer variants already had it).
+  - modraise_ext_gather: ModRaise's own key switch gathers 2 extension limbs from
+    rank to_level % P (compiler_rescale.cc:32-230). The gather is modeled; its
+    compute is not.
+  - evalmod_receive_per_poly: the EvalMod entry receive is one Drm per
+    polynomial; receives never merge (kernel_instruction.h:2052).
+  - bootstrap_horizontal_fusion: lowering.horizontal_fuse merges independent
+    AllGathers of one group and origin greedily in program order (Cerium's
+    fuse_kernels_horizontal, compiler_fusion.cc:329-363, and
+    are_horizontally_mergeable, kernel_group.h:176-241). In EvalMod this fuses the
+    T6 / T8 relinearizations and val0 / val1 / T16, plus their rescales (25 -> 19
+    sub-group calls per stream, as compiled). Afterwards the window is re-sorted
+    in min-id topological order, and the Chakra import uses the same order.
+  - Merged key switches issue ct1's AllReduce before ct0's ReduceScatter (the
+    compiled order).
+  - Llama QKV: the inventory's ops had no phase tags, so the K/V phase (2-GPU
+    streams at P = 8) never ran. They are now split into the Q and KV phases
+    (counts by output width, sources kept), with explicit RotateAccumulateMany
+    call counts.
+  - Pipeline chunks no longer split a hoisted or aggregated call
+    (inventory._chunk_calls; the stream's calls are dealt to the chunks). Before,
+    the K/V ReduceScatters came out 64 instead of 24.
+- Result at P = 8 (bootstrap, ours as compiled vs Cerium measured):
+  - per collective type and size: 60 calls, 459.0 MiB, 13.3% padding, all
+    identical;
+  - partition 0: the same 41 calls in the same order with the same chunks;
+  - pre-E4: 69 calls, 507.5 MiB, 12.9%.
+- Result at P = 8 (Llama block):
+  - Cerium 870 calls, 11.21 GiB, 67.9% padding; ours 782 calls, 11.15 GiB, 67.8%;
+  - bytes and padding equal per function and collective, except 32 one-limb
+    broadcasts (64 MiB) after the FFN residual, which we do not model;
+  - call counts differ by pipeline-chunk and horizontal-fusion granularity;
+  - so the cross-partition padding is measured, no longer inferred.
+- C0 refit (P = 1 and 8, P = 2 / 4 held out): kernel_fixed_us 4.274 -> 4.631 us,
+  scale 1.5608 -> 1.5982.
+- Files:
+  - simfhe/workloads/traces.py
+  - simfhe/multigpu/lowering.py
+  - simfhe/multigpu/cerium_params.py
+  - simfhe/multigpu/gpu_model.py
+  - simfhe/workloads/bootstrap_cerium.py
+  - simfhe/workloads/inventory.py
+  - inventories llama3_8b_block / bert_base_layer / resnet20 .json
+  - configs/bootstrap_p8.yaml
+  - experiments/e4_cerium_groundtruth.py
+  - tests (bootstrap_cerium, traces, lowering, transformer, suite, experiments_a7)
+- Tests: pytest: 364 passed, 1 skipped. Updated on purpose:
+  - test_matches_the_compiled_bootstrap_p8 pins partition 0's 41 compiled calls in
+    order;
+  - test_pre_e4_structure_without_the_compiled_details keeps the old 69-call
+    trace reachable;
+  - E2 is 60 calls (46 AG, 8 RS, 6 AR);
+  - ModRaise is 2 AllGathers;
+  - new: measure_cerium, horizontal_fuse, chunked call conservation.
+- Report-ready: not yet. Every results directory is regenerated at the next clean
+  commit, and one REVIEW with the before/after table follows.
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next:
+  - E9 break-evens by bisection, E3 analysis.csv, E1 replication-law columns
+    (fhe-sim's model-input requests);
+  - then the full regeneration.
+
 ## 2026-11-25 04:00  E (fix)  ll.functions parser: empty fields no longer swallow the next line  [done]
 - Implemented (fhe-sim review of E):
   - The field regex in traces.py used \s* after the colon, which also matches a

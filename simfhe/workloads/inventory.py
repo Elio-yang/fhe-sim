@@ -97,6 +97,10 @@ OPTIONS = {
     # "limb_only" (every step limb-split over all P GPUs), "task_only" (whole
     # ciphertexts per GPU).
     "mapping": "cerium",
+    # Bootstrap AllReduce merge (bootstrap_cerium.MERGE_MODES): None = the
+    # inventory's simfhe_allreduce_merge ("off" if absent). Cerium enables it only
+    # where a benchmark sets CERIUM_CROSS_CHIP_OPTIMIZE=1 (resnet.py:828).
+    "allreduce_merge": None,
 }
 
 HOISTED = ("input_hoisted", "hoisted_input", "hoisted")
@@ -474,6 +478,7 @@ class _Ctx:
         self.P = tr.cp.P
         self.variants = bootstrap_variants(inv)
         self.host = opts["host_weights"] or inv.get("simfhe_host_weights", "off")
+        self.merge = opts["allreduce_merge"] or inv.get("simfhe_allreduce_merge", "off")
 
 
 def _bootstrap_op(c, op, g_arith, g_boot, cur, n, lv):
@@ -490,13 +495,16 @@ def _bootstrap_op(c, op, g_arith, g_boot, cur, n, lv):
             deps = _move(tr, g_boot, len(g_arith), 2, deps)
         ct = MgCiphertext(3, g_boot, {r: deps for r in range(len(g_boot))})
         if st is not None:
-            out = bootstrap(tr, ct=ct, refresh_level=lv, structure=st)
+            out = bootstrap(
+                tr, ct=ct, refresh_level=lv, structure=st, allreduce_merge=c.merge
+            )
         else:
             out = bootstrap(
                 tr,
                 ct=ct,
                 refresh_level=lv,
                 cts_stages=3 if variant.startswith("b33") else None,
+                allreduce_merge=c.merge,
             )
         if len(g_boot) > len(g_arith):
             outs = 2 if st is not None and st["twice_last"] else 1
@@ -509,8 +517,9 @@ def _bootstrap_op(c, op, g_arith, g_boot, cur, n, lv):
             _store(cur, out)
 
 
-def _emit(c, op, g, cur, n, lv, n_add=None):
-    """Emit n copies of op on group g (arithmetic); updates cur {gpu: deps}."""
+def _emit(c, op, g, cur, n, lv, n_add=None, calls=None):
+    """Emit n copies of op on group g (arithmetic); updates cur {gpu: deps}. ``calls``
+    fixes the key-switch calls of a grouped rotation entry (pipeline chunks)."""
     tr, stats, opts = c.tr, c.stats, c.opts
     kind = op["op"]
     ct = _ct(lv, g, cur)
@@ -520,7 +529,7 @@ def _emit(c, op, g, cur, n, lv, n_add=None):
         _store(cur, _fused(tr, g, lv, kind, n, deps, opts, pt, n_add, c.host))
         return
     if kind in ("rotate", "conjugate"):
-        _emit_rotations(c, op, g, cur, n, lv)
+        _emit_rotations(c, op, g, cur, n, lv, calls)
         return
     with tr.repeat(n):
         if kind == "ct_mult":
@@ -565,11 +574,38 @@ def _group_size(op, P, default):
     return max(1, _int(op.get("hoisted_group", op.get("aggregated_group")), default))
 
 
-def _emit_rotations(c, op, g, cur, n, lv):
-    tr, stats, P = c.tr, c.stats, c.P
-    style = (
+def _style(op):
+    return (
         op.get("hoisting") or op.get("keyswitch_structure") or op.get("kind") or "none"
     )
+
+
+def _grouped(op):
+    """A rotation entry whose rotations share key-switch calls (hoisted / aggregated)."""
+    return op["op"] == "rotate" and _style(op) in HOISTED + AGGREGATED
+
+
+def _group_default(op):
+    return 15 if _style(op) in HOISTED else DEFAULT_GIANT
+
+
+def _chunk_calls(op, P, stream_n, K, k):
+    """(rotations, calls) of a grouped rotation entry in pipeline chunk k of K, when
+    the stream does stream_n of them: the stream's calls (as unchunked) are dealt to
+    the chunks, so chunking never splits a hoisted or aggregated call (E4: Cerium's
+    compiled K/V streams have one ReduceScatter per RotateAccumulateMany)."""
+    if stream_n <= 0:
+        return 0, 0
+    calls = max(1, round(stream_n / _group_size(op, P, _group_default(op))))
+    before = sum(split(calls, 1, K, j) for j in range(k))
+    ck = split(calls, 1, K, k)
+    rot = round(stream_n * (before + ck) / calls) - round(stream_n * before / calls)
+    return rot, ck
+
+
+def _emit_rotations(c, op, g, cur, n, lv, calls=None):
+    tr, stats, P = c.tr, c.stats, c.P
+    style = _style(op)
     ks2 = _ks2(op)
     key = "rotations" if op["op"] == "rotate" else "conjugates"
     ct = _ct(lv, g, cur)
@@ -578,8 +614,8 @@ def _emit_rotations(c, op, g, cur, n, lv):
         with tr.repeat(n):
             out = bcast_ks(tr, ct, kind=ROTATION, digit_size_one=ks2)[-1]
     else:
-        hf = _group_size(op, P, 15 if style in HOISTED else DEFAULT_GIANT)
-        k = max(1, round(n / hf))
+        hf = _group_size(op, P, _group_default(op))
+        k = calls if calls else max(1, round(n / hf))
         h = max(1, round(n / k))
         stats.add(key, k * h)
         with tr.repeat(k):
@@ -790,7 +826,10 @@ def _phase(c, ph, plan, pre, body, post, cur, scale, default_level):
                 for lv, cnt in level_groups(o, P, default_level, scale):
                     if (id(o), lv) in absorbed:
                         continue
-                    n = share(cnt, gi, k)
+                    n, calls = share(cnt, gi, k), None
+                    if _grouped(o) and K > 1:
+                        stream_n = split(cnt, plan[gi][1], total, first[gi])
+                        n, calls = _chunk_calls(o, P, stream_n, K, k)
                     if n <= 0:
                         continue
                     if o["op"] == "receive":
@@ -802,7 +841,7 @@ def _phase(c, ph, plan, pre, body, post, cur, scale, default_level):
                         na = (
                             None if ca is None else share(int(round(ca * scale)), gi, k)
                         )
-                        _emit(c, o, ga, cur, n, lv, na)
+                        _emit(c, o, ga, cur, n, lv, na, calls)
         for gi, (g, _n) in enumerate(plan):  # this chunk's outputs
             end = tuple(i for gpu in g for i in cur[gpu])
             ids = end

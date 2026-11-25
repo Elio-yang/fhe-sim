@@ -62,8 +62,8 @@ def test_llama_mac_chains():
         got = {}
         for o in ops:
             for lv, c in inventory.level_groups(o, 8):
-                if (id(o), lv) in pairs:
-                    got[lv] = c - pairs[(id(o), lv)]
+                if (id(o), lv) in pairs:  # QKV: the Q and KV phases (E4) add up
+                    got[lv] = got.get(lv, 0) + c - pairs[(id(o), lv)]
         assert got == levels, name
 
 
@@ -105,7 +105,7 @@ def test_two_blocks_take_twice_one_block(name):
     inventory.build(two, inv)
     t1 = schedule(one, net, gpu, sched).makespan
     t2 = schedule(two, net, gpu, sched).makespan
-    assert t2 <= 2 * t1
+    assert t2 <= 2 * t1 * (1 + 1e-12)  # equal up to rounding when nothing overlaps
     assert t2 == pytest.approx(2 * t1, rel=1e-3)
 
 
@@ -199,3 +199,25 @@ def test_mappings_agree_on_one_gpu():
     t = {m: _llama(1, mapping=m)[1].makespan for m in inventory.MAPPINGS}
     assert t["limb_only"] == pytest.approx(t["cerium"], rel=1e-9)
     assert t["task_only"] == pytest.approx(t["cerium"], rel=1e-9)
+
+
+def test_pipeline_chunks_keep_key_switch_calls():
+    # E4: chunking a stream never splits an aggregated or hoisted call: the QKV K/V
+    # streams at P = 8 issue one ReduceScatter per RotateAccumulateMany (2 per output
+    # ciphertext, plus 1 per mask call), 24 in all, as in Cerium's compiled
+    # attention_matmul_qkv_8gpu (23 calls, one of them two fused).
+    cp = CeriumParams(P=8)
+    tr = Trace(cp)
+    inventory.build(tr, inventory.load("llama3_8b_block"), steps=["attention_qkv"])
+    rs = [e for e in tr.comm_events if e.collective.value == "reducescatter"]
+    assert sum(e.count for e in rs) == 24 and {e.P for e in rs} == {2}
+    _ = inventory._chunk_calls(
+        {"op": "rotate", "hoisting": "output_aggregated", "count": 60}, 8, 60, 8, 0
+    )
+    total = [
+        inventory._chunk_calls(
+            {"op": "rotate", "hoisting": "output_aggregated", "count": 60}, 8, 60, 8, k
+        )
+        for k in range(8)
+    ]
+    assert sum(r for r, _ in total) == 60 and sum(c for _, c in total) == 4

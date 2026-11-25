@@ -29,8 +29,9 @@ def test_e1(tmp_path, capsys):
 def test_e2(tmp_path, capsys):
     e2_bootstrap_traffic.main(["--out", str(tmp_path)])
     s = json.loads((tmp_path / "summary.json").read_text())
-    assert s["collectives"] == 69 and s["by_type"]["allreduce"] == 1
-    assert s["calls_below_crossover"] == 69
+    # as compiled (E4): 46 AG + 8 RS + 6 AR, as in Cerium's ll.functions at P = 8
+    assert s["collectives"] == 60 and s["by_type"]["allreduce"] == 6
+    assert s["calls_below_crossover"] == 60
     assert (tmp_path / "run" / "timeline.json").exists()
     assert (tmp_path / "fig_phase_bytes.pdf").exists()
     assert (tmp_path / "fig_size_cdf.pdf").exists()

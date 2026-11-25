@@ -41,16 +41,18 @@ def test_single_gpu_has_no_collectives():
 
 def test_collective_counts_p8_without_merge():
     # Per EvalMod stream: conjugation 1 + Chebyshev 8 relinearizations + 3 double
-    # angles = 12 broadcast key switches, and 1 + 9 + 3 = 13 double rescales.
-    # CTS 4 and STC 3 BSGS stages: 1 hoisted AllGather + 1 ReduceScatter each.
-    # Plus ModRaise, the CTS and STC rescales, and the sub-group entry and exit.
+    # angles = 12 broadcast key switches and 1 + 9 + 3 = 13 double rescales, of which
+    # horizontal fusion merges T6 + T8 and val0 + val1 + T16 (3 fewer of each).
+    # CTS 4 and STC 3 BSGS stages: 1 hoisted AllGather + 1 ReduceScatter each. Plus
+    # toEphemeral's key switch, ModRaise's gather and extension gather, the CTS and
+    # STC rescales, and the sub-group entry (one Drm per polynomial) and exit.
     tr, _ = build(8, allreduce_merge="off")
     assert counts(tr) == {
-        ("allgather", "modraise"): 1,
-        ("allgather", "bcast_ks"): len(CTS_MULTI) + len(STC) + 2 * 12,
+        ("allgather", "modraise"): 2,
+        ("allgather", "bcast_ks"): 1 + len(CTS_MULTI) + len(STC) + 2 * (12 - 3),
         ("reducescatter", "agg_ks"): len(CTS_MULTI) + len(STC),
-        ("allgather", "rescale"): 2 + 2 * 13,
-        ("allgather", "cross_partition"): 1,
+        ("allgather", "rescale"): 2 + 2 * (13 - 3),
+        ("allgather", "cross_partition"): 2,
         ("reducescatter", "cross_partition"): 1,
     }
     # The two EvalMod streams run on GPUs 0-3 and 4-7.
@@ -58,28 +60,77 @@ def test_collective_counts_p8_without_merge():
     assert groups == {(0, 1, 2, 3), (4, 5, 6, 7)}
 
 
-def test_allreduce_merge_as_implemented_p8():
-    # Cerium as implemented: the rewrite skips Ags with 2 destinations
-    # (compiler_fusion.cc:508, :568), which the agg KS emits (compiler.cc:2757-2762);
-    # only the per-polynomial cross-partition reduce (compiler_partition.cc:208-218)
-    # is rewritten. So 1 AllReduce, at the EvalMod exit, replacing STC.1's AllGather.
+def test_pre_e4_structure_without_the_compiled_details():
+    # With E4's four details off and the merge at the EvalMod exit only, the trace
+    # is the one we used before E4 (69 calls at P = 8: 60 AG, 8 RS, 1 AR).
+    cp = CeriumParams(
+        P=8,
+        bootstrap_to_ephemeral=False,
+        modraise_ext_gather=False,
+        evalmod_receive_per_poly=False,
+        bootstrap_horizontal_fusion=False,
+    )
+    tr = Trace(cp)
+    bootstrap(tr, allreduce_merge="cross_partition")
+    c = Counter(e.collective.value for e in tr.comm_events)
+    assert c == {"allgather": 60, "reducescatter": 8, "allreduce": 1}
+
+
+# Cerium's compiled bootstrap_32K at P = 8 (E4, compile only; partition 0's
+# ll.functions in program order): (collective, group size, chunk m), with the
+# AllReduce before the ReduceScatter at each stage boundary.
+COMPILED_P8_PARTITION0 = (
+    [("allgather", 8, 1), ("allgather", 8, 2), ("allgather", 8, 2), ("allgather", 8, 7)]
+    + [("allreduce", 8, 49), ("reducescatter", 8, 7)]
+    + [("allreduce", 8, 47), ("reducescatter", 8, 6)]
+    + [("allreduce", 8, 45), ("reducescatter", 8, 6)]
+    + [("reducescatter", 8, 12), ("allgather", 8, 2), ("allgather", 8, 6)]
+    + [("allgather", 8, 6)]
+    + [("allgather", 4, m) for m in (11, 2, 10, 2, 10, 2, 18, 4, 27, 6, 8, 2, 2)]
+    + [("allgather", 4, m) for m in (7, 2, 7, 2, 6, 2)]
+    + [("reducescatter", 8, 3), ("allreduce", 8, 22)]
+    + [("allreduce", 8, 21), ("reducescatter", 8, 3)]
+    + [("allreduce", 8, 20), ("reducescatter", 8, 3)]
+    + [("reducescatter", 8, 6), ("allgather", 8, 2)]
+)
+
+
+def test_matches_the_compiled_bootstrap_p8():
+    # E4: as compiled (the default), partition 0 takes part in the same 41 calls,
+    # with the same chunks and in the same program order.
     tr, _ = build(8)
+    ours = [
+        (e.collective.value, e.P, e.chunk_limbs) for e in tr.comm_events if 0 in e.group
+    ]
+    assert Counter(ours) == Counter(COMPILED_P8_PARTITION0)
+    assert ours == COMPILED_P8_PARTITION0
+    assert Counter(e.collective.value for e in tr.comm_events) == {
+        "allgather": 46,
+        "reducescatter": 8,
+        "allreduce": 6,
+    }
+
+
+def test_allreduce_merge_cross_partition_whatif_p8():
+    # What-if (our pre-E4 reading of compiler_fusion.cc:508, :568): only the
+    # per-polynomial cross-partition reduce is rewritten, so 1 AllReduce, at the
+    # EvalMod exit, replacing STC.1's AllGather.
+    tr, _ = build(8, allreduce_merge="cross_partition")
     c = counts(tr)
     assert c[("allreduce", "cross_partition")] == 1
     assert ("allreduce", "agg_ks") not in c
-    assert c[("allgather", "bcast_ks")] == len(CTS_MULTI) + len(STC) - 1 + 2 * 12
+    assert c[("allgather", "bcast_ks")] == 1 + len(CTS_MULTI) + len(STC) - 1 + 2 * 9
 
 
 def test_allreduce_merge_all_p8():
-    # What-if "all": also CTS 1->2->3->4 (3) and STC 1->2->3 (2): 6 AllReduces,
-    # each removing that stage's AllGather.
-    tr, _ = build(8, allreduce_merge="all")
+    # As compiled (default): CTS 1->2->3->4 (3), STC 1->2->3 (2) and the EvalMod
+    # exit: 6 AllReduces, each removing that stage's AllGather.
+    tr, _ = build(8)
     c = counts(tr)
     assert c[("allreduce", "agg_ks")] == 5 and c[("allreduce", "cross_partition")] == 1
-    assert c[("allgather", "bcast_ks")] == 1 + 2 * 12
+    assert c[("allgather", "bcast_ks")] == 1 + 1 + 2 * 9
     ars = [e for e in tr.comm_events if e.collective.value == "allreduce"]
     assert {e.chunk_limbs for e in ars} == {49, 47, 45, 22, 21, 20}  # ct1 levels
-    assert tr.warnings  # the sub-group entry AG trips Cerium's debug assert (8*12)
 
 
 def test_two_gpus_streams_are_single_gpu():

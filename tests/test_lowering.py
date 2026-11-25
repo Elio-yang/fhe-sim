@@ -119,12 +119,16 @@ def test_double_rescale_allgather():
 
 def test_modraise_allgather():
     # Cerium's bootstrap input is at level 2 (bootstrap.py:372), raised to 51
-    # (:380): the AllGather carries limbs 0 and 1 of ct0 and ct1.
+    # (:380): the AllGather carries limbs 0 and 1 of ct0 and ct1. ModRaise's own key
+    # switch then gathers its 2 extension limbs from rank 51 % 8 = 3, as in the
+    # compiled bootstrap_32K (E4: Drm m = 2 with 2 real slots, from partition 3).
     tr = trace(8)
     out = modraise(tr, tr.ciphertext(2), 51)
-    (ev,) = tr.comm_events
+    ev, ext = tr.comm_events
     assert ev.origin == Origin.MODRAISE and ev.chunk_limbs == 2
     assert ev.real_limbs == (2, 2, 0, 0, 0, 0, 0, 0)
+    assert ext.origin == Origin.MODRAISE and ext.chunk_limbs == 2
+    assert ext.real_limbs == (0, 0, 0, 2, 0, 0, 0, 0)
     assert out.level == 51
     new = {e.gpu: e.limbs for e in tr.compute_events if e.kind == "modraise"}
     assert new == {0: 6, 1: 6, 2: 7, 3: 6, 4: 6, 5: 6, 6: 6, 7: 6}
@@ -204,3 +208,27 @@ def test_special_prime_ids():
     # Cerium terms.h: extension limb i is prime 63 - i.
     assert special_prime_ids(13) == tuple(range(63, 50, -1))
     assert special_prime_ids(7) == (63, 62, 61, 60, 59, 58, 57)
+
+
+def test_horizontal_fuse_merges_independent_gathers():
+    # Two key switches of independent ciphertexts fuse into one AllGather whose
+    # chunk is the sum; a dependent third does not, and it now waits for the fused
+    # call (CeriumParams.bootstrap_horizontal_fusion).
+    from simfhe.multigpu.lowering import fused, horizontal_fuse
+
+    tr = trace(4)
+    a = bcast_ks(tr, tr.ciphertext(9))[0]
+    b = bcast_ks(tr, tr.ciphertext(9))[0]
+    c = bcast_ks(tr, a)[0]
+    assert len(tr.comm_events) == 3
+    into = horizontal_fuse(tr)
+    assert len(into) == 1
+    first, last = tr.comm_events
+    assert first.chunk_limbs == 6 and last.chunk_limbs == 3  # ceil(9 / 4) each
+    ids = {e.id for e in tr.events}
+    assert all(d in ids for e in tr.events for d in e.deps)
+    pos = {e.id: i for i, e in enumerate(tr.events)}
+    assert all(pos[d] < pos[e.id] for e in tr.events for d in e.deps)
+    b2 = fused(b, into)
+    assert all(d in ids for r in b2.ready for d in b2.deps(r))
+    assert c.level == 9
