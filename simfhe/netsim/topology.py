@@ -72,6 +72,17 @@ PRESETS = {
         nvls_efficiency=0.85,
         blackwell_nvlink=False,
     ),
+    # DGX A100: 12 NVLink 3 links (600 GB/s nominal), NCCL assumes 20.0 GB/s each
+    # (SM80_NVLINK_BW, topo.h:23); NVSwitch gen 2 has no NVLS.
+    "a100x8": Fabric(
+        name="a100x8",
+        links_per_gpu=12,
+        nccl_link_bw_GBps=20.0,
+        nominal_link_bw_GBps=300.0,
+        nvls_efficiency=0.0,
+        nvls=False,
+        blackwell_nvlink=False,
+    ),
 }
 
 

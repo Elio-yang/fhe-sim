@@ -4,6 +4,39 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-24 20:40  A7  Experiments and figures: E1, E2, E3, E5, E6  [in progress]
+- Implemented:
+  - experiments/common.py: named baselines; one-factor calibration (ops_eff and
+    hbm_bw_eff scaled together until the 1-GPU B200 bootstrap is 14.5 ms, scale =
+    1.281); results writers; plot style (dataviz reference palette, fixed order).
+  - E1 (e1_keyswitch.py): bcast and agg (g = 8) at P = 1/2/4/8. Per-GPU speedup,
+    total-op growth, collective sizes, time.
+  - E2 (e2_bootstrap_traffic.py, Fig Q1) at P = 8:
+    - (a) payload S per phase, stacked by collective type, padding hatched;
+    - (b) CDF of collective sizes, with NCCL's ring latency-bandwidth crossover;
+    - plus the full run directory (Perfetto timeline).
+  - E3 (e3_bootstrap_scaling.py, Fig Q2):
+    - (a) predicted vs published times (B200; H100 and A100 rows in the CSV);
+    - (b) per-GPU breakdown;
+    - (c) ladder: single stream, +2 EvalMod streams, +AR merge as implemented,
+      +AR merge everywhere (what-if);
+    - sensitivity rows, including the small-kernel k that matches Cerium's 1.93x.
+  - E5 (e5_switch_ladder.py, Fig Q3): F1-F4 ladder on the ring-only baseline,
+    under the nccl and alpha_beta models and the force and available policies (and
+    zero_copy rows), with NCCL's own choice as a reference line.
+  - E6 (e6_cc.py): CC table (CC off, CC on, NVLS kept, FHE exempt), plus a LaTeX
+    snippet.
+  - Fabric preset a100x8.
+- Files:
+  - experiments/{common,e1_keyswitch,e2_bootstrap_traffic,e3_bootstrap_scaling,
+    e5_switch_ladder,e6_cc}.py
+  - simfhe/netsim/topology.py
+  - tests/test_experiments_a7.py
+- Tests: pytest: 193 passed, 1 skipped.
+- Experiments: results/ comes in the next commit (generated at this commit).
+- Report-ready: pending the results commit.
+- Commit: A6 fix was b66f4db; this entry's hash goes in the next entry.
+
 ## 2026-11-24 20:10  A6 fix  AllReduce merge as implemented; BConv metadata  [done]
 - Implemented (A6 review):
   - `workload.allreduce_merge` is now off | cross_partition | all.
@@ -25,7 +58,7 @@ first.
   - simfhe/workloads/bootstrap_cerium.py, simfhe/multigpu/{lowering,events,gpu_model}.py
   - simfhe/run.py, experiments/common.py, configs/bootstrap_p8.yaml
   - tests/test_bootstrap_cerium.py, tests/test_run.py, tests/test_obs_invariants.py
-- Tests: pytest: 190 passed, 1 skipped.
+- Tests: pytest: 189 passed, 1 skipped.
 - Report-ready: no
 - Commit: A6 was 3299775; this entry's hash goes in the next entry.
 - Open issues / next: A7.
