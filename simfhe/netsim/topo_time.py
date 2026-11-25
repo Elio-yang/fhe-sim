@@ -1,0 +1,201 @@
+"""Collective time on multi-block topologies (Milestone B1, PLAN 5.1-5.3).
+
+The Milestone A single switch keeps its original model (analytic._time_with). This
+module times the B1 algorithms (halving-doubling, double binary tree, hierarchical)
+on any fabric, and every algorithm on the B1 fabrics (fully connected, ring, PCIe,
+multi-dimensional). It is ASTRA-sim's per-message, congestion-unaware model with
+link sharing inside one step:
+
+- a step in which every GPU sends ``msg`` bytes to the peer ``d`` positions away
+  ("shift d") costs, on one dimension:
+  - switch / pcie: 2 hops (GPU, switch, GPU); the GPU's link at full bandwidth;
+  - fully connected: 1 hop; one pair link, bw / (size - 1);
+  - ring: h = min(d, size - d) hops; every directed link carries h messages, each
+    at bw / 2 (a GPU's bandwidth is split over its two neighbors);
+- an all-to-all step (direct): switch / pcie and fully connected: (size - 1) msg
+  through the GPU's links; ring: the per-link load of shortest-path routing.
+
+Algorithms (P = n GPUs on one dimension, chunk c = S / n):
+- ring: n - 1 shift-1 steps of c (AllReduce: 2 (n - 1));
+- direct: one all-to-all step of c (AllReduce: ReduceScatter + AllGather);
+- halving-doubling (n a power of two): log2 n steps of distance 2^k and 2^k c
+  bytes (ReduceScatter: the reverse; AllReduce: both);
+- tree (AllReduce only): double binary tree, 2 log2 n steps of latency and about
+  2 S per GPU each way, pipelined (one 2 S / bw term);
+- switch multicast / reduce: as analytic (switch dimensions only).
+On several dimensions (a group spanning servers):
+- ring, halving-doubling, tree run flat: each step costs its slowest dimension (a
+  ring crosses the slow link every step, as NCCL's multi-node ring);
+  halving-doubling steps use the dimension their XOR partner differs in;
+- direct across dimensions: each message crosses the highest dimension its two GPUs
+  differ in, so dimension k carries (size_k - 1) x (GPUs below k) messages;
+- on a ring dimension the ring algorithm runs two counter-rotating rings (full
+  bandwidth per neighbor step);
+- hierarchical (ASTRA-sim localBWAware): AllGather = AllGather along dimension 0 of
+  c, then along dimension 1 of (size_0 c), ...; ReduceScatter in the reverse
+  order, starting with the full buffer on the fast dimension; AllReduce = both.
+  Each dimension runs ring.
+
+Latency: the alpha_beta model charges hops x dimension latency (+ the switch
+traversal on switch dimensions) per step, plus collective_sync_us once. The nccl
+model charges NCCL's baseLat once plus hwLat per step for dimension 0 (NVLink or
+PCIe per fabric.hw_lat_kind) and the dimension's own latency for the others.
+"""
+
+import math
+from typing import List, Tuple
+
+from simfhe.multigpu.events import Collective
+from simfhe.netsim.topology import FULLY_CONNECTED, PCIE, SWITCH, Dim, Fabric
+
+# NCCL 2.32 cost_model.cc (Simple protocol): base and NVLink / PCIe hwLat per step.
+NCCL_BASE = {"ring": 8.4, "tree": 8.4}
+NCCL_HW = {
+    "nvlink": {"ring": 3.4, "tree": 4.0},
+    "pcie": {"ring": 5.7, "tree": 4.0},
+}
+
+
+def _shift(dim: Dim, d: int, msg: float, switch_ns: float, ring_alg=False):
+    """(hops, latency_us, bandwidth us) of one shift-d step. ``ring_alg``: a step of
+    the ring algorithm, which NCCL runs as several rings over disjoint links (a mesh)
+    or two counter-rotating rings (a ring), so it gets the GPU's full bandwidth."""
+    n = dim.size
+    if dim.kind in (SWITCH, PCIE):
+        return 2, 2 * dim.latency_us + switch_ns / 1000.0, msg / (1e3 * dim.bw_GBps)
+    if dim.kind == FULLY_CONNECTED:
+        share = dim.bw_GBps if ring_alg else dim.bw_GBps / max(1, n - 1)
+        return 1, dim.latency_us, msg / (1e3 * share)
+    h = min(d % n, n - d % n) or 1  # ring
+    if ring_alg and h == 1:
+        return 1, dim.latency_us, msg / (1e3 * dim.bw_GBps)
+    return h, h * dim.latency_us, h * msg / (1e3 * dim.bw_GBps / 2)
+
+
+def _all_to_all(dim: Dim, msg: float, switch_ns: float):
+    n = dim.size
+    if dim.kind in (SWITCH, PCIE):
+        lat = 2 * dim.latency_us + switch_ns / 1000.0
+        return 2, lat, (n - 1) * msg / (1e3 * dim.bw_GBps)
+    if dim.kind == FULLY_CONNECTED:
+        return 1, dim.latency_us, (n - 1) * msg / (1e3 * dim.bw_GBps)
+    dist = sum(min(d, n - d) for d in range(1, n))
+    load = msg * dist / 2  # per directed link, shortest paths both ways
+    return n // 2, (n // 2) * dim.latency_us, load / (1e3 * dim.bw_GBps / 2)
+
+
+def _dim_of(dims: List[Dim], d: int):
+    """(dimension index, distance along it) holding the XOR partner at distance d
+    (halving-doubling on a power-of-two grid)."""
+    stride = 1
+    for j, dim in enumerate(dims):
+        if d < stride * dim.size:
+            return j, d // stride
+        stride *= dim.size
+    return len(dims) - 1, d // max(1, stride // dims[-1].size)
+
+
+def _steps_on(dims: List[Dim], alg: str, coll: Collective, S: float):
+    """[(kind, distance, msg bytes, dimension index or None = flat)] for ``alg``."""
+    n = math.prod(d.size for d in dims)
+    c = S / n
+    out = []
+    if alg == "ring":
+        k = 2 * (n - 1) if coll == Collective.ALLREDUCE else n - 1
+        out += [("ring", 1, c, None)] * k
+    elif alg == "direct":
+        k = 2 if coll == Collective.ALLREDUCE else 1
+        out += [("a2a", 0, c, None)] * k
+    elif alg == "halving_doubling":
+        lg = int(round(math.log2(n)))
+        ag = []
+        for k in range(lg):
+            j, dd = _dim_of(dims, 2**k)
+            ag.append(("shift", dd, (2**k) * c, j))
+        rs = list(reversed(ag))
+        out += {Collective.ALLGATHER: ag, Collective.REDUCESCATTER: rs}.get(
+            coll, rs + ag
+        )
+    elif alg == "tree":
+        lg = max(1, math.ceil(math.log2(n)))
+        # double binary tree: each GPU is internal in one tree and a leaf in the
+        # other, so it sends about 2 S in all (S / 2 per tree up, S down)
+        out += [("ring", 1, 0.0, None)] * (2 * lg) + [("pipe", 1, 2 * S, None)]
+    else:
+        raise ValueError(alg)
+    return out
+
+
+def _flat_cost(dims: List[Dim], steps, switch_ns):
+    """Cost of steps on a flat group spanning dims: every step pays its slowest
+    dimension (latency and bandwidth)."""
+    lat = bw = 0.0
+    for kind, d, msg, j in steps:
+        per = []
+        if kind == "a2a" and len(dims) > 1 and j is None:
+            # flat all-to-all over several dimensions: a message crosses the
+            # highest dimension in which the two GPUs differ; dimension k carries
+            # (size_k - 1) x (GPUs below it) messages per GPU
+            below = 1
+            for dim in dims:
+                n = dim.size
+                hops, la, _ = _all_to_all(dim, msg, switch_ns)
+                load = (n - 1) * below * msg
+                # the GPU's bandwidth on this dimension, over all its links
+                share = dim.bw_GBps
+                per.append((hops, la, load / (1e3 * share)))
+                below *= n
+            lat += max(p[1] for p in per)
+            bw += max(p[2] for p in per)
+            continue
+        for dim in dims if j is None else [dims[j]]:
+            if kind == "a2a":
+                per.append(_all_to_all(dim, msg, switch_ns))
+            else:
+                per.append(
+                    _shift(
+                        dim, max(1, d % dim.size or 1), msg, switch_ns, kind != "shift"
+                    )
+                )
+        _, l_s, b_s = max(per, key=lambda t: (t[2], t[1]))
+        lat += max(p[1] for p in per)
+        bw += b_s if kind != "pipe" else max(p[2] for p in per)
+    return lat, bw, len(steps)
+
+
+def topo_time(
+    alg: str, coll: Collective, P: int, S: float, fabric: Fabric, model: str, net
+) -> Tuple[float, float, int]:
+    """(latency_us, bandwidth_us, steps) of one collective of buffer S bytes on a
+    group of P GPUs (see the module docstring)."""
+    dims = list(fabric.group_dims(P))
+    sw = fabric.switch_latency_ns
+    if alg == "hierarchical":
+        lat = bw = 0.0
+        nsteps = 0
+        if coll in (Collective.REDUCESCATTER, Collective.ALLREDUCE):
+            buf = S
+            for dim in dims:  # fast dimension first, on the full buffer
+                la, b, k = _flat_cost(
+                    [dim], _steps_on([dim], "ring", Collective.REDUCESCATTER, buf), sw
+                )
+                lat, bw, nsteps = lat + la, bw + b, nsteps + k
+                buf /= dim.size
+        if coll in (Collective.ALLGATHER, Collective.ALLREDUCE):
+            buf = S / math.prod(d.size for d in dims)
+            for dim in dims:
+                buf *= dim.size
+                la, b, k = _flat_cost(
+                    [dim], _steps_on([dim], "ring", Collective.ALLGATHER, buf), sw
+                )
+                lat, bw, nsteps = lat + la, bw + b, nsteps + k
+    else:
+        lat, bw, nsteps = _flat_cost(dims, _steps_on(dims, alg, coll, S), sw)
+    if model == "nccl":
+        key = "tree" if alg == "tree" else "ring"
+        hw = NCCL_HW.get(fabric.hw_lat_kind, NCCL_HW["nvlink"])[key]
+        extra = sum(max(0.0, d.latency_us - hw) for d in dims[1:])  # slow dims
+        lat = NCCL_BASE[key] + nsteps * (hw + extra)
+    else:
+        lat += net.collective_sync_us
+    return lat, bw, nsteps

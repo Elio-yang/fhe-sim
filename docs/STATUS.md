@@ -4,6 +4,66 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 02:35  B1  Topology presets; halving-doubling, tree, hierarchical; "best" algorithm choice  [done]
+- Implemented:
+  - topology.py: Dim(kind, size, bw_GBps, latency_us) with kinds switch,
+    fully_connected, ring and pcie.
+    - Fabric.dims; Fabric.dimensions; Fabric.group_dims(n), the dimensions a
+      contiguous group uses.
+    - Fabric.legacy_switch: no dims means the Milestone A single switch and its
+      unchanged cost model.
+    - Presets (PLAN 5.1): mesh4 (FullyConnected(4), 721.8 GB/s per GPU), ring8,
+      pcie8 (48 GB/s, PCIe latencies, no NVLS), b200x16 ([Switch(8), Switch(2)],
+      50 GB/s per-GPU NIC, 5 us), and nvl16 / nvl32 / nvl64 (single switches,
+      what-if).
+  - collectives: Algorithm.HALVING_DOUBLING, TREE (AllReduce only) and
+    HIERARCHICAL.
+    - Volumes: halving-doubling and hierarchical as ring; tree about 2 S each way.
+    - Steps: halving-doubling log2 P; tree 2 log2 P.
+  - topo_time.py: an ASTRA-sim-style per-message model with link sharing inside a
+    step.
+    - Shift-d and all-to-all steps per dimension kind.
+    - Ring algorithm: full GPU bandwidth via rings over disjoint links (mesh) or
+      counter-rotating rings (ring). Halving-doubling: one pair link, and ring
+      contention (h hops, h messages per link). Direct across dimensions: each
+      dimension carries its peers' messages.
+    - Hierarchical (localBWAware): ReduceScatter on the fast dimension first on the
+      full buffer, AllGather in reverse.
+    - Tree: 2 log2 P latency steps plus 2 S / bw.
+    - Latency: alpha_beta hops x dimension latency (+ the switch traversal) plus
+      sync. nccl: baseLat + steps x hwLat (NVLink or PCIe), and the slow
+      dimension's own latency for multi-dimension steps.
+  - analytic:
+    - topo_time times the B1 algorithms on any fabric and every non-switch
+      algorithm on B1 fabrics;
+    - "best" choice (lowest predicted time over ring, direct, halving-doubling for
+      powers of two, tree for AllReduce, hierarchical across dimensions, NVLS
+      inside one switch);
+    - nccl_like is unchanged (ring / NVLS), and offers NVLS only inside one switch
+      dimension;
+    - NetConfig rejects an algorithm for a collective it does not implement.
+- Files:
+  - simfhe/netsim/{topology,collectives,analytic,topo_time}.py
+  - tests/test_topology.py
+- Tests: pytest: 330 passed, 1 skipped. Existing results unchanged (regression
+  hash; all prior tests pass). New pins:
+  - presets and group_dims;
+  - ring on a mesh (hand check);
+  - halving-doubling contention on a ring;
+  - NIC-bound rings and direct on b200x16, where hierarchical is the fastest
+    AllReduce;
+  - tree volume and steps;
+  - best = min over the candidates;
+  - legacy nccl_like candidates;
+  - the bootstrap runs on every preset, and PCIe is the slowest.
+- Experiments: none yet (B3 / E4a-e next). Sanity at 256 MiB, nccl model:
+  - b200x16 AllReduce: hierarchical 3.6 ms vs ring 10.2 ms;
+  - ring8 AllGather: halving-doubling 1.97 ms vs ring 0.36 ms;
+  - pcie8: about 48 GB/s busBW.
+- Report-ready: no.
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: B2 (L1.5 chunk-level FIFO link queues), then B3 (E4a-e).
+
 ## 2026-11-25 02:05  G1 (part 2) + C2 fix  E9; one-step switch BConv; F5 gated by CC; one-way p2p  [done; results follow]
 - Implemented (fhe-sim review of C2 and G1 part 1):
   - G1 fix 1 (the spec's double count): a switch BConv is the shape of an in-switch
@@ -66,7 +126,7 @@ first.
       1-GPU source's limbs P - 1 = 7 hops (real / payload = 7.00), and 65.2 from 418
       NVLS multicasts, sent once.
 - Report-ready: yes, once generated (READY FOR REPORT: G1 / E9, C2 update).
-- Commit: this entry's hash goes in the next entry.
+- Commit: 1dea460; results 00992f6; plot polish 4329d5c / c9b37cf.
 - Open issues / next: Milestone B (topology presets, halving-doubling / tree /
   hierarchical, L1.5, E4-ready).
 

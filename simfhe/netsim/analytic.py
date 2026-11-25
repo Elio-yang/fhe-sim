@@ -30,9 +30,10 @@ from typing import Dict, List, Optional, Tuple
 
 from simfhe.multigpu.cerium_params import CeriumParams
 from simfhe.multigpu.events import Collective, CommEvent
-from simfhe.netsim.collectives import Algorithm, Volume, volume
+from simfhe.netsim.collectives import SUPPORTED, Algorithm, Volume, volume
 from simfhe.netsim.security import SecurityConfig
 from simfhe.netsim.switch_compute import SwitchCompute
+from simfhe.netsim.topo_time import topo_time
 from simfhe.netsim.topology import Fabric
 
 NCCL = "nccl"
@@ -116,8 +117,12 @@ class NetConfig:
     def __post_init__(self):
         for coll in ("allgather", "reducescatter", "allreduce"):
             alg = getattr(self, coll)
-            if alg != "nccl_like" and alg not in {a.value for a in Algorithm}:
+            if alg in (NCCL_LIKE, BEST):
+                continue
+            if alg not in {a.value for a in Algorithm}:
                 raise ValueError(f"unknown {coll} algorithm {alg!r}")
+            if Collective(coll) not in SUPPORTED[Algorithm(alg)]:
+                raise ValueError(f"{alg} does not implement {coll}")
         if self.latency_model not in LATENCY_MODELS:
             raise ValueError(f"latency_model must be one of {LATENCY_MODELS}")
         if self.protocol not in PROTOCOLS:
@@ -209,7 +214,34 @@ class CollectiveTiming:
 
 
 NCCL_LIKE = "nccl_like"
+BEST = "best"  # B1: lowest predicted time over every algorithm the fabric allows
 SWITCH_ALGS = (Algorithm.SWITCH_MULTICAST, Algorithm.SWITCH_REDUCE)
+TOPO_ALGS = (Algorithm.HALVING_DOUBLING, Algorithm.TREE, Algorithm.HIERARCHICAL)
+
+
+def _switch_ok(fabric: Fabric, P: int) -> bool:
+    """NVLS-like switch algorithms need a group inside one switch dimension."""
+    if not fabric.nvls:
+        return False
+    dims = fabric.group_dims(P)
+    return len(dims) <= 1 and (not dims or dims[0].kind == "switch")
+
+
+def _best_candidates(coll: Collective, P: int, fabric: Fabric, fits: bool):
+    cands = [Algorithm.RING, Algorithm.DIRECT]
+    if P & (P - 1) == 0:
+        cands.append(Algorithm.HALVING_DOUBLING)
+    if coll == Collective.ALLREDUCE:
+        cands.append(Algorithm.TREE)
+    if len(fabric.group_dims(P)) > 1:
+        cands.append(Algorithm.HIERARCHICAL)
+    if _switch_ok(fabric, P) and (coll == Collective.ALLGATHER or fits):
+        cands.append(
+            Algorithm.SWITCH_MULTICAST
+            if coll == Collective.ALLGATHER
+            else Algorithm.SWITCH_REDUCE
+        )
+    return cands
 
 
 def candidate_algorithms(event: CommEvent, net: NetConfig, cp: CeriumParams = None):
@@ -240,9 +272,11 @@ def candidate_algorithms(event: CommEvent, net: NetConfig, cp: CeriumParams = No
     def fallback():
         if default == NCCL_LIKE:
             cands = [Algorithm.RING]
-            if net.fabric.nvls and fits:
+            if net.fabric.nvls and fits and _switch_ok(net.fabric, P):
                 cands.append(switch_alg)
             return cands
+        if default == BEST:
+            return _best_candidates(coll, P, net.fabric, fits)
         return [Algorithm(default)]
 
     wanted = feat.F1 if coll == Collective.ALLGATHER else (feat.F2 or feat.F3)
@@ -390,6 +424,17 @@ def _time_with(event: CommEvent, alg: Algorithm, net: NetConfig, notes):
 
     if P == 1:
         lat, bw_us = 0.0, 0.0
+    elif alg in TOPO_ALGS or (not net.fabric.legacy_switch and alg not in SWITCH_ALGS):
+        # B1: per-message model on the fabric's dimensions (topo_time).
+        padded = volume(event, alg)
+        ratio = max(vol.send) / max(padded.send) if max(padded.send) else 1.0
+        lat, bw_us, steps = topo_time(
+            alg.value, coll, P, S * ratio, net.fabric, net.latency_model, net
+        )
+        lat = lat * net.latency_scale + net.collective_overhead_us
+        if encrypted:
+            bw_us /= net.security.cc_bw_factor
+            lat += steps * net.security.crypto_latency_us
     else:
         if net.latency_model == NCCL:
             plain = volume(event, alg) if f4 else vol

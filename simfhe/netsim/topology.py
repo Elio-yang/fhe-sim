@@ -1,17 +1,51 @@
 """Fabric description for the analytic network model (PLAN Section 5.1).
 
-Milestone A models one building block: a single logical switch (NVSwitch-like) with
+Milestone A modeled one building block: a single logical switch (NVSwitch-like) with
 P GPUs, each with one uplink (GPU to switch) and one downlink (switch to GPU) per
-direction. Other blocks (FullyConnected, Ring, PCIe, multi-dimensional) come in B1.
+direction. B1 adds the other blocks as dimensions (``Dim``), as in ASTRA-sim: a
+fabric is a list of dimensions, e.g. two 8-GPU servers are [Switch(8), Switch(2)].
+- switch: 2 hops between any two GPUs; non-blocking; the only block with NVLS (F1-F5);
+- fully_connected: 1 hop; each GPU's bandwidth is split over its size - 1 peer links;
+- ring: bidirectional ring, a GPU's bandwidth split over its 2 neighbor links;
+  min(d, size - d) hops between GPUs d apart;
+- pcie: a PCIe switch tree, modeled as a switch with PCIe bandwidth and latency and
+  no NVLS.
+A fabric without ``dims`` is the Milestone A single switch (unchanged).
+A group of n GPUs (contiguous, aligned, as Cerium's sub-groups) lives in the first
+dimension when n <= its size, else spans the first dimensions whose sizes multiply
+to n.
 
 Every field is a knob. Defaults come from NCCL 2.32 (``src/graph/topo.h``,
 ``src/tuning/model.h``) and are marked; nominal link speeds are for reference only.
 """
 
 from dataclasses import dataclass, replace
-from typing import Optional
+from typing import Optional, Tuple
 
 SWITCH = "switch"
+FULLY_CONNECTED = "fully_connected"
+RING = "ring"
+PCIE = "pcie"
+KINDS = (SWITCH, FULLY_CONNECTED, RING, PCIE)
+
+
+@dataclass(frozen=True)
+class Dim:
+    """One fabric dimension: ``size`` GPUs (or groups) connected by one block.
+
+    bw_GBps is per GPU and direction over all of this dimension's links;
+    latency_us is per hop."""
+
+    kind: str
+    size: int
+    bw_GBps: float
+    latency_us: float = 1.0
+
+    def __post_init__(self):
+        if self.kind not in KINDS:
+            raise ValueError(f"dimension kind must be one of {KINDS}")
+        if self.size < 1:
+            raise ValueError("dimension size must be at least 1")
 
 
 @dataclass(frozen=True)
@@ -46,6 +80,9 @@ class Fabric:
     blackwell_nvlink: bool = True
     hop_latency_us: float = 1.0
     switch_latency_ns: float = 300.0
+    # B1: dimensions (empty = one switch of max_gpus GPUs at bus_bw_GBps).
+    dims: Tuple[Dim, ...] = ()
+    hw_lat_kind: str = "nvlink"  # NCCL hwLat table: "nvlink" or "pcie" (and "net")
 
     @property
     def bus_bw_GBps(self) -> float:
@@ -53,6 +90,32 @@ class Fabric:
         if self.link_bw_GBps is not None:
             return self.link_bw_GBps
         return self.links_per_gpu * self.nccl_link_bw_GBps
+
+    @property
+    def dimensions(self) -> Tuple[Dim, ...]:
+        if self.dims:
+            return tuple(self.dims)
+        return (Dim(SWITCH, self.max_gpus, self.bus_bw_GBps, self.hop_latency_us),)
+
+    @property
+    def legacy_switch(self) -> bool:
+        """The Milestone A single switch (the original, unchanged cost model)."""
+        return not self.dims
+
+    def group_dims(self, n: int) -> Tuple[Dim, ...]:
+        """The dimensions a contiguous group of n GPUs uses, each with the number of
+        group members along it (the last one possibly partial)."""
+        out, left = [], n
+        for d in self.dimensions:
+            if left <= 1:
+                break
+            k = min(d.size, left)
+            out.append(replace(d, size=k))
+            left = -(-left // k)
+        if left > 1:  # more GPUs than the fabric: extend the last dimension
+            last = out[-1] if out else self.dimensions[-1]
+            out[-1:] = [replace(last, size=last.size * left)]
+        return tuple(out)
 
     def uplink(self, gpu: int) -> str:
         return f"gpu{gpu}->sw"
@@ -84,6 +147,42 @@ PRESETS = {
         blackwell_nvlink=False,
     ),
 }
+
+
+# B1 presets (PLAN 5.1). Bandwidths per GPU and direction; NCCL-derived where NCCL
+# has a number (B200 NVLink 18 x 40.1; PCIe Gen5 x16: 48 GB/s), else ours.
+_NV = 18 * 40.1
+PRESETS.update(
+    {
+        # 4 GPUs fully connected by NVLink: each pair gets a third of a GPU's links.
+        "mesh4": Fabric(
+            name="mesh4",
+            max_gpus=4,
+            nvls=False,
+            dims=(Dim(FULLY_CONNECTED, 4, _NV, 1.0),),
+        ),
+        # 8 GPUs in an NVLink ring: a GPU's links split over its two neighbors.
+        "ring8": Fabric(name="ring8", nvls=False, dims=(Dim(RING, 8, _NV, 1.0),)),
+        # PCIe Gen5 x16 per GPU (NCCL derives 48 GB/s), PCIe latencies, no NVLS.
+        "pcie8": Fabric(
+            name="pcie8",
+            nvls=False,
+            blackwell_nvlink=False,
+            hw_lat_kind="pcie",
+            dims=(Dim(PCIE, 8, 48.0, 2.0),),
+        ),
+        # Two B200 servers: NVSwitch inside, one 400 Gb/s NIC per GPU between them.
+        "b200x16": Fabric(
+            name="b200x16",
+            max_gpus=16,
+            dims=(Dim(SWITCH, 8, _NV, 1.0), Dim(SWITCH, 2, 50.0, 5.0)),
+        ),
+        # What-if: one larger NVLink domain (a single switch: the Milestone A model).
+        "nvl16": Fabric(name="nvl16", max_gpus=16),
+        "nvl32": Fabric(name="nvl32", max_gpus=32),
+        "nvl64": Fabric(name="nvl64", max_gpus=64),
+    }
+)
 
 
 def fabric(name: str = "b200x8", **overrides) -> Fabric:
