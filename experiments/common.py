@@ -27,19 +27,22 @@ CERIUM_B200_MS = {1: 14.5, 2: 9.9, 4: 8.2, 8: 7.5}  # Cerium Table 1
 CERIUM_H100_MS = {1: 19.5, 2: 13.7, 4: 10.6, 8: 9.7}
 CERIUM_A100_MS = {1: 34.2, 2: 22.5, 4: 17.9, 8: 16.5}
 
-# Reference palette (dataviz skill, light mode), fixed order.
-BLUE, ORANGE, AQUA, YELLOW, MAGENTA, GREEN, VIOLET, RED = (
-    "#2a78d6",
-    "#eb6834",
-    "#1baf7a",
-    "#eda100",
-    "#e87ba4",
-    "#008300",
-    "#6250d6",
-    "#e34948",
-)
-TEXT, TEXT2, GRID, SURFACE = "#0b0b0b", "#52514e", "#e4e3df", "#ffffff"
-COLL_COLOR = {"allgather": BLUE, "reducescatter": ORANGE, "allreduce": AQUA}
+# Deep, print-oriented palette (user preference), fixed order. Validated with the
+# dataviz skill's checker (light mode): lightness band, chroma floor, CVD separation
+# (worst adjacent dE 9.3) and normal-vision floor all pass; ochre is below 3:1
+# contrast, so it always comes with labels or the CSV table.
+NAVY, BRICK, TEAL, OCHRE, PLUM = "#2e4fa3", "#b5413a", "#168e7d", "#dba235", "#7a3e8f"
+# All text is pure black (user preference); grid lines stay light.
+TEXT, TEXT2, GRID, SURFACE = "#000000", "#000000", "#e4e3df", "#ffffff"
+# Arial first (user preference). The server has no Arial, so matplotlib falls back to
+# Nimbus Sans / Liberation Sans (metric-compatible). Put arial.ttf in $SIMFHE_FONT_DIR
+# to use the real Arial.
+FONTS = ["Arial", "Liberation Sans", "Nimbus Sans", "Helvetica", "DejaVu Sans"]
+# Bars: thin black outline (user preference).
+BAR_EDGE, BAR_LW = "#000000", 0.6
+BAR = {"edgecolor": BAR_EDGE, "linewidth": BAR_LW}
+
+COLL_COLOR = {"allgather": NAVY, "reducescatter": BRICK, "allreduce": TEAL}
 COLL_LABEL = {
     "allgather": "AllGather",
     "reducescatter": "ReduceScatter",
@@ -149,24 +152,47 @@ def _jsonable(o):
 
 
 def plt_style():
+    import os
+
     import matplotlib
 
     matplotlib.use("Agg")
+    import matplotlib.font_manager as fm
     import matplotlib.pyplot as plt
+
+    font_dir = os.environ.get("SIMFHE_FONT_DIR")
+    if font_dir:
+        for f in fm.findSystemFonts(fontpaths=[font_dir]):
+            fm.fontManager.addfont(f)
 
     plt.rcParams.update(
         {
+            "font.family": "sans-serif",
+            "font.sans-serif": FONTS,
             "font.size": 8,
-            "axes.titlesize": 8.5,
+            "axes.titlesize": 8,
+            "axes.titlepad": 3,
             "axes.labelsize": 8,
+            "axes.labelpad": 2,
             "xtick.labelsize": 7,
             "ytick.labelsize": 7,
-            "legend.fontsize": 7,
-            "axes.edgecolor": TEXT2,
+            "xtick.major.pad": 2,
+            "ytick.major.pad": 2,
+            "legend.fontsize": 6.5,
+            "legend.borderpad": 0.2,
+            "legend.labelspacing": 0.25,
+            "legend.handlelength": 1.4,
+            "legend.handletextpad": 0.4,
+            "legend.borderaxespad": 0.3,
+            "axes.edgecolor": TEXT,
             "axes.labelcolor": TEXT,
-            "xtick.color": TEXT2,
-            "ytick.color": TEXT2,
+            "axes.titlecolor": TEXT,
+            "xtick.color": TEXT,
+            "ytick.color": TEXT,
+            "xtick.labelcolor": TEXT,
+            "ytick.labelcolor": TEXT,
             "text.color": TEXT,
+            "legend.labelcolor": TEXT,
             "axes.grid": True,
             "grid.color": GRID,
             "grid.linewidth": 0.6,
@@ -179,8 +205,16 @@ def plt_style():
             "figure.facecolor": SURFACE,
             "axes.facecolor": SURFACE,
             "savefig.bbox": "tight",
+            "savefig.pad_inches": 0.01,
+            "savefig.dpi": 600,
             "pdf.fonttype": 42,
             "hatch.linewidth": 0.6,
         }
     )
     return plt
+
+
+def save_fig(fig, path):
+    """Compact layout, then a vector PDF only (no PNG)."""
+    fig.tight_layout(pad=0.1, w_pad=0.6, h_pad=0.3)
+    fig.savefig(str(path) if str(path).endswith(".pdf") else f"{path}.pdf")

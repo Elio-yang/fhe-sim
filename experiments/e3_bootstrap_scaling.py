@@ -16,21 +16,23 @@
 import argparse
 
 from experiments.common import (
-    AQUA,
-    BLUE,
+    TEAL,
+    BAR,
+    NAVY,
     CERIUM_A100_MS,
     CERIUM_B200_MS,
     CERIUM_H100_MS,
     GRID,
-    ORANGE,
+    BRICK,
     TEXT2,
-    YELLOW,
+    OCHRE,
     baseline,
     bootstrap_run,
     calibrated,
     calibration_scale,
     out_dir,
     plt_style,
+    save_fig,
     with_scale,
     write_csv,
     write_meta,
@@ -44,13 +46,13 @@ PRESETS = {
     "a100": ("a100x8", CERIUM_A100_MS),
 }
 LADDER = [
-    ("single stream", {"evalmod_streams": 1, "allreduce_merge": "off"}),
+    ("1 stream", {"evalmod_streams": 1, "allreduce_merge": "off"}),
     ("+2 EvalMod streams", {"evalmod_streams": 2, "allreduce_merge": "off"}),
     (
-        "+AR merge (as impl.)",
+        "+AR merge (impl.)",
         {"evalmod_streams": 2, "allreduce_merge": "cross_partition"},
     ),
-    ("+AR merge (all, what-if)", {"evalmod_streams": 2, "allreduce_merge": "all"}),
+    ("+AR merge (all)", {"evalmod_streams": 2, "allreduce_merge": "all"}),
 ]
 
 
@@ -198,7 +200,7 @@ def sensitivity_rows(P=8):
 def plot(rows, ladder, out):
     plt = plt_style()
     fig, axes = plt.subplots(
-        1, 3, figsize=(7.0, 2.3), gridspec_kw={"width_ratios": [1, 1, 1.25]}
+        1, 3, figsize=(7.0, 2.3), gridspec_kw={"width_ratios": [1, 0.9, 1.15]}
     )
     b200 = [r for r in rows if r["gpu"] == "b200"]
     ps = [r["P"] for r in b200]
@@ -207,12 +209,12 @@ def plot(rows, ladder, out):
     ax.plot(
         ps,
         [r["published_ms"] for r in b200],
-        color=ORANGE,
+        color=BRICK,
         marker="s",
         label="Cerium (published)",
     )
     ax.plot(
-        ps, [r["makespan_ms"] for r in b200], color=BLUE, marker="o", label="simulator"
+        ps, [r["makespan_ms"] for r in b200], color=NAVY, marker="o", label="simulator"
     )
     for r in b200:
         if r["P"] == 1:
@@ -254,10 +256,10 @@ def plot(rows, ladder, out):
 
     ax = axes[1]
     parts = [
-        ("compute_ms", "compute", BLUE, None),
-        ("exposed_comm_ms", "exposed comm", ORANGE, None),
-        ("wait_ms", "wait", AQUA, None),
-        ("imbalance_ms", "imbalance", YELLOW, None),
+        ("compute_ms", "compute", NAVY, None),
+        ("exposed_comm_ms", "exposed comm", BRICK, None),
+        ("wait_ms", "wait", TEAL, None),
+        ("imbalance_ms", "imbalance", OCHRE, None),
     ]
     x = range(len(b200))
     bottom = [0.0] * len(b200)
@@ -270,14 +272,16 @@ def plot(rows, ladder, out):
             color=color,
             width=0.6,
             label=label,
-            edgecolor="white",
-            linewidth=1.0,
+            **BAR,
         )
         bottom = [b + v for b, v in zip(bottom, vals)]
     ax.set_xticks(list(x), [str(p) for p in ps])
     ax.set_xlabel("GPUs (B200)")
     ax.set_ylabel("per-GPU time (ms)")
     ax.set_title("(b) per-GPU breakdown")
+    from matplotlib.ticker import MaxNLocator
+
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True, nbins=5))
     ax.set_ylim(0, max(bottom) * 1.55)
     ax.legend(loc="upper right", ncol=1, handlelength=1.0, fontsize=6.5)
 
@@ -285,7 +289,7 @@ def plot(rows, ladder, out):
     labels = [r["step"] for r in ladder]
     vals = [r["makespan_ms"] for r in ladder]
     y = range(len(ladder))
-    ax.barh(list(y), vals, color=BLUE, height=0.55)
+    ax.barh(list(y), vals, color=NAVY, height=0.55, **BAR)
     for i, r in enumerate(ladder):
         ax.text(
             r["makespan_ms"],
@@ -298,13 +302,11 @@ def plot(rows, ladder, out):
     ax.set_yticks(list(y), labels)
     ax.invert_yaxis()
     ax.set_xlim(0, max(vals) * 1.55)
-    ax.set_xlabel("bootstrap time at P = 8 (ms)")
-    ax.set_title("(c) multi-GPU steps (speedup vs 1 GPU)")
+    ax.set_xlabel("bootstrap time (ms)")
+    ax.set_title("(c) multi-GPU steps, P = 8 (speedup vs 1 GPU)")
     ax.grid(axis="y", visible=False)
     ax.grid(axis="x", color=GRID)
-    fig.tight_layout()
-    fig.savefig(out / "e3_bootstrap_scaling.pdf")
-    fig.savefig(out / "e3_bootstrap_scaling.png", dpi=160)
+    save_fig(fig, out / "e3_bootstrap_scaling.pdf")
     plt.close(fig)
 
 

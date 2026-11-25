@@ -17,14 +17,16 @@ Cerium's staging copies it rides on the copy-out, so the CSV also has zero_copy 
 import argparse
 
 from experiments.common import (
-    BLUE,
-    ORANGE,
+    BAR,
+    NAVY,
+    BRICK,
     TEXT2,
     baseline,
     bootstrap_run,
     calibrated,
     out_dir,
     plt_style,
+    save_fig,
     write_csv,
     write_meta,
 )
@@ -110,32 +112,36 @@ def plot(rows, out, refs=()):
     x = list(range(len(STEPS)))
     for ax, model in zip(axes[:2], MODELS):
         allv = []
-        for policy, color, marker in zip(POLICIES, (BLUE, ORANGE), ("o", "s")):
+        series = {}
+        for policy in POLICIES:
             sub = [
                 r
                 for r in rows
                 if r["model"] == model and r["policy"] == policy and not r["zero_copy"]
             ]
-            vals = [r["makespan_ms"] for r in sub]
+            series[policy] = [r["makespan_ms"] for r in sub]
+        same = all(
+            abs(a - b) < 1e-9 for a, b in zip(series["force"], series["available"])
+        )
+        drawn = (
+            [("force = available", series["available"], BRICK, "s")]
+            if same
+            else [
+                ("policy force", series["force"], NAVY, "o"),
+                ("policy available", series["available"], BRICK, "s"),
+            ]
+        )
+        for label, vals, color, marker in drawn:
             allv += vals
-            ax.plot(x, vals, color=color, marker=marker, label=f"policy {policy}")
-            other = [
-                r["makespan_ms"]
-                for r in rows
-                if r["model"] == model
-                and r["policy"] != policy
-                and not r["zero_copy"]
-                and r["step"] == STEPS[-1]
-            ][0]
-            if policy == "available" or abs(other - vals[-1]) > 1e-6:
-                ax.annotate(
-                    f"{vals[-1]:.2f}",
-                    (x[-1], vals[-1]),
-                    textcoords="offset points",
-                    xytext=(5, -3 if policy == "available" else 3),
-                    fontsize=6.5,
-                    color=TEXT2,
-                )
+            ax.plot(x, vals, color=color, marker=marker, label=label)
+            ax.annotate(
+                f"{vals[-1]:.2f}",
+                (x[-1], vals[-1]),
+                textcoords="offset points",
+                xytext=(5, -3 if color == BRICK else 3),
+                fontsize=6.5,
+                color=TEXT2,
+            )
         for ref in refs:
             if ref["model"] == model:
                 ax.axhline(
@@ -164,8 +170,8 @@ def plot(rows, out, refs=()):
     top = 0.0
     for j, (key, label, color) in enumerate(
         (
-            ("send_MiB_per_gpu", "sent (GPU to switch)", BLUE),
-            ("recv_MiB_per_gpu", "received (switch to GPU)", ORANGE),
+            ("send_MiB_per_gpu", "sent (GPU to switch)", NAVY),
+            ("recv_MiB_per_gpu", "received (switch to GPU)", BRICK),
         )
     ):
         pos = [i + (j - 0.5) * w for i in x]
@@ -177,17 +183,14 @@ def plot(rows, out, refs=()):
             width=w,
             color=color,
             label=label,
-            edgecolor="white",
-            linewidth=1.0,
+            **BAR,
         )
     ax.set_ylim(0, top * 1.35)
     ax.set_xticks(x, STEPS)
     ax.set_ylabel("MiB per GPU per bootstrap")
     ax.set_title("(c) per-GPU link bytes (features forced)")
     ax.legend(loc="upper right", fontsize=6.5)
-    fig.tight_layout()
-    fig.savefig(out / "e5_switch_ladder.pdf")
-    fig.savefig(out / "e5_switch_ladder.png", dpi=160)
+    save_fig(fig, out / "e5_switch_ladder.pdf")
     plt.close(fig)
 
 

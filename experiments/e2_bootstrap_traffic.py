@@ -16,6 +16,7 @@ Perfetto) under run/.
 import argparse
 
 from experiments.common import (
+    BAR,
     COLL_COLOR,
     COLL_LABEL,
     TEXT2,
@@ -24,6 +25,7 @@ from experiments.common import (
     calibrated,
     out_dir,
     plt_style,
+    save_fig,
     write_csv,
     write_meta,
 )
@@ -150,11 +152,12 @@ def plot(prows, msgs, P, out):
             bottom=bottom,
             color=COLL_COLOR[ty],
             width=0.62,
-            edgecolor="white",
-            linewidth=1.0,
+            **BAR,
             label=COLL_LABEL[ty],
         )
         bottom = [b + v for b, v in zip(bottom, real)]
+        # Colored hatch (edge color draws the hatch, border hidden), then a thin
+        # black outline on top.
         ax.bar(
             x,
             pad,
@@ -163,8 +166,9 @@ def plot(prows, msgs, P, out):
             width=0.62,
             edgecolor=COLL_COLOR[ty],
             hatch="////",
-            linewidth=0.6,
+            linewidth=0.0,
         )
+        ax.bar(x, pad, bottom=bottom, width=0.62, fill=False, **BAR)
         bottom = [b + v for b, v in zip(bottom, pad)]
     ax.bar(
         [0],
@@ -172,7 +176,7 @@ def plot(prows, msgs, P, out):
         color="white",
         edgecolor=TEXT2,
         hatch="////",
-        linewidth=0.6,
+        linewidth=BAR["linewidth"],
         label="zero padding (hatched)",
     )
     for i, b in enumerate(bottom):
@@ -197,30 +201,32 @@ def plot(prows, msgs, P, out):
             color=COLL_COLOR[ty],
             label=f"{COLL_LABEL[ty]} ({len(sizes)} call{'s' if len(sizes) != 1 else ''})",
         )
-    for coll, style, name in (
-        (Collective.ALLGATHER, "--", "AG/RS"),
-        (Collective.ALLREDUCE, ":", "AR"),
+    for coll, style, name, side in (
+        (Collective.ALLGATHER, "--", "AG/RS", "right"),
+        (Collective.ALLREDUCE, ":", "AR", "left"),
     ):
         S = crossover_bytes(P, coll) / 2**20
-        ax.axvline(
-            S,
+        ax.axvline(S, color=TEXT2, linestyle=style, linewidth=1.0)
+        ax.text(
+            S * (1.04 if side == "right" else 0.96),
+            0.03,
+            f"ring crossover {name}: {S:.0f} MiB",
+            rotation=90,
+            ha="left" if side == "right" else "right",
+            va="bottom",
+            fontsize=6,
             color=TEXT2,
-            linestyle=style,
-            linewidth=1.0,
-            label=f"ring crossover {name}: {S:.0f} MiB",
         )
     ax.set_xscale("log")
     ticks = [1, 2, 5, 10, 20, 50]
     ax.set_xticks(ticks, [str(t) for t in ticks])
-    ax.set_xlim(1, 60)
+    ax.set_xlim(1, 80)
     ax.set_xlabel("collective size S (MiB, log scale)")
     ax.set_ylabel("fraction of calls")
     ax.set_ylim(0, 1.02)
-    ax.set_title("(b) collective sizes vs ring latency-bandwidth crossover")
+    ax.set_title("(b) collective sizes vs ring latency/bandwidth crossover")
     ax.legend(loc="upper left", fontsize=6.5)
-    fig.tight_layout()
-    fig.savefig(out / "e2_bootstrap_traffic.pdf")
-    fig.savefig(out / "e2_bootstrap_traffic.png", dpi=160)
+    save_fig(fig, out / "e2_bootstrap_traffic.pdf")
     plt.close(fig)
 
 

@@ -11,13 +11,14 @@ implemented" baseline.
 import argparse
 
 from experiments.common import (
-    BLUE,
-    ORANGE,
+    NAVY,
+    BRICK,
     TEXT2,
     baseline,
     calibrated,
     out_dir,
     plt_style,
+    save_fig,
     write_csv,
     write_meta,
 )
@@ -84,8 +85,8 @@ def plot(rs, out):
     plt = plt_style()
     fig, axes = plt.subplots(1, 2, figsize=(4.6, 2.1))
     names = {
-        "bcast": ("broadcast KS", BLUE),
-        "agg_g8": ("aggregation KS (g = 8)", ORANGE),
+        "bcast": ("broadcast KS", NAVY),
+        "agg_g8": ("aggregation KS (g = 8)", BRICK),
     }
     for ax, key, title, ylabel in (
         (axes[0], "per_gpu_speedup", "(a) per-GPU compute speedup", "speedup vs 1 GPU"),
@@ -120,9 +121,7 @@ def plot(rs, out):
         ax.set_title(title)
     axes[0].legend(loc="upper left")
     axes[1].set_ylim(bottom=0.9)
-    fig.tight_layout()
-    fig.savefig(out / "e1_keyswitch.pdf")
-    fig.savefig(out / "e1_keyswitch.png", dpi=160)
+    save_fig(fig, out / "e1_keyswitch.pdf")
     plt.close(fig)
 
 

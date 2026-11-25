@@ -4,7 +4,7 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
-## 2026-11-24 20:40  A7  Experiments and figures: E1, E2, E3, E5, E6  [in progress]
+## 2026-11-24 20:22  A7  Experiments and figures: E1, E2, E3, E5, E6  [in progress]
 - Implemented:
   - experiments/common.py: named baselines; one-factor calibration (ops_eff and
     hbm_bw_eff scaled together until the 1-GPU B200 bootstrap is 14.5 ms, scale =
@@ -33,9 +33,15 @@ first.
   - simfhe/netsim/topology.py
   - tests/test_experiments_a7.py
 - Tests: pytest: 193 passed, 1 skipped.
-- Experiments: results/ comes in the next commit (generated at this commit).
-- Report-ready: pending the results commit.
-- Commit: A6 fix was b66f4db; this entry's hash goes in the next entry.
+- Figure style (user request): vector PDF only (no PNG); Arial first (the server
+  lacks Arial, so it falls back to Nimbus Sans; set SIMFHE_FONT_DIR to an Arial TTF);
+  pure black text; compact layout; thin black bar borders; a deep print palette
+  (navy, brick, teal, ochre, plum) that passes the dataviz checker. Every figure was
+  rendered from its PDF and checked for legend overlap.
+- Experiments: results/{e1_keyswitch,e2_bootstrap_traffic,e3_bootstrap_scaling,
+  e5_switch_ladder,e6_cc}/, generated at the figure-style commit. See the next entry.
+- Report-ready: see the next entry.
+- Commit: A6 fix was b66f4db; A7 scripts c294629; figure style in the next commit.
 
 ## 2026-11-24 20:10  A6 fix  AllReduce merge as implemented; BConv metadata  [done]
 - Implemented (A6 review):
