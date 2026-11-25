@@ -226,7 +226,9 @@ def chakra(tr, path):
 
 CERIUM_TYPES = {"drm": "allgather", "ags": "reducescatter", "ard": "allreduce"}
 _BLOCK = re.compile(r"function\d+\s*\{(.*?)\n\}", re.S)
-_FIELD = re.compile(r"^\s*\.(\w+):\s*(.*)$", re.M)
+# [ \t] (not \s): Cerium writes many fields empty (".rsv: " then a newline); \s would
+# match the newline and swallow the next field.
+_FIELD = re.compile(r"^[ \t]*\.(\w+):[ \t]*(.*)$", re.M)
 
 
 def parse_ll_functions(text: str) -> List[dict]:
@@ -249,12 +251,22 @@ def parse_ll_functions(text: str) -> List[dict]:
 
 
 def import_cerium(function_dir) -> Dict[int, List[dict]]:
-    """{partition: collectives} from <output>/<function>/partition_<j>/ll.functions."""
+    """{partition: collectives} from <output>/<function>/partition_<j>/ll.functions.
+
+    Raises ValueError if a collective has no group size or chunk (a format drift
+    must not pass silently)."""
     out = {}
     for d in sorted(Path(function_dir).glob("partition_*")):
         f = d / "ll.functions"
         if f.exists():
-            out[int(d.name.split("_")[1])] = parse_ll_functions(f.read_text())
+            colls = parse_ll_functions(f.read_text())
+            bad = [c for c in colls if c["comm_size"] <= 0 or c["comm_num_limbs"] <= 0]
+            if bad:
+                raise ValueError(
+                    f"{f}: {len(bad)} collective(s) without .comm_size / "
+                    f".comm_num_limbs (first: function {bad[0]['id']}); format drift?"
+                )
+            out[int(d.name.split("_")[1])] = colls
     return out
 
 

@@ -4,6 +4,28 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 04:00  E (fix)  ll.functions parser: empty fields no longer swallow the next line  [done]
+- Implemented (fhe-sim review of E):
+  - The field regex in traces.py used \s* after the colon, which also matches a
+    newline. Cerium writes many fields empty (".rsv: " then a newline), so an empty
+    field swallowed the next one and .comm_size could read as 0.
+  - Now [ \t]* on both sides of the colon.
+  - import_cerium raises ValueError if any collective comes back without
+    .comm_size / .comm_num_limbs (format drift).
+  - The pinned sample is rebuilt in Cerium's full field order (.id .type .outputs
+    .inputs .scalars .reamapables .base_conv .rots .sud .pmu .rsv .comm_size
+    .comm_num_limbs .comm_srcs .comm_dests .function_name .function_args .bases).
+    Empty values are written as ".name: ", and blocks are separated by "\n\n"
+    (cuda_kernel.cc:1707-1900, 2110-2122).
+- Files: simfhe/workloads/traces.py, tests/test_traces.py.
+- Tests: pytest: 358 passed, 1 skipped. New pins: fhe-sim's repro (an empty .rsv
+  right before .comm_size: 8) parses to 8 / 12; import rejects missing sizes.
+- Report-ready: machinery only.
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: the plan is complete. E4 ground truth waits on the user's
+  OK to run Cerium's compiler. The E10 label tidy-up goes in with E10's next
+  regeneration.
+
 ## 2026-11-25 03:53  E  Trace inputs: op traces, collective traces, Chakra-schema JSON, Cerium ll.functions import  [done]
 - Implemented: simfhe/workloads/traces.py.
   - E1 ``optrace`` (workload type): JSON Lines of operations in the inventory

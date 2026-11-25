@@ -88,33 +88,44 @@ def test_chakra_round_trip(tmp_path):
     assert res2.makespan == pytest.approx(res.makespan, rel=1e-9)
 
 
-LL = """function0 {
-  .id: 0
-  .type: ntt
-  .comm_size: 
-  .comm_num_limbs: 
-}
-function1 {
-  .id: 1
-  .type: drm
-  .outputs: a, b,
-  .comm_size: 8
-  .comm_num_limbs: 7
-  .comm_srcs: x, y,
-}
-function2 {
-  .id: 2
-  .type: ags
-  .comm_size: 8
-  .comm_num_limbs: 14
-}
-function3 {
-  .id: 3
-  .type: ard
-  .comm_size: 4
-  .comm_num_limbs: 22
-}
-"""
+# Cerium's layout (FusedKernel::write_instruction, cuda_kernel.cc:1707-1900, and
+# write_instructions, :2110-2122): every field on its own line in this order, empty
+# fields as ".name: " (trailing space, nothing else), blocks separated by "\n\n".
+FIELDS = (
+    ".id .type .outputs .inputs .scalars .reamapables .base_conv .rots .sud .pmu .rsv"
+    " .comm_size .comm_num_limbs .comm_srcs .comm_dests .function_name .function_args"
+    " .bases"
+).split()
+
+
+def _block(i, kind, **vals):
+    vals = {"id": str(i), "type": kind, **vals}
+    lines = [f"function{i} {{"]
+    for f in FIELDS:
+        lines.append(f"  {f}: {vals.get(f[1:], '')}")
+    lines.append("}")
+    return "\n".join(lines)
+
+
+LL = (
+    "\n\n".join(
+        [
+            _block(0, "ntt", outputs="x(1), x(9), ", rots=""),
+            _block(
+                1,
+                "drm",
+                outputs="x(1), x(9), ",
+                comm_size="8",
+                comm_num_limbs="7",
+                comm_srcs="x(1), ",
+                comm_dests="y(1), ",
+            ),
+            _block(2, "ags", comm_size="8", comm_num_limbs="14"),
+            _block(3, "ard", comm_size="4", comm_num_limbs="22", bases="1, 2, "),
+        ]
+    )
+    + "\n\n"
+)
 
 
 def test_parse_cerium_ll_functions(tmp_path):
@@ -138,3 +149,19 @@ def test_parse_cerium_ll_functions(tmp_path):
     assert sum(r["simulated"] for r in rows) == sum(
         e.count for e in tr.comm_events if 0 in e.group
     )
+
+
+def test_empty_fields_do_not_swallow_the_next_line():
+    # ".rsv: " (empty) right before ".comm_size: 8" (fhe-sim's repro)
+    text = _block(3, "drm", outputs="x(1), x(9), ", comm_size="8", comm_num_limbs="12")
+    assert "  .rsv: \n  .comm_size: 8" in text
+    (c,) = traces.parse_ll_functions(text)
+    assert (c["comm_size"], c["comm_num_limbs"]) == (8, 12)
+
+
+def test_import_rejects_collectives_without_sizes(tmp_path):
+    d = tmp_path / "f" / "partition_0"
+    d.mkdir(parents=True)
+    (d / "ll.functions").write_text(_block(1, "drm") + "\n\n")
+    with pytest.raises(ValueError, match="format drift"):
+        traces.import_cerium(tmp_path / "f")
