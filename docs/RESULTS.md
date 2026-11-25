@@ -46,6 +46,8 @@ re-run at the current HEAD reproduces its committed CSVs.
 
 | `e10_switch_whatifs` | `python -m experiments.e10_switch_whatifs` | G2 what-ifs on the bootstrap at P = 8 (alpha-beta / nccl): F6 rescale assist 0.989 / 1.002; F7 in-switch accumulators 0.964 / 0.963 (the one switch what-if that helps under NCCL latencies); its GPU-only attribution baseline, RS(L+K) + AG(K) with own-limb ModDown, 0.998 / 1.023, so the gain is the switch fusing the sum and the special-limb broadcast into one op, not the restructuring; F5 + F6 + F7 at 10x 0.908 / 1.279; F8 bound (BConv kernels free) 0.632 / 0.689, + key multiply 0.494 / 0.572. Suite table at 10x. `fig_e10_bootstrap.pdf` | report-ready |
 
+| `e7_switch_sizing` | `python -m experiments.e7_switch_sizing` | D3 with the L2 packet model (one collective, one switch), on the bootstrap's own sizes at P = 8. Reduction buffer grows at link bandwidth x arrival skew (about 0.72 MiB per us; 3.7 MiB at 5 us), and the 24 MiB in-switch ReduceScatter slows by the skew. Output queues under about 0.75 MiB throttle every algorithm (2.1x at 256 KiB); 1 MiB (above the 0.94 MB bandwidth-delay product) is flat. MTU 4-16 KiB within 0.5-1.5% of alpha-beta. Multicast group table: 3 groups (bootstrap, EvalMod, HELR, ResNet-20), 1 (LinTrans, Llama), 5 (BERT). `fig_e7_reduction.pdf`, `fig_e7_ports.pdf` | ready |
+
 ## Topology (Milestone B)
 
 | Dir | Command | What it shows | Status |

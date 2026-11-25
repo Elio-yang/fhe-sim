@@ -52,7 +52,7 @@ first.
     ResNet-20 (all 8 GPUs and the two halves); 1 for LinTrans and Llama; 5 for
     BERT.
 - Report-ready: yes, once generated (READY FOR REPORT: E7).
-- Commit: this entry's hash goes in the next entry.
+- Commit: 628bf4c; results 0338cd9.
 - Open issues / next: Milestone E (trace inputs: op-trace replay, collective-trace
   replay, Chakra, Cerium instruction-file import machinery).
 
