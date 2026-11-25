@@ -1,8 +1,15 @@
 {
   "experiment": "e3_bootstrap_scaling",
-  "git": "b3ed2542fc0bfe7fc1bedab8550ae0168d65d86a",
-  "calibration_scale": 1.560775155506923,
-  "calibration_target_ms": 14.5,
+  "git": "0f45726aef7604b8e79029351e14632b59c14c00",
+  "calibration": {
+    "gpu_preset": "<gpu>_cerium",
+    "kernel_fixed_us": 4.274,
+    "scale": 1.560775155506923,
+    "fit_on_ms": {
+      "1": 14.5,
+      "8": 7.5
+    }
+  },
   "command": "python -m experiments.e3_bootstrap_scaling",
   "baseline": "cerium_as_implemented",
   "gpus": [
