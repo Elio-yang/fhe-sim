@@ -227,8 +227,10 @@ def _switch_ok(fabric: Fabric, P: int) -> bool:
     return len(dims) <= 1 and (not dims or dims[0].kind == "switch")
 
 
-def _best_candidates(coll: Collective, P: int, fabric: Fabric, fits: bool):
-    cands = [Algorithm.RING, Algorithm.DIRECT]
+def _best_candidates(coll: Collective, P: int, fabric: Fabric, fits: bool, model=NCCL):
+    # Direct (one shot) is not an NCCL algorithm: priced at baseLat + 1 hwLat it is
+    # not NCCL's cost, so "best" offers it only under the alpha_beta model.
+    cands = [Algorithm.RING] if model == NCCL else [Algorithm.RING, Algorithm.DIRECT]
     if P & (P - 1) == 0:
         cands.append(Algorithm.HALVING_DOUBLING)
     if coll == Collective.ALLREDUCE:
@@ -276,7 +278,7 @@ def candidate_algorithms(event: CommEvent, net: NetConfig, cp: CeriumParams = No
                 cands.append(switch_alg)
             return cands
         if default == BEST:
-            return _best_candidates(coll, P, net.fabric, fits)
+            return _best_candidates(coll, P, net.fabric, fits, net.latency_model)
         return [Algorithm(default)]
 
     wanted = feat.F1 if coll == Collective.ALLGATHER else (feat.F2 or feat.F3)

@@ -66,7 +66,8 @@ def test_halving_doubling_on_ring_pays_contention():
     S = 256 * MiB
     ring = t("ring8", Collective.ALLGATHER, "ring", 8, S).time_us
     hd = t("ring8", Collective.ALLGATHER, "halving_doubling", 8, S).time_us
-    assert hd > 4 * ring
+    # distance 4 = n / 2: both directions are shortest, so h / 2 messages per link
+    assert hd > 3 * ring
     sw_hd = t("b200x8", Collective.ALLGATHER, "halving_doubling", 8, S).time_us
     sw_ring = t("b200x8", Collective.ALLGATHER, "ring", 8, S).time_us
     assert sw_hd < 1.1 * sw_ring
@@ -144,3 +145,68 @@ def test_pcie_is_slowest():
         bootstrap_cerium.bootstrap(tr)
         times[topo] = schedule(tr, net, gpu, sched).makespan
     assert times["pcie8"] > times["ring8"] and times["pcie8"] > times["b200x8"]
+
+
+def test_hierarchical_hand_check_b200x16():
+    # 256 MiB on [Switch(8) 721.8 GB/s, Switch(2) 50 GB/s]. AllReduce = RS dim0 on S
+    # (7/8 S at 721.8), RS dim1 on S/8 (1/16 S at 50), AG dim1 back to S/8, AG dim0
+    # to S; AllGather is the mirror: dim1 first on the small chunk.
+    S = 256 * MiB
+    nv, nic = 18 * 40.1, 50.0
+    fast = (7 / 8) * S / (1e3 * nv)
+    slow = (1 / 2) * (S / 8) / (1e3 * nic)
+    ar = t("b200x16", Collective.ALLREDUCE, "hierarchical", 16, S, "nccl")
+    assert ar.bandwidth_us == pytest.approx(2 * fast + 2 * slow)
+    ag = t("b200x16", Collective.ALLGATHER, "hierarchical", 16, S, "nccl")
+    assert ag.bandwidth_us == pytest.approx(fast + slow)
+    # NCCL latency: baseLat + hwLat per step on dimension 0, the NIC's own latency
+    # only on the steps that cross it
+    assert ar.latency_us == pytest.approx(8.4 + 14 * 3.4 + 2 * 5.0)
+    hd = t("b200x16", Collective.ALLREDUCE, "halving_doubling", 16, S, "nccl")
+    assert hd.latency_us == pytest.approx(8.4 + 6 * 3.4 + 2 * 5.0)
+    hd_ag = t("b200x16", Collective.ALLGATHER, "halving_doubling", 16, S, "nccl")
+    assert hd_ag.latency_us == pytest.approx(8.4 + 3 * 3.4 + 5.0)
+
+
+def test_best_excludes_direct_under_nccl():
+    e = ev(Collective.ALLGATHER, 8, MiB)
+    nc, _ = candidate_algorithms(e, NetConfig(allgather="best"))
+    ab, _ = candidate_algorithms(
+        e, NetConfig(allgather="best", latency_model="alpha_beta")
+    )
+    assert Algorithm.DIRECT not in nc and Algorithm.DIRECT in ab
+    assert Algorithm.HALVING_DOUBLING in nc
+
+
+def _bootstrap_res(fidelity, **sets):
+    cfg = calibrated(baseline(**{"system.gpus": 8, **sets}))
+    cfg["run"]["fidelity"] = fidelity
+    cp, net, gpu, sched = run.build(cfg)
+    tr = Trace(cp)
+    bootstrap_cerium.bootstrap(tr)
+    return schedule(tr, net, gpu, sched)
+
+
+def test_l15_agrees_with_l1_without_contention():
+    # Serialized collectives on disjoint links never queue: L1.5 = L1 exactly.
+    a, b = _bootstrap_res("L1"), _bootstrap_res("L1.5")
+    assert b.makespan == pytest.approx(a.makespan, rel=1e-12)
+
+
+def test_l15_queues_concurrent_collectives():
+    # Without Cerium's serialization, collectives overlap on the same GPU links; L1
+    # lets them share links for free, L1.5 queues their chunks.
+    sets = {"system.schedule": {"serialize_collectives": False, "staging_copies": True}}
+    a, b = _bootstrap_res("L1", **sets), _bootstrap_res("L1.5", **sets)
+    assert b.makespan > a.makespan
+
+
+def test_l15_chunking():
+    from simfhe.netsim.scheduler import ScheduleConfig
+
+    c = ScheduleConfig(link_queues=True)
+    assert c.chunk_bytes == 512 * 1024 and c.max_chunks == 64
+    with pytest.raises(ValueError):
+        cfg = calibrated(baseline())
+        cfg["run"]["fidelity"] = "L2"
+        run.build(cfg)

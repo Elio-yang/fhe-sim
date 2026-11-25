@@ -26,6 +26,15 @@ in its group (serialized with the collectives) and one lane of the switch comput
 engine (net.switch_compute.lanes) for its whole duration
 (switch_compute.time_switch_op: one switch step, like switch_reduce).
 
+L1.5 (link_queues, Milestone B2): the bandwidth part of a collective is cut into
+chunks of chunk_bytes (at most max_chunks per event). Every link it uses (each GPU's
+uplink and downlink, CollectiveTiming.links) is a FIFO queue: a chunk takes the
+earliest window at or after the previous chunk's end in which all of its links are
+free (backfilling gaps, since links serve by arrival time). With no other traffic on
+those links the chunks run back to back and the collective takes exactly its L1
+time; when collectives overlap on a link (serialize_collectives off, or groups
+sharing GPUs), they queue. Latency and staging stay as in L1, before and after.
+
 Every event also records its binding predecessor (the dependency or stream
 predecessor that set its start), from which the critical path is read.
 """
@@ -61,6 +70,10 @@ class ScheduleConfig:
     serialize_collectives: bool = True
     staging_copies: bool = False
     zero_copy: bool = False
+    # L1.5 (Milestone B2): FIFO link queues at chunk granularity (see module doc).
+    link_queues: bool = False
+    chunk_bytes: int = 512 * 1024  # one NCCL Simple step
+    max_chunks: int = 64  # per event (larger chunks beyond that)
 
 
 @dataclass
@@ -201,6 +214,7 @@ def schedule(
             "computing (no NVLS in CC, FHE flows not exempt): GPU key switches"
         )
     host_gpus = len({e.gpu for e in trace.events if isinstance(e, HostCopyEvent)})
+    links_busy: Dict[str, List[list]] = {}  # L1.5: per link, sorted [start, end]
     # busy intervals per switch lane, sorted: (start, end, event id)
     lanes: List[List[tuple]] = [[] for _ in range(net.switch_compute.lanes)]
     free: Dict[tuple, float] = {}  # (gpu, stream) -> time the stream is free
@@ -316,6 +330,12 @@ def schedule(
                     if free.get(key, 0.0) > start:
                         start, pred = free[key], last[key]
             dur = (timing.time_us + stage) * ev.count
+            queued = None
+            if config.link_queues and timing.bandwidth_us > 0 and timing.max_link_bytes:
+                queued = _queue_chunks(
+                    links_busy, ev, timing, start, stage, config, net
+                )
+                dur = queued[1] - start
             for r, g in enumerate(ev.group):
                 res.log.add(
                     Interval(
@@ -339,10 +359,81 @@ def schedule(
                 )
                 key = (g, COMM)
                 free[key], last[key] = max(free.get(key, 0.0), start + dur), ev.id
-            _log_links(res, ev, timing, start + stage / 2)
+            if queued is None:
+                _log_links(res, ev, timing, start + stage / 2)
+            else:
+                _log_queued(
+                    res, ev, timing, queued[0], queued[1] - stage * ev.count / 2
+                )
         res.start[ev.id], res.end[ev.id] = start, start + dur
         res.pred[ev.id] = pred
     return res
+
+
+def _link_free_at(busy: List[list], t: float, dur: float) -> float:
+    """Earliest start >= t of a free window of length dur in a sorted busy list."""
+    i = max(0, bisect_right(busy, [t, float("inf")]) - 1)
+    for s, e in busy[i:]:
+        if e <= t:
+            continue
+        if s >= t + dur:
+            break
+        t = e
+    return t
+
+
+def _reserve(busy: List[list], s: float, e: float):
+    i = bisect_right(busy, [s, float("inf")])
+    if i and busy[i - 1][1] >= s - 1e-9:  # merge with the interval just before
+        busy[i - 1][1] = max(busy[i - 1][1], e)
+        return
+    busy.insert(i, [s, e])
+
+
+def _queue_chunks(links_busy, ev, timing, start, stage, config, net):
+    """L1.5: place the collective's chunks on its links; returns (first chunk start,
+    end of the event including the trailing staging)."""
+    names = [n for n, (b, _) in timing.links(net.fabric).items() if b > 0]
+    total_bytes = timing.max_link_bytes * ev.count
+    k = max(1, min(config.max_chunks, -(-int(total_bytes) // config.chunk_bytes)))
+    chunk_us = timing.bandwidth_us * ev.count / k
+    t = start + (timing.latency_us + stage / 2) * ev.count
+    first = None
+    for _ in range(k):
+        while True:  # a common window on every link
+            moved = False
+            for n in names:
+                tn = _link_free_at(links_busy.setdefault(n, []), t, chunk_us)
+                if tn > t + 1e-12:
+                    t, moved = tn, True
+            if not moved:
+                break
+        for n in names:
+            _reserve(links_busy[n], t, t + chunk_us)
+        first = t if first is None else first
+        t += chunk_us
+    return first, t + stage * ev.count / 2
+
+
+def _log_queued(res, ev, t, begin, end):
+    """L1.5 link intervals: one per link from the first to the last chunk."""
+    for name, (nbytes, real) in t.links(res.net.fabric).items():
+        if nbytes <= 0:
+            continue
+        res.log.add(
+            Interval(
+                f"{LINK}:{name}",
+                begin,
+                end,
+                ev.collective.value,
+                LINK,
+                ev.id,
+                ev.scope,
+                bytes=nbytes * ev.count,
+                real_bytes=real * ev.count,
+                args={"algorithm": t.algorithm, "origin": t.origin, "queued": True},
+            )
+        )
 
 
 def _log_links(res: ScheduleResult, ev: CommEvent, t: CollectiveTiming, t0: float):

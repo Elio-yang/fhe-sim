@@ -156,8 +156,9 @@ def load_baseline(name: str) -> dict:
 def build(cfg: dict):
     """(CeriumParams, NetConfig, GpuModel, ScheduleConfig) from a merged config."""
     sysc = cfg["system"]
-    if cfg["run"].get("fidelity", "L1") != "L1":
-        raise ValueError("only fidelity L1 is implemented")
+    fidelity = cfg["run"].get("fidelity", "L1")
+    if fidelity not in ("L1", "L1.5"):
+        raise ValueError("fidelity must be L1 or L1.5 (L2 is Milestone D)")
     cp = CeriumParams(P=int(sysc["gpus"]), **sysc.get("cerium", {}))
     g = sysc.get("gpu", "b200")
     if isinstance(g, str):
@@ -175,6 +176,8 @@ def build(cfg: dict):
         **sysc.get("net", {}),
     )
     sched = ScheduleConfig(**sysc.get("schedule", {}))
+    if fidelity == "L1.5":
+        sched = replace(sched, link_queues=True)
     # F5 needs the switch to see plaintext residues: like F1-F4 it is off under
     # confidential computing unless NVLS stays on or FHE flows are exempt (the
     # scheduler then records a warning).

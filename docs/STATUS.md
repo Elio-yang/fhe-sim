@@ -4,6 +4,55 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 02:45  B1 fixes + B2  Hierarchical order, NCCL per-step latency; L1.5 link queues  [done]
+- Implemented:
+  - B1 fixes (fhe-sim review):
+    - Hierarchical AllGather now mirrors the ReduceScatter: the slow dimension
+      first on the small chunk, the fast one last.
+    - Under the nccl model each step pays hwLat on dimension 0 and the slow
+      dimension's own latency only when it crosses it. _flat_cost returns the
+      per-step NCCL latency sum.
+    - On a ring topology, the halving-doubling distance-n/2 step splits over both
+      directions (h/2 messages per directed link).
+    - "best" omits direct under the nccl model (not an NCCL algorithm); it stays
+      under alpha_beta.
+    - Docstring: halving-doubling is topology-unaware recursive doubling (its
+      largest exchange crosses the NIC on b200x16).
+  - B2, L1.5 (ScheduleConfig.link_queues; run.fidelity "L1.5"):
+    - a collective's bandwidth part is cut into chunk_bytes chunks (512 KiB, at
+      most 64 per event);
+    - each GPU uplink and downlink it uses is a FIFO queue; a chunk takes the
+      earliest common free window on all its links (backfilling gaps);
+    - latency and staging stay as in L1;
+    - link intervals are logged from the first chunk to the last.
+- Files:
+  - simfhe/netsim/{topo_time,analytic,scheduler}.py
+  - simfhe/run.py
+  - tests/test_topology.py
+- Tests: pytest: 335 passed, 1 skipped. New pins:
+  - hierarchical b200x16 hand checks at 256 MiB: AR bandwidth 2 fast + 2 slow =
+    1.322 ms, AG 0.661 ms;
+  - NCCL latencies: hierarchical AR 8.4 + 14 x 3.4 + 2 x 5 = 66.0 us; HD AR
+    38.8 us; HD AG 23.6 us;
+  - "best" without direct under nccl;
+  - L1.5 = L1 exactly without contention (bootstrap P = 8);
+  - L1.5 slower than L1 when collectives overlap (serialize off);
+  - fidelity L2 rejected.
+- Experiments (scratch):
+  - L1.5 / L1 makespan ratio: 1.000000 for the bootstrap, Llama, BERT and the
+    ring8 bootstrap; 1.0014 for the bootstrap with serialize_collectives off.
+  - b200x16 at 256 MiB (nccl): hierarchical AR 1.39 ms vs ring 10.2 ms, about 4x
+    faster than direct and HD (5.4 and 5.7 ms).
+- Report-ready: no (B3 next).
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: B3 / E4, as fhe-sim specified:
+  - (1) workload vs fabric at equal per-GPU bandwidth: the bootstrap at P = 8 on
+    switch / mesh / ring / pcie, and a bootstrap plus a transformer app on b200x16
+    and nvl16 at P = 16, each with ring only, the NCCL pick and best, under both
+    latency models;
+  - (2) a crossover map with E2's message sizes overlaid. Direct dashed (what-if)
+    under nccl; HD labeled "not in NCCL".
+
 ## 2026-11-25 02:35  B1  Topology presets; halving-doubling, tree, hierarchical; "best" algorithm choice  [done]
 - Implemented:
   - topology.py: Dim(kind, size, bw_GBps, latency_us) with kinds switch,
@@ -61,7 +110,7 @@ first.
   - ring8 AllGather: halving-doubling 1.97 ms vs ring 0.36 ms;
   - pcie8: about 48 GB/s busBW.
 - Report-ready: no.
-- Commit: this entry's hash goes in the next entry.
+- Commit: 20c075d (fixes in the next entry).
 - Open issues / next: B2 (L1.5 chunk-level FIFO link queues), then B3 (E4a-e).
 
 ## 2026-11-25 02:05  G1 (part 2) + C2 fix  E9; one-step switch BConv; F5 gated by CC; one-way p2p  [done; results follow]

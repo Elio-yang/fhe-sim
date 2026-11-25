@@ -31,15 +31,19 @@ On several dimensions (a group spanning servers):
   differ in, so dimension k carries (size_k - 1) x (GPUs below k) messages;
 - on a ring dimension the ring algorithm runs two counter-rotating rings (full
   bandwidth per neighbor step);
-- hierarchical (ASTRA-sim localBWAware): AllGather = AllGather along dimension 0 of
-  c, then along dimension 1 of (size_0 c), ...; ReduceScatter in the reverse
-  order, starting with the full buffer on the fast dimension; AllReduce = both.
-  Each dimension runs ring.
+- hierarchical (ASTRA-sim localBWAware): ReduceScatter along dimension 0 on the
+  full buffer, then along dimension 1 on S / size_0, ...; AllGather mirrors it (the
+  slow dimension first on the small chunk, the fast one last on the full buffer);
+  AllReduce = both. Each dimension runs ring.
+- halving-doubling is topology-unaware recursive doubling: on b200x16 its largest
+  exchange (S / 2) crosses the NIC. A topology-aware order that puts the NIC on
+  the smallest step is a known variant, not modeled.
 
 Latency: the alpha_beta model charges hops x dimension latency (+ the switch
 traversal on switch dimensions) per step, plus collective_sync_us once. The nccl
-model charges NCCL's baseLat once plus hwLat per step for dimension 0 (NVLink or
-PCIe per fabric.hw_lat_kind) and the dimension's own latency for the others.
+model charges NCCL's baseLat once plus, per step, hwLat (NVLink or PCIe per
+fabric.hw_lat_kind) for a step on dimension 0 and the slow dimension's own latency
+for a step that crosses it.
 """
 
 import math
@@ -69,7 +73,8 @@ def _shift(dim: Dim, d: int, msg: float, switch_ns: float, ring_alg=False):
     h = min(d % n, n - d % n) or 1  # ring
     if ring_alg and h == 1:
         return 1, dim.latency_us, msg / (1e3 * dim.bw_GBps)
-    return h, h * dim.latency_us, h * msg / (1e3 * dim.bw_GBps / 2)
+    load = h / 2 if 2 * h == n else h  # at n / 2 both directions are shortest
+    return h, h * dim.latency_us, load * msg / (1e3 * dim.bw_GBps / 2)
 
 
 def _all_to_all(dim: Dim, msg: float, switch_ns: float):
@@ -126,12 +131,18 @@ def _steps_on(dims: List[Dim], alg: str, coll: Collective, S: float):
     return out
 
 
-def _flat_cost(dims: List[Dim], steps, switch_ns):
-    """Cost of steps on a flat group spanning dims: every step pays its slowest
-    dimension (latency and bandwidth)."""
-    lat = bw = 0.0
+def _flat_cost(dims: List[Dim], steps, switch_ns, hw=0.0, base=0):
+    """Cost of steps on a group spanning dims. A flat step (dimension None) pays its
+    slowest dimension; a step on dimension j pays that dimension. Returns
+    (alpha-beta latency, bandwidth us, steps, NCCL per-step latency sum): NCCL
+    charges hw per step on dimension 0 and the dimension's own latency on steps
+    that cross a slower one (``base`` = index of dims[0] in the whole fabric)."""
+    lat = bw = nccl = 0.0
     for kind, d, msg, j in steps:
         per = []
+        idx = range(len(dims)) if j is None else [j]
+        slow = [dims[i].latency_us for i in idx if base + i >= 1]
+        nccl += max([hw] + slow)
         if kind == "a2a" and len(dims) > 1 and j is None:
             # flat all-to-all over several dimensions: a message crosses the
             # highest dimension in which the two GPUs differ; dimension k carries
@@ -141,14 +152,13 @@ def _flat_cost(dims: List[Dim], steps, switch_ns):
                 n = dim.size
                 hops, la, _ = _all_to_all(dim, msg, switch_ns)
                 load = (n - 1) * below * msg
-                # the GPU's bandwidth on this dimension, over all its links
-                share = dim.bw_GBps
-                per.append((hops, la, load / (1e3 * share)))
+                per.append((hops, la, load / (1e3 * dim.bw_GBps)))
                 below *= n
             lat += max(p[1] for p in per)
             bw += max(p[2] for p in per)
             continue
-        for dim in dims if j is None else [dims[j]]:
+        for i in idx:
+            dim = dims[i]
             if kind == "a2a":
                 per.append(_all_to_all(dim, msg, switch_ns))
             else:
@@ -160,7 +170,7 @@ def _flat_cost(dims: List[Dim], steps, switch_ns):
         _, l_s, b_s = max(per, key=lambda t: (t[2], t[1]))
         lat += max(p[1] for p in per)
         bw += b_s if kind != "pipe" else max(p[2] for p in per)
-    return lat, bw, len(steps)
+    return lat, bw, len(steps), nccl
 
 
 def topo_time(
@@ -170,32 +180,35 @@ def topo_time(
     group of P GPUs (see the module docstring)."""
     dims = list(fabric.group_dims(P))
     sw = fabric.switch_latency_ns
+    key = "tree" if alg == "tree" else "ring"
+    hw = NCCL_HW.get(fabric.hw_lat_kind, NCCL_HW["nvlink"])[key]
+    lat = bw = nccl = 0.0
+    nsteps = 0
+
+    def add(cost):
+        nonlocal lat, bw, nsteps, nccl
+        la, b, k, nc = cost
+        lat, bw, nsteps, nccl = lat + la, bw + b, nsteps + k, nccl + nc
+
     if alg == "hierarchical":
-        lat = bw = 0.0
-        nsteps = 0
         if coll in (Collective.REDUCESCATTER, Collective.ALLREDUCE):
             buf = S
-            for dim in dims:  # fast dimension first, on the full buffer
-                la, b, k = _flat_cost(
-                    [dim], _steps_on([dim], "ring", Collective.REDUCESCATTER, buf), sw
-                )
-                lat, bw, nsteps = lat + la, bw + b, nsteps + k
+            for i, dim in enumerate(dims):  # fast dimension first, full buffer
+                rs = _steps_on([dim], "ring", Collective.REDUCESCATTER, buf)
+                add(_flat_cost([dim], rs, sw, hw, base=i))
                 buf /= dim.size
         if coll in (Collective.ALLGATHER, Collective.ALLREDUCE):
+            # mirror of the ReduceScatter: slow dimension first on the small chunk
             buf = S / math.prod(d.size for d in dims)
-            for dim in dims:
+            for i in reversed(range(len(dims))):
+                dim = dims[i]
                 buf *= dim.size
-                la, b, k = _flat_cost(
-                    [dim], _steps_on([dim], "ring", Collective.ALLGATHER, buf), sw
-                )
-                lat, bw, nsteps = lat + la, bw + b, nsteps + k
+                ag = _steps_on([dim], "ring", Collective.ALLGATHER, buf)
+                add(_flat_cost([dim], ag, sw, hw, base=i))
     else:
-        lat, bw, nsteps = _flat_cost(dims, _steps_on(dims, alg, coll, S), sw)
+        add(_flat_cost(dims, _steps_on(dims, alg, coll, S), sw, hw))
     if model == "nccl":
-        key = "tree" if alg == "tree" else "ring"
-        hw = NCCL_HW.get(fabric.hw_lat_kind, NCCL_HW["nvlink"])[key]
-        extra = sum(max(0.0, d.latency_us - hw) for d in dims[1:])  # slow dims
-        lat = NCCL_BASE[key] + nsteps * (hw + extra)
+        lat = NCCL_BASE[key] + nccl
     else:
         lat += net.collective_sync_us
     return lat, bw, nsteps
