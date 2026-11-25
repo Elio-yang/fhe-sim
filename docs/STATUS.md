@@ -4,6 +4,33 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 17:13  P4 (revision, branch p4-switch)  Main config F3 off, matched host stacks, sketch F3-off path  [done]
+- Implemented (fhe-sim review of 3086df6):
+  - Main P4 configuration = P4-RMT F1 + F2 + F4 + F7, with F3 off (P q < 2^32
+    for P <= 16). It is used in (a) main row, (b) sweep, (c) the extern rows'
+    base, (d) suite, (e) "both", and (f). "P4-RMT F1-F4 (F3 2-pass)" stays as a
+    variant row.
+  - Ideal reference with the same host stack: E5's idealized switch
+    (alpha-beta, rings, F1 + F2 + F4, policy available, serialized collectives,
+    staging copies). (d) reports p4_rel_ideal against it.
+  - (a) gains a matched pair with the zero-copy, unserialized host stack: the
+    idealized_switch baseline vs the main P4 configuration.
+  - (e) "both" turns on the main P4 features at both levels. A switch op on a
+    group spanning servers (F7 on 16 GPUs) now pays the NIC hop latency and the
+    slowest dimension's bandwidth (analytic.switch_step). This applies to P4
+    only; b200x8 is unchanged.
+  - docs/p4/fhe_agg.p4: a mod flag. When P q < 2^32, the last contribution's
+    packet goes straight to the multicast group with no recirculation; it
+    recirculates only for F3.
+- Files:
+  - experiments/e11_p4_switch.py
+  - simfhe/netsim/analytic.py
+  - docs/p4/fhe_agg.p4
+- Tests: pytest: 410 passed, 1 skipped.
+- Report-ready: ready for review (results/e11_p4 regenerated in the next commit).
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: fhe-sim review.
+
 ## 2026-11-25 16:57  P4 (branch p4-switch)  A P4-programmable switch, first order (research prototype)  [done]
 - Implemented (user, via fhe-sim: "assume the switch can support P4 ... research
   prototype, we dont need exact behaviours"; branch p4-switch off 351551c, never

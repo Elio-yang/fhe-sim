@@ -5,12 +5,16 @@ are knobs under system.p4). Outputs in results/e11_p4/:
 
 (a) profiles.csv: six workloads at P = 8 (bootstrap, EvalMod, HELR, Stats (ext.),
     Llama decode (what-if), Llama-3-8B prefill) under ring only, NCCL as implemented
-    (NVLS), the ideal alpha-beta switch (F1-F4), and the P4 variants:
+    (NVLS), E5's ideal alpha-beta switch (rings, F1 + F2 + F4, policy available) with
+    Cerium's host stack (serialized collectives, staging copies), and the P4
+    variants, all with that host stack:
     - P4-RMT F1 + F2 + F4;
-    - P4-RMT F1-F4 (F3 in two passes);
-    - P4-RMT F1-F4 + F7 (the main P4 configuration);
-    - P4 + extern F1-F4 + F7 + F5 at 1 and 10 B200-eq;
-    - P4-RMT F1-F4 + F7 at agg_rate_fraction 0.1.
+    - P4-RMT F1-F4 (F3 in two passes; not needed: P q < 2^32 for P <= 16);
+    - P4-RMT F1 + F2 + F4 + F7 (the main P4 configuration);
+    - P4 + extern F1 + F2 + F4 + F7 + F5 at 1 and 10 B200-eq;
+    - the main configuration at agg_rate_fraction 0.1;
+    and a matched pair with the zero-copy, unserialized host stack: the idealized
+    switch baseline vs the main P4 configuration.
     Columns: time, relative to ring and to NVLS, exposed comm, and the critical
     path's compute / latency / data / staging / switch split. fig_e11_profiles.pdf.
 (b) sweep.csv: bootstrap time relative to NVLS for call_latency_us x
@@ -22,11 +26,12 @@ are knobs under system.p4). Outputs in results/e11_p4/:
     which it matches NCCL as implemented (bisection), per call latency; and the
     bootstrap relative to NVLS at 10 B200-eq. fig_e11_f5.pdf.
 (d) suite.csv: all 21 workloads (Cerium's 13 + the 8 extra) at P = 8 under the
-    main P4 configuration (3 us calls), the ideal switch and NVLS. fig_e11_suite.pdf.
+    main P4 configuration (3 us calls), the ideal switch (same host stack) and NVLS.
+    fig_e11_suite.pdf.
 (e) scaleout.csv: 16 B200s as 2 servers of 8 (b200x16), 4 of 4 and 8 of 2
     (what-ifs; one 50 GB/s NIC per GPU), bootstrap, and the QKV projection on
     b200x16: flat rings, best (hierarchical / HD), best + a P4 ToR (scale-out), best
-    + P4 at both levels.
+    + P4 at both levels with the main P4 features (F1 + F2 + F4 + F7).
     fig_e11_scaleout.pdf.
 (f) sizing.csv: register memory and arrival skew: the aggregation bandwidth cap
     reg_bytes / (slot loop + skew), the bootstrap time vs skew, and multicast groups
@@ -99,40 +104,57 @@ def gpu_eq():
     return gpu_equivalent_rate(gpu)
 
 
+ZERO_COPY = {
+    "system.schedule.serialize_collectives": False,
+    "system.schedule.staging_copies": False,
+}
+MAIN = "P4-RMT F1+F2+F4 + F7"  # the main P4 configuration (F3 off: P q < 2^32)
+IDEAL = "ideal switch F1+F2+F4"
+
+
+def ideal_cfg(**extra):
+    """E5's idealized switch with Cerium's host stack: alpha-beta latency, rings,
+    F1 + F2 + F4 (policy available), collectives serialized, staging copies."""
+    sets = {
+        "system.net.latency_model": "alpha_beta",
+        "system.switch": dict(F124),
+        **extra,
+    }
+    return calibrated(baseline("ring_only", **sets))
+
+
 def variants():
     """(label, config) of profile (a)."""
     eq = gpu_eq()
 
-    def p4(sw, base="p4_rmt", **p4set):
-        sets = {"system.switch": dict(sw)}
+    def p4(sw, base="p4_rmt", extra=None, **p4set):
+        sets = {"system.switch": dict(sw), **(extra or {})}
         sets.update({f"system.p4.{k}": v for k, v in p4set.items()})
         return calibrated(baseline(base, **sets))
 
+    main = dict(F124, F7=True)
     return [
         ("ring only", calibrated(baseline(**{"system.collective_algorithm": RING}))),
         ("NVLS (as implemented)", calibrated(baseline())),
-        ("ideal switch F1-F4", calibrated(baseline("idealized_switch"))),
+        (IDEAL, ideal_cfg()),
         ("P4-RMT F1+F2+F4", p4(F124)),
         ("P4-RMT F1-F4 (F3 2-pass)", p4(F1234)),
-        ("P4-RMT F1-F4 + F7", p4(dict(F1234, F7=True))),
-        (
-            "P4+extern +F5 1x",
-            p4(dict(F1234, F5=True, F7=True), "p4_extern", mac_rate_per_s=eq),
-        ),
+        (MAIN, p4(main)),
+        ("P4+extern +F5 1x", p4(dict(main, F5=True), "p4_extern", mac_rate_per_s=eq)),
         (
             "P4+extern +F5 10x",
-            p4(dict(F1234, F5=True, F7=True), "p4_extern", mac_rate_per_s=10 * eq),
+            p4(dict(main, F5=True), "p4_extern", mac_rate_per_s=10 * eq),
         ),
-        (
-            "P4-RMT F1-F4 + F7, agg 0.1",
-            p4(dict(F1234, F7=True), agg_rate_fraction=0.1),
-        ),
+        (MAIN + ", agg 0.1", p4(main, agg_rate_fraction=0.1)),
+        # the same comparison with the zero-copy, unserialized host stack
+        ("ideal, zero-copy unserialized", calibrated(baseline("idealized_switch"))),
+        (MAIN + ", zero-copy unserialized", p4(main, extra=ZERO_COPY)),
     ]
 
 
 def main_cfg(**p4set):
-    """The main P4 configuration: P4-RMT, F1-F4 + F7, 3 us calls."""
-    sets = {"system.switch": dict(F1234, F7=True)}
+    """The main P4 configuration: P4-RMT, F1 + F2 + F4 + F7 (F3 off), 3 us calls."""
+    sets = {"system.switch": dict(F124, F7=True)}
     sets.update({f"system.p4.{k}": v for k, v in p4set.items()})
     return calibrated(baseline("p4_rmt", **sets))
 
@@ -242,7 +264,7 @@ def f5_rows():
 
         def cfg(x, c=c):
             sets = {
-                "system.switch": dict(F1234, F5=True, F7=True),
+                "system.switch": dict(F124, F5=True, F7=True),
                 "system.p4.call_latency_us": c,
                 "system.p4.mac_rate_per_s": x * eq,
             }
@@ -276,8 +298,8 @@ def suite_rows():
     names += list(suite.EXTRA)
     cfgs = (
         ("NVLS", calibrated(baseline())),
-        ("ideal switch F1-F4", calibrated(baseline("idealized_switch"))),
-        ("P4-RMT F1-F4 + F7", main_cfg()),
+        (IDEAL, ideal_cfg()),
+        (MAIN, main_cfg()),
     )
     rows = []
     for app in names:
@@ -290,11 +312,11 @@ def suite_rows():
                 "kind": a.kind,
                 "tier": a.tier,
                 "nvls_us": t["NVLS"],
-                "ideal_us": t["ideal switch F1-F4"],
-                "p4_us": t["P4-RMT F1-F4 + F7"],
-                "ideal_rel_nvls": t["ideal switch F1-F4"] / t["NVLS"],
-                "p4_rel_nvls": t["P4-RMT F1-F4 + F7"] / t["NVLS"],
-                "p4_rel_ideal": t["P4-RMT F1-F4 + F7"] / t["ideal switch F1-F4"],
+                "ideal_us": t[IDEAL],
+                "p4_us": t[MAIN],
+                "ideal_rel_nvls": t[IDEAL] / t["NVLS"],
+                "p4_rel_nvls": t[MAIN] / t["NVLS"],
+                "p4_rel_ideal": t[MAIN] / t[IDEAL],
             }
         )
     return rows
@@ -322,6 +344,8 @@ def scaleout_rows():
             }
             if where:
                 sets["system.p4"] = {"enabled": True, "where": where}
+            if where == "both":  # the main P4 features at both levels
+                sets["system.switch"] = dict(F124, F7=True)
             res, tr = run_app(calibrated(baseline(**sets)), app)
             ref = ref or res.makespan
             algs_used = {}
@@ -427,13 +451,15 @@ def l2_rows():
 MARK = {
     "ring only": (TEXT, "|"),
     "NVLS (as implemented)": (TEXT, "o"),
-    "ideal switch F1-F4": (TEAL, "D"),
+    IDEAL: (TEAL, "D"),
     "P4-RMT F1+F2+F4": (NAVY, "s"),
     "P4-RMT F1-F4 (F3 2-pass)": (NAVY, "v"),
-    "P4-RMT F1-F4 + F7": (BRICK, "^"),
+    MAIN: (BRICK, "^"),
     "P4+extern +F5 1x": (OCHRE, "<"),
     "P4+extern +F5 10x": (OCHRE, ">"),
-    "P4-RMT F1-F4 + F7, agg 0.1": (PLUM, "x"),
+    MAIN + ", agg 0.1": (PLUM, "x"),
+    "ideal, zero-copy unserialized": (TEAL, "d"),
+    MAIN + ", zero-copy unserialized": (BRICK, "2"),
 }
 
 
@@ -481,7 +507,7 @@ def plot_profiles(out, rows):
         labels,
         "fig_e11_profiles.pdf",
         "Time vs NCCL as implemented (NVLS), P = 8",
-        legend_rows=4,
+        legend_rows=5,
     )
 
 
@@ -593,7 +619,7 @@ def plot_suite(out, rows):
         "D",
         color=TEAL,
         ms=3.5,
-        label="ideal switch F1-F4",
+        label="ideal switch F1+F2+F4",
     )
     ax.plot(
         [num(r, "p4_rel_nvls") for r in rows],
@@ -601,7 +627,7 @@ def plot_suite(out, rows):
         "^",
         color=BRICK,
         ms=4,
-        label="P4-RMT F1-F4 + F7 (3 us)",
+        label="P4-RMT F1+F2+F4+F7 (3 us)",
     )
     for i in range(1, n):  # bands as in suite_all: Cerium kernels / apps, extra
         if rows[i]["tier"] != rows[i - 1]["tier"]:

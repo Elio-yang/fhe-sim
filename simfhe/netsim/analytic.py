@@ -389,7 +389,11 @@ def switch_step(net: NetConfig, P: int):
     sensitivity knobs apply as for collectives."""
     fab = net.fabric
     if net.p4.scaleup:  # one P4 call; up / down at the aggregation bandwidth
-        lat, bw = net.p4.call_latency_us, net.p4.agg_GBps(fab.bus_bw_GBps)
+        # a group spanning servers goes through the ToR too (where = both): the
+        # NIC hop latency and the slowest dimension's bandwidth (first order)
+        dims = fab.group_dims(P) if not fab.legacy_switch else ()
+        lat = net.p4.call_latency_us + sum(d.latency_us for d in dims[1:])
+        bw = net.p4.agg_GBps(min([fab.bus_bw_GBps] + [d.bw_GBps for d in dims]))
     elif net.latency_model == NCCL:
         lat = NCCL_HW_LAT_NVLINK["nvls"]["simple"]
         bw = fab.bus_bw_GBps * fab.nvls_efficiency

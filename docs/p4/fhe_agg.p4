@@ -6,9 +6,13 @@
  * RNS limb (prime index) for one slot of one collective.
  *
  *   F2: integer add of the P contributions (needs P * q < 2^32; q < 2^28, P <= 16)
- *   F3: a second pass (recirculation) reduces the sum mod q[prime_idx]: the sum of
- *       P residues is below P q, so subtracting 4q, 2q, q when they fit (one
- *       compare-subtract per pipeline stage, log2 P stages) leaves it in [0, q)
+ *   F3: only when asked (the mod flag, or P * q >= 2^32, e.g. P > 16): a second
+ *       pass (recirculation) reduces the sum mod q[prime_idx]; the sum of P
+ *       residues is below P q, so subtracting 4q, 2q, q when they fit (one
+ *       compare-subtract per pipeline stage, log2 P stages) leaves it in [0, q).
+ *       Default (F3 off, P <= 16): the last contribution's packet carries the raw
+ *       32-bit sum straight to the multicast group, with no recirculation; the
+ *       GPUs take it mod q.
  *   F4: zero-padding slots are never sent (the pad flag marks a skipped chunk)
  *   F1: the final sum (and AllGather data) leave through a multicast group
  *
@@ -29,7 +33,8 @@ header fhe_agg_h {
     bit<8>  count;       /* contributions summed so far */
     bit<1>  pad;         /* F4: chunk is zero padding, not sent */
     bit<1>  pass2;       /* F3: second (mod-reduce) pass after recirculation */
-    bit<6>  rsvd;
+    bit<1>  mod;         /* F3 wanted: reduce mod q in the switch (P * q >= 2^32) */
+    bit<5>  rsvd;
     bit<8>  nworkers;    /* P of this collective */
 }
 
@@ -92,10 +97,14 @@ control Ingress(inout headers_t hdr, inout meta_t meta,
             hdr.res.r00 = add00.execute(hdr.agg.slot);       /* F2, lane 0 */
             /* ... lanes 1 .. 63: add01 .. add63 ... */
             meta.seen = bump.execute(hdr.agg.slot);
-            if (meta.seen == hdr.agg.nworkers) {
+            if (meta.seen != hdr.agg.nworkers) {
+                drop_pkt();                                    /* absorbed */
+            } else if (hdr.agg.mod == 1) {
                 recirculate();                                 /* F3: pass 2 */
             } else {
-                drop_pkt();                                    /* absorbed */
+                /* default (F3 off): raw sum out, no recirculation; reset the
+                 * slot (not shown) */
+                mcast_group.apply();                           /* F1: result out */
             }
         } else {
             hdr.res.r00 = modq00.execute(hdr.agg.slot);        /* F3, lane 0 */
