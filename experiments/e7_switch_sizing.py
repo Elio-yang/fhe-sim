@@ -250,7 +250,7 @@ def plot_ports(out, brows, mrows):
     axes[1].minorticks_off()
     axes[1].set_xlabel("MTU (KiB)")
     axes[1].set_ylabel("Time vs alpha-beta")
-    axes[1].legend(fontsize=6, loc="upper right", handlelength=1.2)
+    axes[1].legend(fontsize=6, loc="upper center", handlelength=1.2)
     h, lab = axes[0].get_legend_handles_labels()
     fig.legend(
         h,

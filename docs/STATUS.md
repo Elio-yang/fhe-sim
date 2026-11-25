@@ -39,7 +39,7 @@ first.
   - Chakra round trip of the bootstrap: same makespan (1e-9);
   - the ll.functions parse, import and comparison on a sample in Cerium's format.
 - Report-ready: machinery only (no figures).
-- Commit: this entry's hash goes in the next entry.
+- Commit: ff89fa5.
 - Open issues / next: all milestones in the agreed order are done. E4's ground-truth
   check needs the user's OK to run Cerium's compiler.
 
@@ -62,7 +62,8 @@ first.
   - Reduction vs skew is unchanged: the buffer grows about 0.75 MiB per us for
     spread skew and 0.68 MiB per us for one late rank (CSV slopes), i.e. about link
     rate x skew.
-  - MTU: only the 64 KiB point moves (2 MiB P = 4 multicast: 1.087x).
+  - MTU: only the 64 KiB points move. Multicast is 1.087x (2 MiB, P = 4) and
+    1.107x (14 MiB, P = 8): 64 KiB packets slow multicast by 9-11%.
 - Report-ready: yes (READY FOR REPORT: E7).
 - Commit: 7576a56; results ac99a7b.
 - Open issues / next: Milestone E.
