@@ -3,15 +3,15 @@
 \toprule
 Operation & 1 GPU ($\mu$s) & 8 GPUs ($\mu$s) & Speedup & Collectives & MiB/GPU & Exposed ($\mu$s) \\
 \midrule
-PtMult & 12.3 & 5.4 & 2.29x & none & 0.00 & 0.0 \\
-Add & 12.3 & 5.4 & 2.29x & none & 0.00 & 0.0 \\
-HMult & 299.1 & 221.3 & 1.35x & 2AG & 2.25 & 113.5 \\
-HRot & 248.0 & 161.9 & 1.53x & 1AG & 1.75 & 70.1 \\
-HRot x8 (hoisted) & 1121.3 & 482.6 & 2.32x & 1AG & 1.75 & 70.1 \\
-Giant steps x8 & 1470.1 & 567.6 & 2.59x & 1RS & 24.50 & 95.3 \\
-Rescale & 38.0 & 56.5 & 0.67x & 1AG & 0.50 & 43.3 \\
-DoubleRescale & 42.1 & 57.2 & 0.74x & 1AG & 0.50 & 43.4 \\
-ModRaise & 40.0 & 56.9 & 0.70x & 1AG & 0.50 & 43.4 \\
-LinTrans & 2079.9 & 863.8 & 2.41x & 1AG 1RS & 22.75 & 159.7 \\
+PtMult & 12.5 & 5.7 & 2.19x & none & 0.00 & 0.0 \\
+Add & 12.5 & 5.7 & 2.19x & none & 0.00 & 0.0 \\
+HMult & 295.8 & 223.7 & 1.32x & 2AG & 2.25 & 114.9 \\
+HRot & 244.9 & 163.2 & 1.50x & 1AG & 1.75 & 70.7 \\
+HRot x8 (hoisted) & 1110.5 & 489.1 & 2.27x & 1AG & 1.75 & 70.7 \\
+Giant steps x8 & 1451.1 & 572.7 & 2.53x & 1RS & 24.50 & 95.9 \\
+Rescale & 38.0 & 57.8 & 0.66x & 1AG & 0.50 & 44.0 \\
+DoubleRescale & 42.0 & 58.5 & 0.72x & 1AG & 0.50 & 44.1 \\
+ModRaise & 40.0 & 101.6 & 0.39x & 2AG & 1.00 & 88.1 \\
+LinTrans & 2056.8 & 874.1 & 2.35x & 1AG 1RS & 22.75 & 160.9 \\
 \bottomrule
 \end{tabular}

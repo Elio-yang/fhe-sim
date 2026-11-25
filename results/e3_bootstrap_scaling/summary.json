@@ -1,11 +1,11 @@
 {
   "experiment": "e3_bootstrap_scaling",
-  "calibration_scale": 1.560775155506923,
+  "calibration_scale": 1.5982469359699063,
   "b200_predicted_ms": {
-    "1": 14.50000000000005,
-    "2": 9.558535532159118,
-    "4": 8.07000799908329,
-    "8": 7.499809754156466
+    "1": 14.499999999999947,
+    "2": 9.74817451374025,
+    "4": 8.19840984677167,
+    "8": 7.500036547966205
   },
   "b200_published_ms": {
     "1": 14.5,
@@ -13,27 +13,27 @@
     "4": 8.2,
     "8": 7.5
   },
-  "b200_speedup_p8": 1.9333823757281325,
+  "b200_speedup_p8": 1.9333239121257257,
   "published_speedup_p8": 1.9333333333333333,
   "ladder_ms": {
-    "1 stream": 9.907244199278441,
-    "+2 EvalMod streams": 7.513679193068086,
-    "+AR merge (impl.)": 7.499809754156466,
-    "+AR merge (all)": 7.408307001630747
+    "1 stream": 9.074801209695124,
+    "+2 EvalMod streams": 7.606444395999768,
+    "+AR merge (exit only)": 7.592463097315575,
+    "+AR merge (as compiled)": 7.500036547966205
   },
   "ladder_wire_MiB": {
-    "1 stream": 1362.0,
-    "+2 EvalMod streams": 2066.0,
-    "+AR merge (impl.)": 2062.0,
-    "+AR merge (all)": 2026.0
+    "1 stream": 2496.0,
+    "+2 EvalMod streams": 1928.0,
+    "+AR merge (exit only)": 1924.0,
+    "+AR merge (as compiled)": 1888.0
   },
-  "events_per_gpu_p8": 521,
+  "events_per_gpu_p8": 527,
   "cerium_kernels_per_bootstrap": 472,
   "fixed_share_by_P": {
-    "1": 0.1983725517241339,
-    "2": 0.2360897223646383,
-    "4": 0.2791072822054074,
-    "8": 0.29633818361435454
+    "1": 0.21685855172413737,
+    "2": 0.2536838047487071,
+    "4": 0.30107338448955034,
+    "8": 0.32478588396486513
   },
   "notes": [
     "Calibrated on the 1-GPU B200 bootstrap only; P > 1 are predictions.",

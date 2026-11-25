@@ -1,0 +1,13 @@
+function,collective,group_size,cerium_calls,cerium_MiB,cerium_padding,ours_calls,ours_MiB,ours_padding
+rmsnorm_att_8gpu,allgather,8,73,2568.0,0.8255,73,2568.0,0.8255
+attention_matmul_qkv_8gpu,allgather,2,113,478.0,0.0732,148,478.0,0.0732
+attention_matmul_qkv_8gpu,allgather,8,216,2272.0,0.4023,216,2272.0,0.4023
+attention_matmul_qkv_8gpu,reducescatter,2,23,168.0,0.0714,24,168.0,0.0714
+attention_score_softmax_8gpu,allgather,8,40,736.0,0.7799,36,736.0,0.7799
+llama_8gpu_1blocks,allgather,8,68,608.0,0.7566,36,544.0,0.7426
+attention_matmul_o_8gpu,allgather,8,48,192.0,0.6667,32,192.0,0.6667
+rmsnorm_ffn_8gpu,allgather,8,73,2568.0,0.8255,73,2568.0,0.8255
+ffn_matmul_vw_8gpu,allgather,8,32,128.0,0.25,16,128.0,0.25
+ffn_silu_8gpu,allgather,8,56,1344.0,0.875,56,1344.0,0.875
+ffn_matmul_o_8gpu,allgather,8,128,416.0,0.5385,72,416.0,0.5385
+block,total,,870,11478.0,0.6791,782,11414.0,0.678

@@ -21,8 +21,17 @@
     "stc_stages": 3,
     "evalmod_degree": 30,
     "double_angle": 3,
-    "evalmod_streams": 2
+    "evalmod_streams": 2,
+    "bootstrap_to_ephemeral": true,
+    "modraise_ext_gather": true,
+    "evalmod_receive_per_poly": true,
+    "bootstrap_horizontal_fusion": true,
+    "switch_bconv": false,
+    "switch_rescale": false,
+    "switch_accumulate": false,
+    "switch_accumulate_stream": false,
+    "agg_restructured": false
   },
-  "git": "592a1ecd6ad6ee80845830975a9b18508f5bafda",
+  "git": "f061768be6b098329867a9467075860d214ef859-dirty",
   "command": "python -m experiments.table2_sizes"
 }

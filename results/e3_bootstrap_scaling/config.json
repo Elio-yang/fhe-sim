@@ -1,10 +1,10 @@
 {
   "experiment": "e3_bootstrap_scaling",
-  "git": "0f45726aef7604b8e79029351e14632b59c14c00",
+  "git": "f061768be6b098329867a9467075860d214ef859",
   "calibration": {
     "gpu_preset": "<gpu>_cerium",
-    "kernel_fixed_us": 4.274,
-    "scale": 1.560775155506923,
+    "kernel_fixed_us": 4.631,
+    "scale": 1.5982469359699063,
     "fit_on_ms": {
       "1": 14.5,
       "8": 7.5
@@ -34,14 +34,14 @@
       }
     ],
     [
-      "+AR merge (impl.)",
+      "+AR merge (exit only)",
       {
         "evalmod_streams": 2,
         "allreduce_merge": "cross_partition"
       }
     ],
     [
-      "+AR merge (all)",
+      "+AR merge (as compiled)",
       {
         "evalmod_streams": 2,
         "allreduce_merge": "all"

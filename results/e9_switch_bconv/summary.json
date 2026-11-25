@@ -6,27 +6,30 @@
       "P": 2,
       "model": "alpha_beta",
       "variant": "F5 store-forward",
-      "break_even_gpu_eq": 79.22613604674721,
-      "best_relative": 0.9985022649528849,
-      "floor_relative_macs_free": 0.9940454703259287
+      "break_even_gpu_eq": "never (in 0.1-100x)",
+      "break_even_grid_interp": "",
+      "best_relative": 1.00477380526471,
+      "floor_relative_macs_free": 1.0004128548854199
     },
     {
       "workload": "bcast_ks",
       "P": 2,
       "model": "alpha_beta",
       "variant": "F5 streaming",
-      "break_even_gpu_eq": 1.3036091889077133,
-      "best_relative": 0.9157289486493156,
-      "floor_relative_macs_free": 0.9157289486493156
+      "break_even_gpu_eq": 1.1242838704594025,
+      "break_even_grid_interp": 1.3029804177054054,
+      "best_relative": 0.9219401347822188,
+      "floor_relative_macs_free": 0.9219401347822188
     },
     {
       "workload": "bcast_ks",
       "P": 2,
       "model": "alpha_beta",
       "variant": "F5 streaming, half step latency",
-      "break_even_gpu_eq": 1.1588189219680571,
-      "best_relative": 0.8925480059533674,
-      "floor_relative_macs_free": 0.8925480059533674
+      "break_even_gpu_eq": 1.0607936488776641,
+      "break_even_grid_interp": 1.1470043858721726,
+      "best_relative": 0.8987129588432917,
+      "floor_relative_macs_free": 0.8987129588432917
     },
     {
       "workload": "bcast_ks",
@@ -34,8 +37,9 @@
       "model": "nccl",
       "variant": "F5 store-forward",
       "break_even_gpu_eq": "never (in 0.1-100x)",
-      "best_relative": 1.3051225002310989,
-      "floor_relative_macs_free": 1.3008388996164346
+      "break_even_grid_interp": "",
+      "best_relative": 1.3117375856716145,
+      "floor_relative_macs_free": 1.3075464295716077
     },
     {
       "workload": "bcast_ks",
@@ -43,8 +47,9 @@
       "model": "nccl",
       "variant": "F5 streaming",
       "break_even_gpu_eq": "never (in 0.1-100x)",
-      "best_relative": 1.1991189784906355,
-      "floor_relative_macs_free": 1.1991189784906355
+      "break_even_grid_interp": "",
+      "best_relative": 1.2056315320804132,
+      "floor_relative_macs_free": 1.2056315320804132
     },
     {
       "workload": "bcast_ks",
@@ -52,35 +57,39 @@
       "model": "nccl",
       "variant": "F5 streaming, half step latency",
       "break_even_gpu_eq": "never (in 0.1-100x)",
-      "best_relative": 1.0695834215198226,
-      "floor_relative_macs_free": 1.0695834215198226
+      "break_even_grid_interp": "",
+      "best_relative": 1.0758476818371703,
+      "floor_relative_macs_free": 1.0758476818371703
     },
     {
       "workload": "bcast_ks",
       "P": 4,
       "model": "alpha_beta",
       "variant": "F5 store-forward",
-      "break_even_gpu_eq": 3.167722486216927,
-      "best_relative": 0.8043563490869514,
-      "floor_relative_macs_free": 0.7985943749449238
+      "break_even_gpu_eq": 2.8848996121441965,
+      "break_even_grid_interp": 3.1950280678450027,
+      "best_relative": 0.8114797452962151,
+      "floor_relative_macs_free": 0.8058812577210557
     },
     {
       "workload": "bcast_ks",
       "P": 4,
       "model": "alpha_beta",
       "variant": "F5 streaming",
-      "break_even_gpu_eq": 1.324300391894886,
-      "best_relative": 0.745436408425567,
-      "floor_relative_macs_free": 0.745436408425567
+      "break_even_gpu_eq": 1.2417002066746674,
+      "break_even_grid_interp": 1.309795524666407,
+      "best_relative": 0.7529911360612066,
+      "floor_relative_macs_free": 0.7529911360612066
     },
     {
       "workload": "bcast_ks",
       "P": 4,
       "model": "alpha_beta",
       "variant": "F5 streaming, half step latency",
-      "break_even_gpu_eq": 1.2322010761734103,
-      "best_relative": 0.715466889167486,
-      "floor_relative_macs_free": 0.715466889167486
+      "break_even_gpu_eq": 1.1647592100740856,
+      "break_even_grid_interp": 1.2165977135369814,
+      "best_relative": 0.7231726229871612,
+      "floor_relative_macs_free": 0.7231726229871612
     },
     {
       "workload": "bcast_ks",
@@ -88,107 +97,119 @@
       "model": "nccl",
       "variant": "F5 store-forward",
       "break_even_gpu_eq": "never (in 0.1-100x)",
-      "best_relative": 1.0307721745089142,
-      "floor_relative_macs_free": 1.0257542546344078
+      "break_even_grid_interp": "",
+      "best_relative": 1.0359855912743878,
+      "floor_relative_macs_free": 1.0311068723025676
     },
     {
       "workload": "bcast_ks",
       "P": 4,
       "model": "nccl",
       "variant": "F5 streaming",
-      "break_even_gpu_eq": 1.8556703610891383,
-      "best_relative": 0.9631959119037027,
-      "floor_relative_macs_free": 0.9631959119037027
+      "break_even_gpu_eq": 1.7981290707167101,
+      "break_even_grid_interp": 1.8561388476301826,
+      "best_relative": 0.9688232147811944,
+      "floor_relative_macs_free": 0.9688232147811944
     },
     {
       "workload": "bcast_ks",
       "P": 4,
       "model": "nccl",
       "variant": "F5 streaming, half step latency",
-      "break_even_gpu_eq": 1.2203810637726409,
-      "best_relative": 0.8114546306194615,
-      "floor_relative_macs_free": 0.8114546306194615
+      "break_even_gpu_eq": 1.155140908363078,
+      "break_even_grid_interp": 1.2058032089269983,
+      "best_relative": 0.817748208909543,
+      "floor_relative_macs_free": 0.817748208909543
     },
     {
       "workload": "bcast_ks",
       "P": 8,
       "model": "alpha_beta",
       "variant": "F5 store-forward",
-      "break_even_gpu_eq": 1.8563675534993604,
-      "best_relative": 0.6418015863057632,
-      "floor_relative_macs_free": 0.6352161922692596
+      "break_even_gpu_eq": 1.7950887530783692,
+      "break_even_grid_interp": 1.8478811998079243,
+      "best_relative": 0.6514946734588387,
+      "floor_relative_macs_free": 0.6451262425280097
     },
     {
       "workload": "bcast_ks",
       "P": 8,
       "model": "alpha_beta",
       "variant": "F5 streaming",
-      "break_even_gpu_eq": 1.3362449159298535,
-      "best_relative": 0.6033914002986754,
-      "floor_relative_macs_free": 0.6033914002986754
+      "break_even_gpu_eq": 1.2501338059192482,
+      "break_even_grid_interp": 1.319678887389234,
+      "best_relative": 0.6136108265806878,
+      "floor_relative_macs_free": 0.6136108265806878
     },
     {
       "workload": "bcast_ks",
       "P": 8,
       "model": "alpha_beta",
       "variant": "F5 streaming, half step latency",
-      "break_even_gpu_eq": 1.2433149106631871,
-      "best_relative": 0.5691390609902588,
-      "floor_relative_macs_free": 0.5691390609902588
+      "break_even_gpu_eq": 1.1721742188389055,
+      "break_even_grid_interp": 1.2257778307875038,
+      "best_relative": 0.5796914620339746,
+      "floor_relative_macs_free": 0.5796914620339746
     },
     {
       "workload": "bcast_ks",
       "P": 8,
       "model": "nccl",
       "variant": "F5 store-forward",
-      "break_even_gpu_eq": 2.632146770872075,
-      "best_relative": 0.795701422212108,
-      "floor_relative_macs_free": 0.7905965324516729
+      "break_even_gpu_eq": 2.4394392195753998,
+      "break_even_grid_interp": 2.6333078469360762,
+      "best_relative": 0.8020695137097058,
+      "floor_relative_macs_free": 0.797121997449418
     },
     {
       "workload": "bcast_ks",
       "P": 8,
       "model": "nccl",
       "variant": "F5 streaming",
-      "break_even_gpu_eq": 1.452867582948467,
-      "best_relative": 0.7572591759200994,
-      "floor_relative_macs_free": 0.7572591759200994
+      "break_even_gpu_eq": 1.3548859232527195,
+      "break_even_grid_interp": 1.4377411489384269,
+      "best_relative": 0.7640364126838234,
+      "floor_relative_macs_free": 0.7640364126838234
     },
     {
       "workload": "bcast_ks",
       "P": 8,
       "model": "nccl",
       "variant": "F5 streaming, half step latency",
-      "break_even_gpu_eq": 0.977485516997829,
-      "best_relative": 0.6028879359569557,
-      "floor_relative_macs_free": 0.6028879359569557
+      "break_even_gpu_eq": 0.9544888785678919,
+      "break_even_grid_interp": 0.9675041423099289,
+      "best_relative": 0.6108310215985003,
+      "floor_relative_macs_free": 0.6108310215985003
     },
     {
       "workload": "bootstrap",
       "P": 8,
       "model": "alpha_beta",
       "variant": "F5 store-forward",
-      "break_even_gpu_eq": 4.699996988547876,
-      "best_relative": 0.9441837348515781,
-      "floor_relative_macs_free": 0.942315967780315
+      "break_even_gpu_eq": 7.738833299445468,
+      "break_even_grid_interp": 8.556765320408312,
+      "best_relative": 0.9759037535221872,
+      "floor_relative_macs_free": 0.9741151492504267
     },
     {
       "workload": "bootstrap",
       "P": 8,
       "model": "alpha_beta",
       "variant": "F5 streaming",
-      "break_even_gpu_eq": 1.6838597016210843,
-      "best_relative": 0.9192825869664247,
-      "floor_relative_macs_free": 0.9192825869664247
+      "break_even_gpu_eq": 1.8289716526596822,
+      "break_even_grid_interp": 1.9285584362377428,
+      "best_relative": 0.9463687402637281,
+      "floor_relative_macs_free": 0.9463687402637281
     },
     {
       "workload": "bootstrap",
       "P": 8,
       "model": "alpha_beta",
       "variant": "F5 streaming, half step latency",
-      "break_even_gpu_eq": 1.540879137324473,
-      "best_relative": 0.8989422046637894,
-      "floor_relative_macs_free": 0.8989422046637894
+      "break_even_gpu_eq": 1.5152421199974637,
+      "break_even_grid_interp": 1.6829274124140146,
+      "best_relative": 0.9264523072756994,
+      "floor_relative_macs_free": 0.9264523072756994
     },
     {
       "workload": "bootstrap",
@@ -196,8 +217,9 @@
       "model": "nccl",
       "variant": "F5 store-forward",
       "break_even_gpu_eq": "never (in 0.1-100x)",
-      "best_relative": 1.2122756967235795,
-      "floor_relative_macs_free": 1.2104600644089305
+      "break_even_grid_interp": "",
+      "best_relative": 1.285617002540912,
+      "floor_relative_macs_free": 1.2838343316117227
     },
     {
       "workload": "bootstrap",
@@ -205,17 +227,19 @@
       "model": "nccl",
       "variant": "F5 streaming",
       "break_even_gpu_eq": "never (in 0.1-100x)",
-      "best_relative": 1.1835637945272772,
-      "floor_relative_macs_free": 1.1835637945272772
+      "break_even_grid_interp": "",
+      "best_relative": 1.2523218149989357,
+      "floor_relative_macs_free": 1.2523218149989357
     },
     {
       "workload": "bootstrap",
       "P": 8,
       "model": "nccl",
       "variant": "F5 streaming, half step latency",
-      "break_even_gpu_eq": 2.331639150423669,
-      "best_relative": 0.9831542018720061,
-      "floor_relative_macs_free": 0.9831542018720061
+      "break_even_gpu_eq": "never (in 0.1-100x)",
+      "break_even_grid_interp": "",
+      "best_relative": 1.0494075679736874,
+      "floor_relative_macs_free": 1.0494075679736874
     },
     {
       "workload": "hoisted4",
@@ -223,8 +247,9 @@
       "model": "alpha_beta",
       "variant": "F5 store-forward",
       "break_even_gpu_eq": "never (in 0.1-100x)",
-      "best_relative": 1.082948981369975,
-      "floor_relative_macs_free": 1.0790695166636706
+      "break_even_grid_interp": "",
+      "best_relative": 1.0918334282863695,
+      "floor_relative_macs_free": 1.0880398488436074
     },
     {
       "workload": "hoisted4",
@@ -232,17 +257,19 @@
       "model": "alpha_beta",
       "variant": "F5 streaming",
       "break_even_gpu_eq": "never (in 0.1-100x)",
-      "best_relative": 1.0095380132355927,
-      "floor_relative_macs_free": 1.0095380132355927
+      "break_even_grid_interp": "",
+      "best_relative": 1.018414755421845,
+      "floor_relative_macs_free": 1.018414755421845
     },
     {
       "workload": "hoisted4",
       "P": 2,
       "model": "alpha_beta",
       "variant": "F5 streaming, half step latency",
-      "break_even_gpu_eq": 1.830534453030775,
-      "best_relative": 0.9844396372331196,
-      "floor_relative_macs_free": 0.9844396372331196
+      "break_even_gpu_eq": 1.3884254420524174,
+      "break_even_grid_interp": 1.91917446717433,
+      "best_relative": 0.9932825967922785,
+      "floor_relative_macs_free": 0.9932825967922785
     },
     {
       "workload": "hoisted4",
@@ -250,8 +277,9 @@
       "model": "nccl",
       "variant": "F5 store-forward",
       "break_even_gpu_eq": "never (in 0.1-100x)",
-      "best_relative": 1.417745298516566,
-      "floor_relative_macs_free": 1.4139325961161442
+      "break_even_grid_interp": "",
+      "best_relative": 1.4269195226819114,
+      "floor_relative_macs_free": 1.4231913138912864
     },
     {
       "workload": "hoisted4",
@@ -259,8 +287,9 @@
       "model": "nccl",
       "variant": "F5 streaming",
       "break_even_gpu_eq": "never (in 0.1-100x)",
-      "best_relative": 1.321588521068332,
-      "floor_relative_macs_free": 1.321588521068332
+      "break_even_grid_interp": "",
+      "best_relative": 1.330725084791774,
+      "floor_relative_macs_free": 1.330725084791774
     },
     {
       "workload": "hoisted4",
@@ -268,35 +297,39 @@
       "model": "nccl",
       "variant": "F5 streaming, half step latency",
       "break_even_gpu_eq": "never (in 0.1-100x)",
-      "best_relative": 1.1781789037272536,
-      "floor_relative_macs_free": 1.1781789037272536
+      "break_even_grid_interp": "",
+      "best_relative": 1.187125763175657,
+      "floor_relative_macs_free": 1.187125763175657
     },
     {
       "workload": "hoisted4",
       "P": 4,
       "model": "alpha_beta",
       "variant": "F5 store-forward",
-      "break_even_gpu_eq": 9.03858747494272,
-      "best_relative": 0.9449092777192999,
-      "floor_relative_macs_free": 0.9396432703230926
+      "break_even_gpu_eq": 10.300137340505803,
+      "break_even_grid_interp": 10.41204495427421,
+      "best_relative": 0.9555082329461136,
+      "floor_relative_macs_free": 0.9504009978918438
     },
     {
       "workload": "hoisted4",
       "P": 4,
       "model": "alpha_beta",
       "variant": "F5 streaming",
-      "break_even_gpu_eq": 1.839547643904248,
-      "best_relative": 0.8878472775091983,
-      "floor_relative_macs_free": 0.8878472775091983
+      "break_even_gpu_eq": 1.8065165217730328,
+      "break_even_grid_interp": 1.8569557358892819,
+      "best_relative": 0.8989602426279599,
+      "floor_relative_macs_free": 0.8989602426279599
     },
     {
       "workload": "hoisted4",
       "P": 4,
       "model": "alpha_beta",
       "variant": "F5 streaming, half step latency",
-      "break_even_gpu_eq": 1.6817934239574321,
-      "best_relative": 0.8537785995683921,
-      "floor_relative_macs_free": 0.8537785995683921
+      "break_even_gpu_eq": 1.6135592806210917,
+      "break_even_grid_interp": 1.6940581393837217,
+      "best_relative": 0.8651252212506494,
+      "floor_relative_macs_free": 0.8651252212506494
     },
     {
       "workload": "hoisted4",
@@ -304,8 +337,9 @@
       "model": "nccl",
       "variant": "F5 store-forward",
       "break_even_gpu_eq": "never (in 0.1-100x)",
-      "best_relative": 1.2698015369914228,
-      "floor_relative_macs_free": 1.2648681590994921
+      "break_even_grid_interp": "",
+      "best_relative": 1.2776469108085347,
+      "floor_relative_macs_free": 1.2728602026721176
     },
     {
       "workload": "hoisted4",
@@ -313,8 +347,9 @@
       "model": "nccl",
       "variant": "F5 streaming",
       "break_even_gpu_eq": "never (in 0.1-100x)",
-      "best_relative": 1.1992953519512923,
-      "floor_relative_macs_free": 1.1992953519512923
+      "break_even_grid_interp": "",
+      "best_relative": 1.207708895526689,
+      "floor_relative_macs_free": 1.207708895526689
     },
     {
       "workload": "hoisted4",
@@ -322,35 +357,39 @@
       "model": "nccl",
       "variant": "F5 streaming, half step latency",
       "break_even_gpu_eq": "never (in 0.1-100x)",
-      "best_relative": 1.0137330495795263,
-      "floor_relative_macs_free": 1.0137330495795263
+      "break_even_grid_interp": "",
+      "best_relative": 1.023339381970372,
+      "floor_relative_macs_free": 1.023339381970372
     },
     {
       "workload": "hoisted4",
       "P": 8,
       "model": "alpha_beta",
       "variant": "F5 store-forward",
-      "break_even_gpu_eq": 3.5918052479478595,
-      "best_relative": 0.8128566992863226,
-      "floor_relative_macs_free": 0.8065850108298056
+      "break_even_gpu_eq": 3.37413394731446,
+      "break_even_grid_interp": 3.7251549396565484,
+      "best_relative": 0.8268120247574554,
+      "floor_relative_macs_free": 0.8207661638227451
     },
     {
       "workload": "hoisted4",
       "P": 8,
       "model": "alpha_beta",
       "variant": "F5 streaming",
-      "break_even_gpu_eq": 1.8809183032688432,
-      "best_relative": 0.7750547412593886,
-      "floor_relative_macs_free": 0.7750547412593886
+      "break_even_gpu_eq": 1.8587698441741378,
+      "break_even_grid_interp": 1.8973375918536581,
+      "best_relative": 0.7896412503055017,
+      "floor_relative_macs_free": 0.7896412503055017
     },
     {
       "workload": "hoisted4",
       "P": 8,
       "model": "alpha_beta",
       "variant": "F5 streaming, half step latency",
-      "break_even_gpu_eq": 1.7196162567036892,
-      "best_relative": 0.7344797632743497,
-      "floor_relative_macs_free": 0.7344797632743497
+      "break_even_gpu_eq": 1.6550418244950689,
+      "break_even_grid_interp": 1.7308975806572697,
+      "best_relative": 0.7495879079790764,
+      "floor_relative_macs_free": 0.7495879079790764
     },
     {
       "workload": "hoisted4",
@@ -358,8 +397,9 @@
       "model": "nccl",
       "variant": "F5 store-forward",
       "break_even_gpu_eq": "never (in 0.1-100x)",
-      "best_relative": 1.1038354169674887,
-      "floor_relative_macs_free": 1.0983214590513626
+      "break_even_grid_interp": "",
+      "best_relative": 1.112829774811598,
+      "floor_relative_macs_free": 1.107506091499402
     },
     {
       "workload": "hoisted4",
@@ -367,17 +407,19 @@
       "model": "nccl",
       "variant": "F5 streaming",
       "break_even_gpu_eq": "never (in 0.1-100x)",
-      "best_relative": 1.0608614462832795,
-      "floor_relative_macs_free": 1.0608614462832795
+      "break_even_grid_interp": "",
+      "best_relative": 1.0704701422957201,
+      "floor_relative_macs_free": 1.0704701422957201
     },
     {
       "workload": "hoisted4",
       "P": 8,
       "model": "nccl",
       "variant": "F5 streaming, half step latency",
-      "break_even_gpu_eq": 1.954346380775018,
-      "best_relative": 0.8534614156123971,
-      "floor_relative_macs_free": 0.8534614156123971
+      "break_even_gpu_eq": 1.9618693974857613,
+      "break_even_grid_interp": 1.9732200363189132,
+      "best_relative": 0.8654179697744772,
+      "floor_relative_macs_free": 0.8654179697744772
     }
   ],
   "bytes": [

@@ -1,0 +1,6 @@
+collective,group_size,cerium_calls,cerium_MiB,cerium_padding,ours_calls,ours_MiB,ours_padding,ours_pre_e4_calls,ours_pre_e4_MiB,ours_pre_e4_padding
+allgather,4,38,260.0,0.1231,38,260.0,0.1231,50,260.0,0.1231
+allgather,8,8,56.0,0.3438,8,56.0,0.3438,10,100.0,0.1875
+allreduce,8,6,51.0,0.0,6,51.0,0.0,1,5.5,0.0
+reducescatter,8,8,92.0,0.1087,8,92.0,0.1087,8,142.0,0.1021
+total,,60,459.0,0.1334,60,459.0,0.1334,69,507.5,0.1286

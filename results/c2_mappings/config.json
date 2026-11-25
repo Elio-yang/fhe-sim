@@ -1,10 +1,10 @@
 {
   "experiment": "c2_mappings",
-  "git": "1dea460d2bb096495b01c6cb952c31fe1257f94a",
+  "git": "f061768be6b098329867a9467075860d214ef859",
   "calibration": {
     "gpu_preset": "<gpu>_cerium",
-    "kernel_fixed_us": 4.274,
-    "scale": 1.560775155506923,
+    "kernel_fixed_us": 4.631,
+    "scale": 1.5982469359699063,
     "fit_on_ms": {
       "1": 14.5,
       "8": 7.5

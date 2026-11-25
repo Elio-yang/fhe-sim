@@ -1,8 +1,15 @@
 {
   "experiment": "e5_switch_ladder",
-  "git": "b3ed2542fc0bfe7fc1bedab8550ae0168d65d86a",
-  "calibration_scale": 1.560775155506923,
-  "calibration_target_ms": 14.5,
+  "git": "f061768be6b098329867a9467075860d214ef859",
+  "calibration": {
+    "gpu_preset": "<gpu>_cerium",
+    "kernel_fixed_us": 4.631,
+    "scale": 1.5982469359699063,
+    "fit_on_ms": {
+      "1": 14.5,
+      "8": 7.5
+    }
+  },
   "command": "python -m experiments.e5_switch_ladder",
   "baseline": "cerium_as_implemented",
   "P": 8,

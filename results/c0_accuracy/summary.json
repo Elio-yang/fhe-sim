@@ -1,9 +1,9 @@
 {
   "experiment": "c0_accuracy",
   "calibration": {
-    "kernel_fixed_us": 4.274432333522782,
+    "kernel_fixed_us": 4.630916188789342,
     "launch_per": "event",
-    "scale": 1.5608142256146844,
+    "scale": 1.5982389264703774,
     "fit_on": [
       1,
       8
@@ -14,112 +14,112 @@
     ]
   },
   "M1_errors_pct": {
-    "1": -8.881784197001252e-14,
-    "2": -3.4483640324803,
-    "4": -1.583334721559737,
-    "8": -3.7125857943465235e-11
+    "1": -1.2212453270876722e-13,
+    "2": -1.5337469432398443,
+    "4": -0.019762768924869167,
+    "8": 2.4202861936828413e-12
   },
   "fitted": {
-    "M1": 4.274432333522782,
-    "M1k": 3.114650675766825,
-    "M2": 9.928703938930994,
-    "M3": 2.4556766690689074,
-    "M4": 37.74811126950226
+    "M1": 4.630916188789342,
+    "M1k": 3.3556148339685024,
+    "M2": 10.937781116721453,
+    "M3": 2.734676510393456,
+    "M4": 43.936314605707594
   },
   "max_abs_heldout_err_pct": {
-    "baseline": 22.145558611465788,
-    "M1": 3.4483640324803,
-    "M1k": 3.3650737098024797,
-    "M2": 6.095432277166612,
-    "M3": 6.774630788446611,
-    "M4": 2.9436790851183114
+    "baseline": 24.018518651198463,
+    "M1": 1.5337469432398443,
+    "M1k": 1.5448089388140573,
+    "M2": 4.746234913345926,
+    "M3": 3.8737858839399175,
+    "M4": 3.6793533808733514
   },
   "plausibility": {
-    "fixed_share_P1": 0.19839261796281618,
-    "events_per_gpu_P1": 673,
-    "fixed_share_P8": 0.29636064179101307,
+    "fixed_share_P1": 0.21685462704744604,
+    "events_per_gpu_P1": 679,
+    "fixed_share_P8": 0.32478158870710494,
     "cerium_graph_gain_us_per_kernel": 2.1504237288135597,
     "note": "kernel_fixed_us is per fused event (Cerium-like kernel group); graphs already removed about 2.1 us per kernel in Cerium, so this is the cost that remains (graph node gap, small-grid ramp/tail)."
   },
   "ladder_heldout": [
     {
       "mechanism": "M1",
-      "theta": 4.274432333522782,
+      "theta": 4.630916188789342,
       "step": "single stream",
-      "ms": 9.907510664910646,
-      "speedup_vs_1gpu": 1.463536148525637,
+      "ms": 9.07475406820291,
+      "speedup_vs_1gpu": 1.597839444575875,
       "cerium_speedup_vs_1gpu": 0.8333333333333334
     },
     {
       "mechanism": "M1",
-      "theta": 4.274432333522782,
+      "theta": 4.630916188789342,
       "step": "+2 EvalMod streams",
-      "ms": 7.513869558337032,
-      "speedup_vs_1gpu": 1.929764668846492,
+      "ms": 7.606407631853764,
+      "speedup_vs_1gpu": 1.9062875278045273,
       "cerium_speedup_vs_1gpu": 1.45
     },
     {
       "mechanism": "M1k",
-      "theta": 3.114650675766825,
+      "theta": 3.3556148339685024,
       "step": "single stream",
-      "ms": 9.819529228389497,
-      "speedup_vs_1gpu": 1.4766492020899202,
+      "ms": 9.042067040041834,
+      "speedup_vs_1gpu": 1.6036156263593588,
       "cerium_speedup_vs_1gpu": 0.8333333333333334
     },
     {
       "mechanism": "M1k",
-      "theta": 3.114650675766825,
+      "theta": 3.3556148339685024,
       "step": "+2 EvalMod streams",
-      "ms": 7.513933991344406,
-      "speedup_vs_1gpu": 1.9297481208516225,
+      "ms": 7.60700606392073,
+      "speedup_vs_1gpu": 1.9061375629463544,
       "cerium_speedup_vs_1gpu": 1.45
     },
     {
       "mechanism": "M2",
-      "theta": 9.928703938930994,
+      "theta": 10.937781116721453,
       "step": "single stream",
-      "ms": 9.936655470481572,
-      "speedup_vs_1gpu": 1.4592435093552931,
+      "ms": 9.310912381917078,
+      "speedup_vs_1gpu": 1.5573124743565154,
       "cerium_speedup_vs_1gpu": 0.8333333333333334
     },
     {
       "mechanism": "M2",
-      "theta": 9.928703938930994,
+      "theta": 10.937781116721453,
       "step": "+2 EvalMod streams",
-      "ms": 7.513984651547617,
-      "speedup_vs_1gpu": 1.929735110253853,
+      "ms": 7.607373745905713,
+      "speedup_vs_1gpu": 1.9060454349050349,
       "cerium_speedup_vs_1gpu": 1.45
     },
     {
       "mechanism": "M3",
-      "theta": 2.4556766690689074,
+      "theta": 2.734676510393456,
       "step": "single stream",
-      "ms": 10.05132047120938,
-      "speedup_vs_1gpu": 1.4425965266487373,
+      "ms": 8.505046544205557,
+      "speedup_vs_1gpu": 1.704870152636469,
       "cerium_speedup_vs_1gpu": 0.8333333333333334
     },
     {
       "mechanism": "M3",
-      "theta": 2.4556766690689074,
+      "theta": 2.734676510393456,
       "step": "+2 EvalMod streams",
-      "ms": 7.512826905794141,
-      "speedup_vs_1gpu": 1.9300324873473553,
+      "ms": 7.620796047366956,
+      "speedup_vs_1gpu": 1.9026883687577314,
       "cerium_speedup_vs_1gpu": 1.45
     },
     {
       "mechanism": "M4",
-      "theta": 37.74811126950226,
+      "theta": 43.936314605707594,
       "step": "single stream",
-      "ms": 10.110290116873722,
-      "speedup_vs_1gpu": 1.4341823857062226,
+      "ms": 8.420807710243816,
+      "speedup_vs_1gpu": 1.721925081172548,
       "cerium_speedup_vs_1gpu": 0.8333333333333334
     },
     {
       "mechanism": "M4",
-      "theta": 37.74811126950226,
+      "theta": 43.936314605707594,
       "step": "+2 EvalMod streams",
-      "ms": 7.512826905787,
-      "speedup_vs_1gpu": 1.9300324873491899,
+      "ms": 7.595752477728812,
+      "speedup_vs_1gpu": 1.9089616259238098,
       "cerium_speedup_vs_1gpu": 1.45
     }
   ]

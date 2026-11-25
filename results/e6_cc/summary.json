@@ -1,25 +1,25 @@
 {
   "experiment": "e6_cc",
   "CC off": {
-    "bootstrap_ms_p8": 7.499809754156466,
+    "bootstrap_ms_p8": 7.500036547966205,
     "bootstrap_slowdown": 1.0,
     "allreduce_busbw_ratio": 1.0,
     "allreduce_ring_busbw_ratio": 1.0
   },
   "CC on": {
-    "bootstrap_ms_p8": 7.7718291948916605,
-    "bootstrap_slowdown": 1.0362701787981272,
+    "bootstrap_ms_p8": 8.104073735985134,
+    "bootstrap_slowdown": 1.0805378992696677,
     "allreduce_busbw_ratio": 0.6109636221599547,
     "allreduce_ring_busbw_ratio": 0.8516378377060242
   },
   "CC on, NVLS kept (what-if)": {
-    "bootstrap_ms_p8": 7.609811139105945,
-    "bootstrap_slowdown": 1.014667223377035,
+    "bootstrap_ms_p8": 7.604575087826574,
+    "bootstrap_slowdown": 1.0139384040586732,
     "allreduce_busbw_ratio": 0.8510531001854633,
     "allreduce_ring_busbw_ratio": 0.8516378377060242
   },
   "CC on, FHE flows exempt (what-if)": {
-    "bootstrap_ms_p8": 7.499809754156466,
+    "bootstrap_ms_p8": 7.500036547966205,
     "bootstrap_slowdown": 1.0,
     "allreduce_busbw_ratio": 1.0,
     "allreduce_ring_busbw_ratio": 1.0
