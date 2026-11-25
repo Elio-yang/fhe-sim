@@ -700,6 +700,8 @@ def agg_ks(
     out_layout = tr.layout(L - r_lv, P)
     if cp.switch_accumulate and P > 1:
         return _agg_ks_f7(tr, ct, giant_steps, r_lv, K, layout, digits, out_layout)
+    if cp.agg_restructured and P > 1:
+        return _agg_ks_restructured(tr, ct, giant_steps, r_lv, K, layout, digits)
 
     with tr.scope("agg_ks"):
         partial = {}
@@ -742,6 +744,49 @@ def agg_ks(
             )
         ready = {r: done if P > 1 else partial[r] for r in range(P)}
     return MgCiphertext(L - r_lv, ct.group, ready, ct1_full=merge_ct1 and P > 1)
+
+
+def _agg_ks_restructured(tr, ct, giant_steps, r_lv, K, layout, digits):
+    """F7's GPU-only attribution baseline: per GPU as before up to Pmu; then one
+    ReduceScatter of the (L + K)-limb partials of both polynomials (each GPU gets
+    its round-robin share of the sum), one AllGather of the K + r extension limbs of
+    both polynomials, and each GPU ModDowns only its own output limbs. It removes
+    the replicated ModDown like F7, at the cost of a second collective."""
+    L, P = ct.level, ct.P
+    ext = K + r_lv
+    full = tr.layout(L + K, P)
+    rs_limbs = full.rank_limbs()
+    ext_ids = set(range(L - r_lv, L + K))  # the extension limbs (incl. rescaled)
+    ag_limbs = [tuple(i for i in rs_limbs[r] if i in ext_ids) for r in range(P)]
+    own_out = [len(tr.layout(L - r_lv, P).limbs_of(r)) for r in range(P)]
+    with tr.scope("agg_ks_restructured"):
+        partial = {}
+        for r, g in enumerate(ct.group):
+            nown = len(layout.limbs_of(r))
+            sizes = [len(d) for d in digits[r]]
+            targets = [L - s + K for s in sizes]
+            deps = ct.deps(r)
+            for j in range(giant_steps):
+                deps = (_automorph(tr, g, nown, 2, 1 if j else 0, deps),)
+                deps = (_intt(tr, g, nown, 1, deps),)
+                deps = (_mod_up(tr, g, sizes, targets, rd=nown, deps=deps),)
+                deps = (_key_mult(tr, g, len(sizes), L + K, j > 0, deps),)
+            partial[r] = (_pmul(tr, g, L + K, 1, deps),)
+        rs = tr.comm(
+            Collective.REDUCESCATTER,
+            ct.group,
+            [rs_limbs] * 2,
+            Origin.AGG_KS,
+            deps=[i for r in range(P) for i in partial[r]],
+        )
+        ag = tr.comm(
+            Collective.ALLGATHER, ct.group, [ag_limbs] * 2, Origin.AGG_KS, deps=rs
+        )
+        ready = {
+            r: (_mod_down(tr, g, ext, own_out[r], 2, ag),)
+            for r, g in enumerate(ct.group)
+        }
+    return MgCiphertext(L - r_lv, ct.group, ready)
 
 
 def _agg_ks_f7(tr, ct, giant_steps, r_lv, K, layout, digits, out_layout):

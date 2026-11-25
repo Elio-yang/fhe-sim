@@ -87,6 +87,10 @@ class CeriumParams:
     switch_rescale: bool = False
     switch_accumulate: bool = False
     switch_accumulate_stream: bool = False
+    # F7's attribution baseline (GPU only, no switch): the aggregation key switch
+    # ReduceScatters its (L + K)-limb partials, AllGathers the K (+ r) extension
+    # limbs, and each GPU ModDowns only its own limbs (system.cerium).
+    agg_restructured: bool = False
 
     def __post_init__(self):
         if self.P < 1:

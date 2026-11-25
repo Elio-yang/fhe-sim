@@ -7,6 +7,9 @@
   sums the (L + K)-limb partials before ModDown, so each GPU ModDowns only its own
   limbs (no replicated ModDown, no ReduceScatter); F7 stream sends every giant
   step's partial as soon as it is produced;
+- F7's attribution baseline, GPU only: the aggregation key switch ReduceScatters
+  its (L + K)-limb partials, AllGathers the K extension limbs and ModDowns only its
+  own limbs (no replicated ModDown, no switch, two collectives);
 - F8 bound: chosen GPU kernels run elsewhere for free (GpuModel.offload_kinds),
   with no data movement: an upper bound on what any in-switch placement of them
   could buy. "BConv kernels": ModUp and ModDown; "+ key mult": also the
@@ -62,6 +65,7 @@ SWITCH_VARIANTS = [  # (label, switch features) run at every MAC rate
 ]
 FIXED_VARIANTS = [  # (label, config sets) with no switch MAC rate
     ("F1-F4", {"system.switch": F14}),
+    ("agg KS: RS(L+K) + AG(K), no switch", {"cerium": {"agg_restructured": True}}),
     ("F8 bound: BConv kernels", {"offload": ("mod_up", "mod_down")}),
     ("F8 bound: + key mult", {"offload": ("mod_up", "mod_down", "key_mult")}),
 ]
@@ -73,8 +77,10 @@ def gpu_eq():
     return gpu_equivalent_rate(gpu)
 
 
-def cfg(model, P=8, switch=None, rate=None, offload=None):
+def cfg(model, P=8, switch=None, rate=None, offload=None, cerium=None):
     sets = {"system.gpus": P, "system.net.latency_model": model}
+    if cerium:
+        sets["system.cerium"] = cerium
     if switch:
         sets["system.switch"] = switch
     if rate is not None:
@@ -104,7 +110,10 @@ def rows_for(app, rates=RATES):
             res = run_app(
                 app,
                 cfg(
-                    model, switch=sets.get("system.switch"), offload=sets.get("offload")
+                    model,
+                    switch=sets.get("system.switch"),
+                    offload=sets.get("offload"),
+                    cerium=sets.get("cerium"),
                 ),
             )
             out.append(

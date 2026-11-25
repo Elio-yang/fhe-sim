@@ -4,6 +4,33 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 03:28  G2 (follow-up)  F7 attribution baseline (GPU-only restructured aggregation KS)  [done; results follow]
+- Implemented (fhe-sim request): CeriumParams.agg_restructured (system.cerium), F7's
+  GPU-only counterpart.
+  - After the per-GPU giant steps and Pmu: one ReduceScatter of the (L + K)-limb
+    partials of both polynomials, one AllGather of the K (+ r) extension limbs,
+    then each GPU ModDowns only its own limbs.
+  - Like F7 it removes the replicated ModDown; unlike F7 it needs two collectives
+    and no switch.
+  - E10 gains the row "agg KS: RS(L+K) + AG(K), no switch" for the bootstrap and
+    the suite, under both models.
+- Files:
+  - simfhe/multigpu/{lowering,cerium_params}.py
+  - experiments/e10_switch_whatifs.py
+  - tests/test_switch_bconv.py (RS + AG, no switch op, ModDown limbs = L, AG =
+    2K real limbs)
+- Tests: pytest: 343 passed, 1 skipped.
+- Experiments (scratch), time vs as implemented, alpha_beta / nccl:
+  - bootstrap P = 8: restructured 0.998 / 1.023 vs F7 0.964 / 0.963;
+  - LinTrans: 0.989 / 1.024 vs F7 0.946 / 0.945.
+  - The GPU-only restructuring gains almost nothing, and loses under NCCL
+    latencies (the extra AllGather). F7's gain comes from the switch doing the sum
+    and the special-limb broadcast in one switch op. The framing "pays when it
+    replaces a collective" stands.
+- Report-ready: yes, once E10 is regenerated.
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: D (packet level), then E.
+
 ## 2026-11-25 03:18  G2  In-switch what-ifs: F6 rescale assist, F7 accumulators, F8 offload bound  [done; results follow]
 - Implemented (what-ifs; sweeps only, as specified):
   - F6 (SwitchFeatures.F6 -> CeriumParams.switch_rescale): rescale lowered via the

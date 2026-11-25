@@ -232,3 +232,18 @@ def test_g2_flags_from_config_and_cc():
     )
     cp, net, gpu, sched = run.build(cfg)
     assert not cp.switch_accumulate
+
+
+def test_agg_restructured_baseline():
+    # F7's GPU-only baseline: one RS of the (L + K)-limb partials and one AG of the
+    # K extension limbs, then ModDown of own limbs only (L in all); no switch op.
+    from simfhe.multigpu.lowering import agg_ks
+
+    tr = Trace(CeriumParams(P=8, agg_restructured=True))
+    agg_ks(tr, tr.ciphertext(51), giant_steps=4)
+    kinds = [e.collective.value for e in tr.comm_events]
+    assert kinds == ["reducescatter", "allgather"] and not tr.switch_events
+    md = [e for e in tr.compute_events if e.kind == "mod_down"]
+    assert sum(e.limbs for e in md) == 51
+    ag = tr.comm_events[1]
+    assert sum(ag.real_limbs) == 2 * 7  # K = 7 extension limbs of both polys
