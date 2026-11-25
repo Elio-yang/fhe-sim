@@ -389,11 +389,11 @@ def switch_step(net: NetConfig, P: int):
     sensitivity knobs apply as for collectives."""
     fab = net.fabric
     if net.p4.scaleup:  # one P4 call; up / down at the aggregation bandwidth
-        # a group spanning servers goes through the ToR too (where = both): the
-        # NIC hop latency and the slowest dimension's bandwidth (first order)
         dims = fab.group_dims(P) if not fab.legacy_switch else ()
-        lat = net.p4.call_latency_us + sum(d.latency_us for d in dims[1:])
-        bw = net.p4.agg_GBps(min([fab.bus_bw_GBps] + [d.bw_GBps for d in dims]))
+        lat, bw = net.p4.call_latency_us, net.p4.agg_GBps(fab.bus_bw_GBps)
+        if len(dims) > 1:  # a group spanning servers: the ToR joins (P4Switch.span)
+            extra, bw = net.p4.span(dims, reduce=True)
+            lat += extra
     elif net.latency_model == NCCL:
         lat = NCCL_HW_LAT_NVLINK["nvls"]["simple"]
         bw = fab.bus_bw_GBps * fab.nvls_efficiency
@@ -477,6 +477,15 @@ def _time_with(event: CommEvent, alg: Algorithm, net: NetConfig, notes):
                 link_bw = net.p4.multicast_GBps(net.fabric.bus_bw_GBps)
             else:
                 link_bw = net.p4.agg_GBps(net.fabric.bus_bw_GBps, mod=net.switch.F3)
+            dims = net.fabric.group_dims(P) if not net.fabric.legacy_switch else ()
+            if len(dims) > 1:  # spanning servers: the ToR joins (P4Switch.span)
+                extra, span_bw = net.p4.span(
+                    dims, reduce=alg == Algorithm.SWITCH_REDUCE
+                )
+                if alg == Algorithm.SWITCH_REDUCE and net.switch.F3:
+                    span_bw /= net.p4.modadd_passes
+                lat += extra
+                link_bw = min(link_bw, span_bw)
         elif net.latency_model == NCCL:
             plain = volume(event, alg) if f4 else vol
             lat, link_bw = _nccl_model(alg, coll, P, S, steps, plain, net, notes)

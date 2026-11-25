@@ -108,6 +108,23 @@ class P4Switch:
             bw /= self.modadd_passes
         return min(bw, self.window_GBps())
 
+    def span(self, dims, reduce: bool):
+        """(extra latency us, per-GPU bandwidth GB/s) of one P4 call on a group that
+        spans several dimensions (servers): the ToR joins the call (an extra NIC
+        hop per higher dimension), and dimension i carries a GPU's data spread over
+        the NICs of the GPUs below it (the in-server switch aggregates or
+        replicates first), so it supports bw_i x (GPUs below i). First order."""
+        lat, bws, below = 0.0, [], 1
+        for i, d in enumerate(dims):
+            rate = (
+                self.agg_GBps(d.bw_GBps) if reduce else self.multicast_GBps(d.bw_GBps)
+            )
+            bws.append(rate * below)
+            if i >= 1:
+                lat += d.latency_us
+            below *= d.size
+        return lat, min(bws)
+
     def multicast_GBps(self, line_GBps: float) -> float:
         """Multicast bandwidth per port: full MTU packets at line rate (A4)."""
         return line_GBps * self.mtu_bytes / (self.mtu_bytes + self.header_bytes)

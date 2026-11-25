@@ -105,3 +105,12 @@ def test_p4_off_changes_nothing():
     tr = Trace(cp)
     bootstrap_cerium.bootstrap(tr)
     assert schedule(tr, net, gpu, sched).makespan == pytest.approx(7500.0, rel=1e-4)
+
+
+def test_a_call_spanning_servers_goes_through_the_nics():
+    # b200x16: the in-server switch aggregates first, so each NIC carries 1/8 of a
+    # GPU's data: per-GPU rate min(NVLink x 0.8, NIC x 0.8 x 8), + one NIC hop.
+    p4 = P4Switch(enabled=True, where="both")
+    lat, bw = p4.span(fabric("b200x16").group_dims(16), reduce=True)
+    assert lat == pytest.approx(5.0)
+    assert bw == pytest.approx(min(721.8 * 0.8, 50.0 * 0.8 * 8))

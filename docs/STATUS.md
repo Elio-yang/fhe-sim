@@ -15,18 +15,23 @@ first.
     staging copies). (d) reports p4_rel_ideal against it.
   - (a) gains a matched pair with the zero-copy, unserialized host stack: the
     idealized_switch baseline vs the main P4 configuration.
-  - (e) "both" turns on the main P4 features at both levels. A switch op on a
-    group spanning servers (F7 on 16 GPUs) now pays the NIC hop latency and the
-    slowest dimension's bandwidth (analytic.switch_step). This applies to P4
-    only; b200x8 is unchanged.
+  - (e) "both" turns on the main P4 features at both levels. A P4 call on a
+    group spanning servers (switch collectives and switch ops, e.g. F7 on 16
+    GPUs) pays one NIC hop per higher dimension. Its bandwidth is
+    P4Switch.span: the in-server switch aggregates or replicates first, so a
+    dimension carries a GPU's data spread over the NICs below it (b200x16: min(
+    NVLink x 0.8, NIC x 0.8 x 8)). First order; P4 only, b200x8 unchanged.
   - docs/p4/fhe_agg.p4: a mod flag. When P q < 2^32, the last contribution's
     packet goes straight to the multicast group with no recirculation; it
     recirculates only for F3.
 - Files:
   - experiments/e11_p4_switch.py
   - simfhe/netsim/analytic.py
+  - simfhe/netsim/p4.py
+  - tests/test_p4.py
   - docs/p4/fhe_agg.p4
-- Tests: pytest: 410 passed, 1 skipped.
+- Tests: pytest: 411 passed, 1 skipped (new: a spanning call's NIC-bound
+  bandwidth).
 - Report-ready: ready for review (results/e11_p4 regenerated in the next commit).
 - Commit: this entry's hash goes in the next entry.
 - Open issues / next: fhe-sim review.
