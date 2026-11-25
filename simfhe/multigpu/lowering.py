@@ -124,6 +124,20 @@ class Trace:
     def comm_events(self) -> List[CommEvent]:
         return [e for e in self.events if isinstance(e, CommEvent)]
 
+    @contextmanager
+    def repeat(self, n: int):
+        """Everything appended inside stands for ``n`` identical back-to-back
+        repetitions: each new event's count is multiplied by n (the scheduler runs an
+        event with count n for n times its duration, and metrics count its bytes n
+        times). Use it for repeated identical work, e.g. the 32 blocks of a model or
+        the per-head loop of a kernel, to keep traces small."""
+        start = len(self.events)
+        try:
+            yield
+        finally:
+            for e in self.events[start:]:
+                e.count *= n
+
     def ciphertext(self, level: int, group: Sequence[int] = None) -> MgCiphertext:
         """A fresh input ciphertext with no dependencies."""
         group = tuple(range(self.cp.P)) if group is None else tuple(group)

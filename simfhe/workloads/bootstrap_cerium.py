@@ -169,15 +169,27 @@ def evalmod(tr, x, streams=2, merge_next=False):
 
 
 def bootstrap(
-    tr, evalmod_streams=None, allreduce_merge="cross_partition", refresh_level=None
+    tr,
+    evalmod_streams=None,
+    allreduce_merge="cross_partition",
+    refresh_level=None,
+    ct=None,
+    group=None,
 ):
-    """One Cerium bootstrap on all of the trace's GPUs; returns the output ciphertext.
+    """One Cerium bootstrap; returns the output ciphertext.
 
+    By default a fresh input on all of the trace's GPUs. ``ct`` bootstraps a given
+    ciphertext (first mod-switched down to level 2, as Cerium does before ModRaise);
+    ``group`` runs it on a GPU sub-group (e.g. one stream of a transformer function).
+    ``refresh_level`` sets the output level (ModRaise to refresh_level + 33).
     Phases are scoped ModRaise, CTS (CTS.1-4), EvalMod (receive, stream0/1, reduce)
     and STC (STC.1-3).
     """
     cp = tr.cp
-    P = cp.P
+    if ct is not None:
+        group = ct.group
+    group = tuple(range(cp.P)) if group is None else tuple(group)
+    P = len(group)
     streams = cp.evalmod_streams if evalmod_streams is None else evalmod_streams
     refresh = REFRESH_LEVEL if refresh_level is None else refresh_level
     top = refresh + MODRAISE_EXTRA
@@ -188,7 +200,10 @@ def bootstrap(
     merge_ks = allreduce_merge == "all" and P > 1
     merge_exit = allreduce_merge in ("cross_partition", "all") and P > 1
 
-    ct = tr.ciphertext(INPUT_LEVEL)
+    if ct is None:
+        ct = tr.ciphertext(INPUT_LEVEL, group)
+    elif ct.level > INPUT_LEVEL:
+        ct = modswitch(ct, ct.level - INPUT_LEVEL)
     with tr.scope("ModRaise"):
         ct = modraise(tr, ct, top)
         ct = elementwise(tr, ct, "scalar_mult", mults=1)  # x * sf
