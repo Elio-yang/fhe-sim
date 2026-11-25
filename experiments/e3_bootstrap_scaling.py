@@ -5,8 +5,16 @@
 - (a) predicted vs Cerium Table 1 on B200; H100 and A100 rows use the same scale.
 - (b) per-GPU time breakdown (compute / exposed comm / wait / imbalance), P = 1..8.
 - (c) multi-GPU step ladder at P = 8, as far as our knobs reach Cerium's Fig. 13a:
-  single EvalMod stream, + 2 EvalMod streams, + AllReduce merge as implemented,
-  + AllReduce merge everywhere (what-if).
+  single EvalMod stream, + 2 EvalMod streams, + AllReduce merge at the EvalMod exit
+  only (what-if), + AllReduce merge at all six stage boundaries (as compiled, E4).
+- analysis.csv / analysis_cp.csv: the inputs of the paper's closed-form models, per
+  P (B200, nccl and alpha_beta): T = W + c_fix n + X with W the mean kernel work
+  time per GPU, c_fix n the mean fixed per-kernel time (n kernels per GPU) and X
+  the rest; the cap T(1) / (c_fix n); and the critical path's collectives by class
+  (algorithm, group size, count, latency per call) with the switch latency bound
+  sum over CP collectives of (alpha_j - alpha_sw), alpha_sw being the same call's
+  latency as a one-step switch collective (multicast AG, in-switch reduce RS / AR;
+  F1-F4 on).
 - Sensitivity at P = 8: staging off, ring only, alpha_beta, and the pre-C0
   calibration (0.5 us fixed per kernel, rescaled). Alternative mechanisms and the
   calibration protocol are in experiments/c0_accuracy.py.
@@ -57,10 +65,10 @@ LADDER = [
     ("1 stream", {"evalmod_streams": 1, "allreduce_merge": "off"}),
     ("+2 EvalMod streams", {"evalmod_streams": 2, "allreduce_merge": "off"}),
     (
-        "+AR merge (impl.)",
+        "+AR merge (exit only)",
         {"evalmod_streams": 2, "allreduce_merge": "cross_partition"},
     ),
-    ("+AR merge (all)", {"evalmod_streams": 2, "allreduce_merge": "all"}),
+    ("+AR merge (as compiled)", {"evalmod_streams": 2, "allreduce_merge": "all"}),
 ]
 
 
@@ -191,6 +199,89 @@ def sensitivity_rows(P=8):
     return rows, None
 
 
+F14 = {"F1": True, "F2": True, "F4": True, "policy": "available"}
+
+
+def analysis_rows():
+    """Closed-form model inputs per P and latency model (see the docstring)."""
+    from simfhe import run
+    from simfhe.multigpu.events import Collective
+    from simfhe.netsim.analytic import _time_with
+    from simfhe.netsim.collectives import Algorithm
+
+    rows, cp_rows = [], []
+    for model in ("nccl", "alpha_beta"):
+        t1 = None
+        for P in GPUS:
+            sets = {"system.gpus": P, "system.net.latency_model": model}
+            res, tr = bootstrap_run(calibrated(baseline(**sets)))
+            gpu, T = res.gpu, res.makespan
+            per = {}
+            for e in tr.compute_events:
+                f, w, n = per.get(e.gpu, (0.0, 0.0, 0))
+                per[e.gpu] = (
+                    f + gpu.fixed_us(e) * e.count,
+                    w + gpu.work_us(e) * e.count,
+                    n + gpu.launches(e) * e.count,
+                )
+            k = len(per)
+            fixed = sum(v[0] for v in per.values()) / k
+            work = sum(v[1] for v in per.values()) / k
+            n = sum(v[2] for v in per.values()) / k
+            t1 = T if P == 1 else t1
+            _, net_sw, _, _ = run.build(
+                calibrated(baseline(**sets, **{"system.switch": F14}))
+            )
+            classes, bound, lat_total = {}, 0.0, 0.0
+            for eid in metrics.critical_path(res):
+                if eid not in res.timings:
+                    continue
+                ev, t = res.event(eid), res.timings[eid]
+                alg = (
+                    Algorithm.SWITCH_MULTICAST
+                    if ev.collective == Collective.ALLGATHER
+                    else Algorithm.SWITCH_REDUCE
+                )
+                a_sw = _time_with(ev, alg, net_sw, []).latency_us
+                key = (ev.collective.value, t.algorithm, ev.P)
+                c = classes.setdefault(key, [0, 0.0, 0.0])
+                c[0] += ev.count
+                c[1] += t.latency_us * ev.count
+                c[2] += a_sw * ev.count
+                bound += max(0.0, t.latency_us - a_sw) * ev.count
+                lat_total += t.latency_us * ev.count
+            for (coll, alg, g), (cnt, lat, lsw) in sorted(classes.items()):
+                cp_rows.append(
+                    {
+                        "model": model,
+                        "P": P,
+                        "collective": coll,
+                        "algorithm": alg,
+                        "group_size": g,
+                        "count": cnt,
+                        "latency_per_call_us": lat / cnt,
+                        "switch_latency_per_call_us": lsw / cnt,
+                    }
+                )
+            rows.append(
+                {
+                    "model": model,
+                    "P": P,
+                    "T_us": T,
+                    "W_us": work,
+                    "cfix_n_us": fixed,
+                    "n_kernels_per_gpu": n,
+                    "cfix_us": gpu.kernel_fixed_us,
+                    "X_us": T - work - fixed,
+                    "cap_T1_over_cfix_n": t1 / fixed if fixed else "",
+                    "cp_collectives": sum(c[0] for c in classes.values()),
+                    "cp_latency_us": lat_total,
+                    "switch_latency_bound_us": bound,
+                }
+            )
+    return rows, cp_rows
+
+
 def plot_figs(rows, out):
     """fig_scaling.pdf and fig_breakdown.pdf (single column, B200)."""
     b200 = [r for r in rows if r["gpu"] == "b200"]
@@ -285,6 +376,9 @@ def main(argv=None):
     sens, k = sensitivity_rows()
     write_csv(out / "scaling.csv", rows)
     write_csv(out / "ladder.csv", ladder)
+    an, an_cp = analysis_rows()
+    write_csv(out / "analysis.csv", an)
+    write_csv(out / "analysis_cp.csv", an_cp)
     if sens:
         write_csv(out / "sensitivity.csv", sens)
     plot_figs(rows, out)

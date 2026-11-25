@@ -152,9 +152,32 @@ SWEEPS = (  # (variant, streaming, step latency scale)
 )
 
 
-def break_even(rows):
-    """Smallest rate (log-interpolated) where F5 matches as implemented, and the
-    infinite-rate floor (switch MACs free) that latency and data alone leave."""
+BUILDS = {
+    "bcast_ks": ks_build(1),
+    "hoisted4": ks_build(4),
+    "bootstrap": lambda tr: bootstrap_cerium.bootstrap(tr),
+}
+
+
+def bisect_rate(wl, P, model, var, x0, x1, ref_us, rel=1e-4):
+    """The rate (B200-eq) where F5's time equals as implemented, by bisection in
+    log(rate) inside the grid bracket [x0, x1] (time falls with the rate)."""
+    streaming, lat_scale = next((s, l) for v, s, l in SWEEPS if v == var)
+    eq = gpu_eq()
+    lo, hi = math.log(x0), math.log(x1)
+    while hi - lo > rel:
+        mid = 0.5 * (lo + hi)
+        c = cfg(P, model, True, math.exp(mid) * eq, streaming, lat_scale=lat_scale)
+        t = _run(c, BUILDS[wl])[0].makespan
+        lo, hi = (mid, hi) if t > ref_us else (lo, mid)
+    return math.exp(0.5 * (lo + hi))
+
+
+def break_even(rows, exact=True):
+    """Smallest rate where F5 matches as implemented (bisection on the rate inside
+    the grid bracket; the grid only brackets it, and its log interpolation is kept
+    as break_even_grid_interp), and the infinite-rate floor (switch MACs free)
+    that latency and data alone leave."""
     out = []
     keys = {(r["workload"], r["P"], r["model"], r["variant"]) for r in rows}
     for wl, P, model, var in sorted(keys, key=str):
@@ -171,11 +194,18 @@ def break_even(rows):
             for r in sel
             if r["rate_gpu_eq"] != "free"
         )
-        be = ""
+        be, grid = "", ""
+        ref = next(
+            float(r["time_us"])
+            for r in rows
+            if (r["workload"], r["P"], r["model"], r["variant"])
+            == (wl, P, model, "as implemented")
+        )
         for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
             if y0 > 1.0 >= y1:
                 f = (y0 - 1.0) / (y0 - y1)
-                be = math.exp(math.log(x0) + f * (math.log(x1) - math.log(x0)))
+                grid = math.exp(math.log(x0) + f * (math.log(x1) - math.log(x0)))
+                be = bisect_rate(wl, int(P), model, var, x0, x1, ref) if exact else grid
                 break
         if be == "" and pts and pts[0][1] <= 1.0:
             be = f"<={pts[0][0]}"
@@ -187,6 +217,7 @@ def break_even(rows):
                 "model": model,
                 "variant": var,
                 "break_even_gpu_eq": be if be != "" else "never (in 0.1-100x)",
+                "break_even_grid_interp": grid,
                 "best_relative": best,
                 "floor_relative_macs_free": floor,
             }

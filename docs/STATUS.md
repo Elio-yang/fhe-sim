@@ -4,6 +4,41 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 06:21  E4 (models)  Inputs of the paper's closed-form models as outputs  [done]
+- Implemented (fhe-sim's requests for the regeneration):
+  - E9 break_even.csv: break_even_gpu_eq is found by bisection in log(rate)
+    inside the grid bracket (relative tolerance 1e-4 in the rate). The old log
+    interpolation is kept as break_even_grid_interp; the grid is for the plots.
+    This covers bcast_ks, hoisted4 and bootstrap, both latency models, all three
+    F5 variants.
+  - E3 analysis.csv (per latency model and P):
+    - T, W (mean kernel work per GPU), c_fix n (mean fixed per-kernel time), n
+      (kernels per GPU), c_fix, X = T - W - c_fix n;
+    - the cap T(1) / (c_fix n);
+    - the critical path's collective count and latency;
+    - the switch latency bound: the sum over CP collectives of (alpha_j -
+      alpha_sw), with alpha_sw the same call's one-step switch latency
+      (multicast AG, in-switch reduce RS / AR; F1-F4).
+    analysis_cp.csv: CP collectives by class (collective, algorithm, group size,
+    count, latency per call, switch latency per call).
+  - E3 ladder labels: "+AR merge (impl.)" -> "+AR merge (exit only)", and
+    "+AR merge (all)" -> "+AR merge (as compiled)".
+  - E1 keyswitch.csv: r_fit_p2 (r = rho(2) - 1), total_ops_model = 1 + r (P - 1),
+    per_gpu_speedup_model = 1 / ((1 - r) ceil(L / P) / L + r), and 1 / r. The
+    broadcast law is overlaid (dotted, out to P = 16, with the 1/r line) on
+    fig_ks_speedup / fig_ks_total_work. The aggregation KS breaks the law (P = 8:
+    1.73 vs 1.39 total), so its curve is not drawn.
+- Files:
+  - experiments/e1_keyswitch.py
+  - experiments/e3_bootstrap_scaling.py
+  - experiments/e9_switch_bconv.py
+  - tests/test_experiments_a7.py
+- Tests: pytest: 364 passed, 1 skipped. New pin: the broadcast law with r =
+  0.1897 predicts P = 8 (3.323 vs 3.325 per GPU; total work exact).
+- Report-ready: with the regeneration that follows.
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: regenerate every results directory (clean commit).
+
 ## 2026-11-25 05:59  E4  Cerium compile-only ground truth; the bootstrap and Llama lowering as compiled  [done]
 - Implemented (user OK 2026-11-25: run Cerium's compiler, compile only; nothing ran
   on a GPU):

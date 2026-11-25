@@ -81,22 +81,66 @@ def rows():
             r["total_ops_growth"] = r["total_Gops"] / base["total_Gops"]
             r["time_speedup"] = base["makespan_us"] / r["makespan_us"]
             out.append(r)
+    add_law(out)
     return out
 
 
+def add_law(rs, L=None):
+    """The replication law (paper): a share r of the 1-GPU work is redone on every
+    GPU, so total work grows as rho(P) = 1 + r (P - 1) and the busiest GPU's share is
+    (1 - r) ceil(L / P) / L + r. r is fitted on P = 2 (r = rho(2) - 1) per scheme;
+    the other P are predictions."""
+    from math import ceil
+
+    from simfhe.multigpu.cerium_params import CeriumParams
+
+    L = L or CeriumParams().L
+    for ks in {r["ks"] for r in rs}:
+        sub = {int(r["P"]): r for r in rs if r["ks"] == ks}
+        rr = sub[2]["total_ops_growth"] - 1.0
+        for P, r in sub.items():
+            r["r_fit_p2"] = rr
+            r["total_ops_model"] = 1 + rr * (P - 1)
+            r["per_gpu_speedup_model"] = 1.0 / ((1 - rr) * ceil(L / P) / L + rr)
+            r["speedup_limit_1_over_r"] = 1.0 / rr if rr > 0 else ""
+
+
 NAMES = {"bcast": ("bcast KS", NAVY), "agg_g8": ("agg KS (g = 8)", BRICK)}
+# The law fits the broadcast KS; the aggregation KS adds P-dependent work (its
+# columns are in the CSV, its curve is not drawn).
+LAW_OVERLAY = ("bcast",)
+LAW_P = (1, 2, 4, 8, 16)
+
+
+def law(r, P, L=51):
+    """(per-GPU speedup, total work growth) of the replication law."""
+    from math import ceil
+
+    return 1.0 / ((1 - r) * ceil(L / P) / L + r), 1 + r * (P - 1)
 
 
 def plot_figs(rs, out):
     """fig_ks_speedup.pdf and fig_ks_total_work.pdf (single column)."""
-    for key, ylabel, fname, ideal in (
-        ("per_gpu_speedup", "per-GPU speedup", "fig_ks_speedup.pdf", True),
-        ("total_ops_growth", "total ops vs 1 GPU", "fig_ks_total_work.pdf", False),
+    for key, _model, ylabel, fname, ideal in (
+        (
+            "per_gpu_speedup",
+            "per_gpu_speedup_model",
+            "per-GPU speedup",
+            "fig_ks_speedup.pdf",
+            True,
+        ),
+        (
+            "total_ops_growth",
+            "total_ops_model",
+            "total ops vs 1 GPU",
+            "fig_ks_total_work.pdf",
+            False,
+        ),
     ):
         plt, fig, ax = fig_col(1.7)
         if ideal:
             ax.plot(
-                GPUS, GPUS, color=TEXT2, linestyle="--", linewidth=0.9, label="ideal"
+                LAW_P, LAW_P, color=TEXT2, linestyle="--", linewidth=0.9, label="ideal"
             )
         for ks, (label, color) in NAMES.items():
             sub = [r for r in rs if r["ks"] == ks]
@@ -111,22 +155,53 @@ def plot_figs(rs, out):
                 linewidth=1.3,
                 label=label,
             )
+            if ks in LAW_OVERLAY and sub and sub[0].get("r_fit_p2", "") != "":
+                rr = num(sub[0], "r_fit_p2")
+                ax.plot(
+                    LAW_P,
+                    [law(rr, P)[0 if ideal else 1] for P in LAW_P],
+                    color=color,
+                    linestyle=":",
+                    linewidth=0.9,
+                )
+                if ideal:
+                    ax.axhline(1 / rr, color=TEXT2, linestyle=":", linewidth=0.6)
+                    ax.annotate(
+                        f"1/r = {1 / rr:.1f}x",
+                        (1.0, 1 / rr),
+                        textcoords="offset points",
+                        xytext=(0, 2),
+                        fontsize=7,
+                        color=TEXT2,
+                    )
             ax.annotate(
                 f"{ys[-1]:.2f}x",
                 (xs[-1], ys[-1]),
                 textcoords="offset points",
-                xytext=(4, -2),
+                xytext=((3, -10) if ideal else (-26, 4))
+                if ks in LAW_OVERLAY
+                else (4, -2),
                 fontsize=7,
                 color=TEXT2,
             )
         ax.set_xscale("log", base=2)
-        ax.set_xticks(GPUS, [str(p) for p in GPUS])
-        ax.set_xlim(0.85, 12)
+        ax.set_xticks(LAW_P, [str(p) for p in LAW_P])
+        ax.set_xlim(0.85, 24)
         ax.set_xlabel("GPUs")
         ax.set_ylabel(ylabel)
-        if not ideal:
+        if ideal:
+            ax.set_ylim(0.5, 8.6)
+        else:
             ax.set_ylim(bottom=0.9)
-        legend_top(ax, 3 if ideal else 2)
+        ax.plot(
+            [],
+            [],
+            color=TEXT2,
+            linestyle=":",
+            linewidth=0.8,
+            label="law",
+        )
+        legend_top(ax, 4 if ideal else 3)
         save_fig(fig, out / fname)
         plt.close(fig)
 

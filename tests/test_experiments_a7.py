@@ -22,6 +22,15 @@ def test_e1(tmp_path, capsys):
     # Paper pins (tests/test_paper_numbers.py): 3.32x / 2.33x and 4.53x / 1.73x.
     assert round(float(p8["bcast"]["per_gpu_speedup"]), 2) == 3.32
     assert round(float(p8["agg_g8"]["total_ops_growth"]), 2) == 1.73
+    # the replication law (r fitted on P = 2) predicts the broadcast KS at P = 8
+    b = p8["bcast"]
+    assert float(b["r_fit_p2"]) == pytest.approx(0.1897, abs=1e-4)
+    assert float(b["per_gpu_speedup_model"]) == pytest.approx(
+        float(b["per_gpu_speedup"]), rel=2e-3
+    )
+    assert float(b["total_ops_model"]) == pytest.approx(
+        float(b["total_ops_growth"]), rel=1e-6
+    )
     assert (tmp_path / "fig_ks_speedup.pdf").exists()
     assert (tmp_path / "fig_ks_total_work.pdf").exists()
 
