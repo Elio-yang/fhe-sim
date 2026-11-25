@@ -4,6 +4,45 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 03:53  E  Trace inputs: op traces, collective traces, Chakra-schema JSON, Cerium ll.functions import  [done]
+- Implemented: simfhe/workloads/traces.py.
+  - E1 ``optrace`` (workload type): JSON Lines of operations in the inventory
+    schema, replayed through the lowering. Step headers {"step", "mapping"};
+    default one limb-split stream over all GPUs.
+  - E2 ``colltrace``: JSON Lines replayed with no FHE lowering:
+    - collectives {collective, group, bytes or limbs, deps};
+    - compute gaps {compute_us, gpu} (GpuModel honors meta duration_us);
+    - CommEvent.to_dict lines;
+    - default deps chain per GPU.
+  - E3 ``chakra_export`` / ``chakra``: one JSON per rank in Chakra's ET schema
+    (id, name, COMP_NODE / COMM_COLL_NODE, data_deps, duration_micros, comm_type,
+    comm_size, pg_name). Computes keep their durations; collectives are rebuilt and
+    retimed. Conversion to Chakra's protobuf is left to Chakra's tools.
+  - E4 ``parse_ll_functions`` / ``import_cerium`` / ``compare_with_trace``:
+    - parses <output>/<function>/partition_<j>/ll.functions as Cerium's compiler
+      writes it (compiler_io.cc:141-150; cuda_kernel.cc:1707-1900);
+    - drm = AllGather, ags = ReduceScatter, ard = AllReduce, with .comm_size and
+      .comm_num_limbs;
+    - compares counts per (collective, group size, chunk limbs) with a simulated
+      trace;
+    - written from Cerium's writer code only; no Cerium program is run (E4
+      ground-truth traffic still waits for the user's decision).
+  - run.WORKLOADS: optrace, colltrace, chakra.
+- Files:
+  - simfhe/workloads/traces.py
+  - simfhe/run.py
+  - simfhe/multigpu/gpu_model.py
+  - tests/test_traces.py
+- Tests: pytest: 356 passed, 1 skipped. New pins:
+  - an op trace of one hoisted group of 8 = the suite's hoisted_rot8 (within 5%);
+  - collective-trace times and deps, with staging;
+  - Chakra round trip of the bootstrap: same makespan (1e-9);
+  - the ll.functions parse, import and comparison on a sample in Cerium's format.
+- Report-ready: machinery only (no figures).
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: all milestones in the agreed order are done. E4's ground-truth
+  check needs the user's OK to run Cerium's compiler.
+
 ## 2026-11-25 03:45  D (fix)  Credits return over the link; E7 regenerated  [done; results follow]
 - Implemented (fhe-sim review of D): in packet.py credits now travel back to the
   senders.

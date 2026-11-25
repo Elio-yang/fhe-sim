@@ -48,7 +48,7 @@ from simfhe.netsim.security import SecurityConfig
 from simfhe.netsim.switch_compute import SwitchCompute
 from simfhe.netsim.topology import fabric
 from simfhe.obs import export, metrics
-from simfhe.workloads import bootstrap_cerium, keyswitch_mg, suite
+from simfhe.workloads import bootstrap_cerium, keyswitch_mg, suite, traces
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "configs"
 
@@ -59,6 +59,10 @@ WORKLOADS = {
     "mixed": keyswitch_mg.mixed,
     "bootstrap": bootstrap_cerium.bootstrap,
     "suite": suite.build_app,  # workload: {type: suite, app: <name in suite.SUITE>}
+    # Milestone E: {type: optrace | colltrace | chakra, path: ...}
+    "optrace": traces.optrace,
+    "colltrace": traces.colltrace,
+    "chakra": traces.chakra,
 }
 
 DEFAULTS = {

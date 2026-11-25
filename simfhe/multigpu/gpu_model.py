@@ -78,6 +78,8 @@ class GpuModel:
         """Duration of ComputeEvent ``ev`` (all ``ev.count`` repeats), in us."""
         if self.offload_kinds and ev.kind in self.offload_kinds:
             return 0.0
+        if ev.meta and "duration_us" in ev.meta:  # trace replay (Milestone E)
+            return ev.meta["duration_us"] * ev.count
         return self.fixed_us(ev) + self.work_us(ev)
 
     def host_copy_us(self, nbytes: float, gpus: int = 1) -> float:
