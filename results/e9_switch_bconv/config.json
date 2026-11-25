@@ -1,0 +1,31 @@
+{
+  "experiment": "e9_switch_bconv",
+  "git": "1dea460d2bb096495b01c6cb952c31fe1257f94a",
+  "calibration": {
+    "gpu_preset": "<gpu>_cerium",
+    "kernel_fixed_us": 4.274,
+    "scale": 1.560775155506923,
+    "fit_on_ms": {
+      "1": 14.5,
+      "8": 7.5
+    }
+  },
+  "command": "python -m experiments.e9_switch_bconv",
+  "rates_gpu_eq": [
+    0.1,
+    0.2,
+    0.5,
+    1,
+    2,
+    5,
+    10,
+    20,
+    50,
+    100
+  ],
+  "models": [
+    "nccl",
+    "alpha_beta"
+  ],
+  "gpu_eq_macs_per_s": 3121550311013.8457
+}

@@ -48,17 +48,17 @@
   "llama_block_task_only_P2": {
     "time_s": 109.6227566497292,
     "speedup": 1.8965426399706304,
-    "wire_GiB": 141.875
+    "wire_GiB": 70.9375
   },
   "llama_block_task_only_P4": {
     "time_s": 59.8117873228702,
     "speedup": 3.4759742452611704,
-    "wire_GiB": 195.875
+    "wire_GiB": 97.9375
   },
   "llama_block_task_only_P8": {
     "time_s": 36.78761309190274,
     "speedup": 5.651473820221754,
-    "wire_GiB": 323.875
+    "wire_GiB": 161.9375
   },
   "bert_cerium_P1": {
     "time_s": 29.07704778258825,
@@ -108,17 +108,17 @@
   "bert_task_only_P2": {
     "time_s": 18.11666530393389,
     "speedup": 1.604988958772363,
-    "wire_GiB": 2.8359375
+    "wire_GiB": 1.41796875
   },
   "bert_task_only_P4": {
     "time_s": 11.676674095369677,
     "speedup": 2.490182353733637,
-    "wire_GiB": 3.9375
+    "wire_GiB": 1.96875
   },
   "bert_task_only_P8": {
     "time_s": 9.915689489959686,
     "speedup": 2.932428230233586,
-    "wire_GiB": 9.38671875
+    "wire_GiB": 4.693359375
   },
   "resnet20_cerium_P1": {
     "time_s": 0.5132543678632127,
@@ -168,16 +168,16 @@
   "resnet20_task_only_P2": {
     "time_s": 0.5186243427280025,
     "speedup": 0.989645733101259,
-    "wire_GiB": 0.44921875
+    "wire_GiB": 0.224609375
   },
   "resnet20_task_only_P4": {
     "time_s": 0.5186243427280025,
     "speedup": 0.989645733101259,
-    "wire_GiB": 0.44921875
+    "wire_GiB": 0.224609375
   },
   "resnet20_task_only_P8": {
     "time_s": 0.5186243427280025,
     "speedup": 0.989645733101259,
-    "wire_GiB": 0.44921875
+    "wire_GiB": 0.224609375
   }
 }

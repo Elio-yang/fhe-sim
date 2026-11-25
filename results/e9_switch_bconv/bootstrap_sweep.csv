@@ -1,0 +1,71 @@
+workload,P,model,variant,rate_gpu_eq,time_us,relative
+bootstrap,8,nccl,as implemented,,7499.809754156466,1.0
+bootstrap,8,nccl,F1-F4,,7451.946526482763,0.9936180744255311
+bootstrap,8,nccl,F5 streaming,0.1,26114.08300449408,3.4819660578751894
+bootstrap,8,nccl,F5 streaming,0.2,17369.59838640944,2.316005199569635
+bootstrap,8,nccl,F5 streaming,0.5,11737.385305760368,1.565024406019819
+bootstrap,8,nccl,F5 streaming,1,9791.989645522344,1.3056317382044966
+bootstrap,8,nccl,F5 streaming,2,9028.409626141356,1.2038184863473005
+bootstrap,8,nccl,F5 streaming,5,8876.503290862112,1.1835637945272772
+bootstrap,8,nccl,F5 streaming,10,8876.503290862112,1.1835637945272772
+bootstrap,8,nccl,F5 streaming,20,8876.503290862112,1.1835637945272772
+bootstrap,8,nccl,F5 streaming,50,8876.503290862112,1.1835637945272772
+bootstrap,8,nccl,F5 streaming,100,8876.503290862112,1.1835637945272772
+bootstrap,8,nccl,F5 streaming,free,8876.503290862112,1.1835637945272772
+bootstrap,8,nccl,F5 store-forward,0.1,27075.04013119683,3.6100969249508745
+bootstrap,8,nccl,F5 store-forward,0.2,18531.090068107624,2.470874685566193
+bootstrap,8,nccl,F5 store-forward,0.5,13190.640568052027,1.758796689574912
+bootstrap,8,nccl,F5 store-forward,1,10662.268336740397,1.4216718405198567
+bootstrap,8,nccl,F5 store-forward,2,9872.898894397062,1.3164199117084814
+bootstrap,8,nccl,F5 store-forward,5,9350.638923230761,1.246783482480812
+bootstrap,8,nccl,F5 store-forward,10,9214.427434695783,1.2286214899770036
+bootstrap,8,nccl,F5 store-forward,20,9146.321690428296,1.2195404937251
+bootstrap,8,nccl,F5 store-forward,50,9105.458243867814,1.2140918959739588
+bootstrap,8,nccl,F5 store-forward,100,9091.837095014327,1.2122756967235795
+bootstrap,8,nccl,F5 store-forward,free,9078.220198070961,1.2104600644089305
+bootstrap,8,nccl,"F5 streaming, half step latency",0.1,25076.583004494078,3.343629215473952
+bootstrap,8,nccl,"F5 streaming, half step latency",0.2,16357.098386409501,2.181001775057593
+bootstrap,8,nccl,"F5 streaming, half step latency",0.5,10365.54585670573,1.382107839597004
+bootstrap,8,nccl,"F5 streaming, half step latency",1,8615.519379362715,1.1487650569519996
+bootstrap,8,nccl,"F5 streaming, half step latency",2,7525.21875644765,1.0033879529113525
+bootstrap,8,nccl,"F5 streaming, half step latency",5,7373.469473039586,0.9831542018720061
+bootstrap,8,nccl,"F5 streaming, half step latency",10,7373.469473039586,0.9831542018720061
+bootstrap,8,nccl,"F5 streaming, half step latency",20,7373.469473039586,0.9831542018720061
+bootstrap,8,nccl,"F5 streaming, half step latency",50,7373.469473039586,0.9831542018720061
+bootstrap,8,nccl,"F5 streaming, half step latency",100,7373.469473039586,0.9831542018720061
+bootstrap,8,nccl,"F5 streaming, half step latency",free,7373.469473039586,0.9831542018720061
+bootstrap,8,alpha_beta,as implemented,,6342.063687921946,1.0
+bootstrap,8,alpha_beta,F1-F4,,6292.671080551484,0.9922119029702386
+bootstrap,8,alpha_beta,F5 streaming,0.1,23434.246737028712,3.6950506791121844
+bootstrap,8,alpha_beta,F5 streaming,0.2,14938.480636705368,2.3554605207063353
+bootstrap,8,alpha_beta,F5 streaming,0.5,9308.249038295013,1.4677003411400575
+bootstrap,8,alpha_beta,F5 streaming,1,7132.8533336082255,1.1246896411955445
+bootstrap,8,alpha_beta,F5 streaming,2,6080.95234486594,0.9588286469665582
+bootstrap,8,alpha_beta,F5 streaming,5,5834.320884705789,0.9199404439625667
+bootstrap,8,alpha_beta,F5 streaming,10,5830.148713738711,0.9192825869664247
+bootstrap,8,alpha_beta,F5 streaming,20,5830.148713738711,0.9192825869664247
+bootstrap,8,alpha_beta,F5 streaming,50,5830.148713738711,0.9192825869664247
+bootstrap,8,alpha_beta,F5 streaming,100,5830.148713738711,0.9192825869664247
+bootstrap,8,alpha_beta,F5 streaming,free,5830.148713738711,0.9192825869664247
+bootstrap,8,alpha_beta,F5 store-forward,0.1,24145.355010788746,3.807176370173013
+bootstrap,8,alpha_beta,F5 store-forward,0.2,15629.250778018752,2.4643793482843224
+bootstrap,8,alpha_beta,F5 store-forward,0.5,10643.917082241349,1.6783049817856617
+bootstrap,8,alpha_beta,F5 store-forward,1,7939.26860559294,1.2518430902409208
+bootstrap,8,alpha_beta,F5 store-forward,2,7011.215052476415,1.10551003545247
+bootstrap,8,alpha_beta,F5 store-forward,5,6293.60426863952,0.992359045625052
+bootstrap,8,alpha_beta,F5 store-forward,10,6125.989824918266,0.9659300389216874
+bootstrap,8,alpha_beta,F5 store-forward,20,6064.717908827078,0.9562688435906035
+bootstrap,8,alpha_beta,F5 store-forward,50,5999.922576035175,0.9460520851377829
+bootstrap,8,alpha_beta,F5 store-forward,100,5988.073379528717,0.9441837348515781
+bootstrap,8,alpha_beta,F5 store-forward,free,5976.227881808562,0.942315967780315
+bootstrap,8,alpha_beta,"F5 streaming, half step latency",0.1,23255.79673702869,3.6669131502602004
+bootstrap,8,alpha_beta,"F5 streaming, half step latency",0.2,14762.180636705372,2.3276619982260662
+bootstrap,8,alpha_beta,"F5 streaming, half step latency",0.5,9146.999038294998,1.44227486326176
+bootstrap,8,alpha_beta,"F5 streaming, half step latency",1,6988.8033336082335,1.1019762142909353
+bootstrap,8,alpha_beta,"F5 streaming, half step latency",2,5951.952344865943,0.9384882646639223
+bootstrap,8,alpha_beta,"F5 streaming, half step latency",5,5705.320884705795,0.8996000616599314
+bootstrap,8,alpha_beta,"F5 streaming, half step latency",10,5701.148713738718,0.8989422046637894
+bootstrap,8,alpha_beta,"F5 streaming, half step latency",20,5701.148713738718,0.8989422046637894
+bootstrap,8,alpha_beta,"F5 streaming, half step latency",50,5701.148713738718,0.8989422046637894
+bootstrap,8,alpha_beta,"F5 streaming, half step latency",100,5701.148713738718,0.8989422046637894
+bootstrap,8,alpha_beta,"F5 streaming, half step latency",free,5701.148713738718,0.8989422046637894

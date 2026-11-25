@@ -1,0 +1,65 @@
+app,label,model,variant,relative,switch_macs
+linear_transform,LinTrans,nccl,F1-F4,0.9952506002426299,0
+linear_transform,LinTrans,nccl,F5 1x,1.1109963192691221,410189824.0
+linear_transform,LinTrans,nccl,F5 10x,0.9992119505191673,410189824.0
+linear_transform,LinTrans,nccl,F5 100x,0.9992119505191673,410189824.0
+linear_transform,LinTrans,alpha_beta,F1-F4,0.9972298159731809,0
+linear_transform,LinTrans,alpha_beta,F5 1x,1.0629117702825928,410189824.0
+linear_transform,LinTrans,alpha_beta,F5 10x,0.928641362204792,410189824.0
+linear_transform,LinTrans,alpha_beta,F5 100x,0.928641362204792,410189824.0
+evalmod,EvalMod,nccl,F1-F4,0.9994893687888374,0
+evalmod,EvalMod,nccl,F5 1x,1.5450087476439027,3074686976.0
+evalmod,EvalMod,nccl,F5 10x,1.3835986640444826,3074686976.0
+evalmod,EvalMod,nccl,F5 100x,1.3835986640444826,3074686976.0
+evalmod,EvalMod,alpha_beta,F1-F4,0.9922849920119737,0
+evalmod,EvalMod,alpha_beta,F5 1x,1.234968999730907,3074686976.0
+evalmod,EvalMod,alpha_beta,F5 10x,0.862550633930654,3074686976.0
+evalmod,EvalMod,alpha_beta,F5 100x,0.862550633930654,3074686976.0
+bootstrap,Bootstrap,nccl,F1-F4,0.9936180744255311,0
+bootstrap,Bootstrap,nccl,F5 1x,1.3056317382044966,5160632320.0
+bootstrap,Bootstrap,nccl,F5 10x,1.1835637945272772,5160632320.0
+bootstrap,Bootstrap,nccl,F5 100x,1.1835637945272772,5160632320.0
+bootstrap,Bootstrap,alpha_beta,F1-F4,0.9922119029702386,0
+bootstrap,Bootstrap,alpha_beta,F5 1x,1.1246896411955445,5160632320.0
+bootstrap,Bootstrap,alpha_beta,F5 10x,0.9192825869664247,5160632320.0
+bootstrap,Bootstrap,alpha_beta,F5 100x,0.9192825869664247,5160632320.0
+llama_matmul,Matmul (QKV),nccl,F1-F4,0.9912992012169219,0
+llama_matmul,Matmul (QKV),nccl,F5 1x,1.0,0
+llama_matmul,Matmul (QKV),nccl,F5 10x,1.0,0
+llama_matmul,Matmul (QKV),nccl,F5 100x,1.0,0
+llama_matmul,Matmul (QKV),alpha_beta,F1-F4,0.9948967700996486,0
+llama_matmul,Matmul (QKV),alpha_beta,F5 1x,1.0,0
+llama_matmul,Matmul (QKV),alpha_beta,F5 10x,1.0,0
+llama_matmul,Matmul (QKV),alpha_beta,F5 100x,1.0,0
+helr,HELR,nccl,F1-F4,0.9686703542209637,0
+helr,HELR,nccl,F5 1x,1.2956249740580672,17398562816.0
+helr,HELR,nccl,F5 10x,1.2368459411959472,17398562816.0
+helr,HELR,nccl,F5 100x,1.2368459411959472,17398562816.0
+helr,HELR,alpha_beta,F1-F4,0.9780076014514183,0
+helr,HELR,alpha_beta,F5 1x,1.030810982757119,17398562816.0
+helr,HELR,alpha_beta,F5 10x,0.9361011179697406,17398562816.0
+helr,HELR,alpha_beta,F5 100x,0.9361011179697406,17398562816.0
+resnet20,ResNet-20,nccl,F1-F4,0.9966079743103874,0
+resnet20,ResNet-20,nccl,F5 1x,1.1669790483045293,130866216960.0
+resnet20,ResNet-20,nccl,F5 10x,1.097423620139719,130866216960.0
+resnet20,ResNet-20,nccl,F5 100x,1.097423620139719,130866216960.0
+resnet20,ResNet-20,alpha_beta,F1-F4,0.9968144183738101,0
+resnet20,ResNet-20,alpha_beta,F5 1x,1.067709577177415,130866216960.0
+resnet20,ResNet-20,alpha_beta,F5 10x,0.9650265734777387,130866216960.0
+resnet20,ResNet-20,alpha_beta,F5 100x,0.9650265734777387,130866216960.0
+llama_block,Llama-3-8B,nccl,F1-F4,0.9937610545195401,0
+llama_block,Llama-3-8B,nccl,F5 1x,1.0,0
+llama_block,Llama-3-8B,nccl,F5 10x,1.0,0
+llama_block,Llama-3-8B,nccl,F5 100x,1.0,0
+llama_block,Llama-3-8B,alpha_beta,F1-F4,0.994711443295864,0
+llama_block,Llama-3-8B,alpha_beta,F5 1x,1.0,0
+llama_block,Llama-3-8B,alpha_beta,F5 10x,1.0,0
+llama_block,Llama-3-8B,alpha_beta,F5 100x,1.0,0
+bert,BERT-base,nccl,F1-F4,0.9988074587468925,0
+bert,BERT-base,nccl,F5 1x,1.1332712001776843,1527913119744.0
+bert,BERT-base,nccl,F5 10x,1.1294880268548817,1527913119744.0
+bert,BERT-base,nccl,F5 100x,1.1294880268548817,1527913119744.0
+bert,BERT-base,alpha_beta,F1-F4,0.9991851041214441,0
+bert,BERT-base,alpha_beta,F5 1x,1.0216199034755,1527913119744.0
+bert,BERT-base,alpha_beta,F5 10x,1.0152543778432723,1527913119744.0
+bert,BERT-base,alpha_beta,F5 100x,1.0152543778432723,1527913119744.0

@@ -1,0 +1,4 @@
+scheme,algorithm,up_MiB_max_gpu,down_MiB_max_gpu,up_MiB_all,down_MiB_all
+"AllGather, ring",ring,12.25,12.25,98.0,98.0
+"AllGather, F1 multicast",switch_multicast,1.75,12.25,14.0,98.0
+"F5, ModUp + ModDown in the switch",switch_bconv,2.75,10.75,19.25,76.75

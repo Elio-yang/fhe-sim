@@ -1,6 +1,6 @@
 {
   "experiment": "c2_mappings",
-  "git": "be65c287ed309692abf7d556c9e04d75cd5ba760",
+  "git": "1dea460d2bb096495b01c6cb952c31fe1257f94a",
   "calibration": {
     "gpu_preset": "<gpu>_cerium",
     "kernel_fixed_us": 4.274,
