@@ -1,0 +1,26 @@
+{
+  "experiment": "suite_eval",
+  "apps": [
+    "gemv",
+    "gemm_ctpt",
+    "gemm_ctct",
+    "enc_stats",
+    "llama_decode",
+    "gpt2",
+    "simplepir",
+    "simplepir_b64"
+  ],
+  "speedup_p8": {
+    "gemv": 1.8454047584044315,
+    "gemm_ctpt": 5.8871266792708825,
+    "gemm_ctct": 5.998794232566758,
+    "enc_stats": 0.6199628812003097,
+    "llama_decode": 1.4107271511002701,
+    "gpt2": 3.3429523761866946,
+    "simplepir": 1.8167058299693375,
+    "simplepir_b64": 5.278890440354569
+  },
+  "full_model_s_p8": {
+    "llama_decode": 10.99340737061687
+  }
+}

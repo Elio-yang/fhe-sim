@@ -1,0 +1,9 @@
+app,label,tier,allgather_real_GiB,reducescatter_real_GiB,allreduce_real_GiB,pad_keyswitch_GiB,pad_cross_partition_GiB,total_GiB,nccl_calls_model
+gemv,GEMV (ext.),kernel,0.003173828125,0.00537109375,0.0,0.003173828125,0.0,0.01171875,2
+gemm_ctpt,GEMM ct x pt,kernel,0.0380859375,0.0,0.0,0.0,0.1376953125,0.17578125,6
+gemm_ctct,GEMM ct x ct,kernel,0.0,0.0,0.0,0.0,0.0,0.0,0
+enc_stats,Stats (ext.),kernel,0.306396484375,0.0,0.0,0.318603515625,0.0,0.625,160
+llama_decode,Llama decode (what-if),app,324.5,96.9375,0.0,139.84375,1.5312499999999998,562.8125,3074
+gpt2,GPT-2 small (ext.),app,70.6181640625,80.314453125,0.0,4.833984375,14.3017578125,170.068359375,18670
+simplepir,SimplePIR (non-FHE),app,0.0001220703125,0.0,0.0,0.0,0.0,0.0001220703125,1
+simplepir_b64,SimplePIR x64 (non-FHE),app,0.0078125,0.0,0.0,0.0,0.0,0.0078125,1

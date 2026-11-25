@@ -1,0 +1,79 @@
+{
+  "experiment": "suite_eval",
+  "git": "5b8e32292059893cba1d35f7f27a1b6d97430906",
+  "calibration": {
+    "gpu_preset": "<gpu>_cerium",
+    "kernel_fixed_us": 4.631,
+    "scale": 1.5982469359699063,
+    "fit_on_ms": {
+      "1": 14.5,
+      "8": 7.5
+    }
+  },
+  "command": "python -m experiments.suite_eval --extra",
+  "apps": [
+    "gemv",
+    "gemm_ctpt",
+    "gemm_ctct",
+    "enc_stats",
+    "llama_decode",
+    "gpt2",
+    "simplepir",
+    "simplepir_b64"
+  ],
+  "gpus": [
+    1,
+    2,
+    4,
+    8
+  ],
+  "ladder": [
+    [
+      "ring",
+      {}
+    ],
+    [
+      "+F1",
+      {
+        "F1": true
+      }
+    ],
+    [
+      "+F2",
+      {
+        "F1": true,
+        "F2": true
+      }
+    ],
+    [
+      "+F4",
+      {
+        "F1": true,
+        "F2": true,
+        "F4": true
+      }
+    ]
+  ],
+  "cc": [
+    [
+      "CC on",
+      {
+        "cc_mode": true
+      }
+    ],
+    [
+      "NVLS kept",
+      {
+        "cc_mode": true,
+        "nvls_in_cc": true
+      }
+    ],
+    [
+      "FHE exempt",
+      {
+        "cc_mode": true,
+        "fhe_flows_exempt": true
+      }
+    ]
+  ]
+}

@@ -1,0 +1,25 @@
+app,label,tier,variant,time_us,slowdown
+gemv,GEMV (ext.),kernel,CC on,4516.870656245366,1.0065796087028513
+gemv,GEMV (ext.),kernel,NVLS kept,4492.684268351498,1.001189699025344
+gemv,GEMV (ext.),kernel,FHE exempt,4487.345677572508,1.0
+gemm_ctpt,GEMM ct x pt,kernel,CC on,28763.875801655122,1.0026434698004276
+gemm_ctpt,GEMM ct x pt,kernel,NVLS kept,28735.579881336136,1.001657138197362
+gemm_ctpt,GEMM ct x pt,kernel,FHE exempt,28688.03983471858,1.0
+gemm_ctct,GEMM ct x ct,kernel,CC on,55984.64182838488,1.0
+gemm_ctct,GEMM ct x ct,kernel,NVLS kept,55984.64182838488,1.0
+gemm_ctct,GEMM ct x ct,kernel,FHE exempt,55984.64182838488,1.0
+enc_stats,Stats (ext.),kernel,CC on,15675.589046714862,1.2030237220488795
+enc_stats,Stats (ext.),kernel,NVLS kept,13314.882734041907,1.0218512196011147
+enc_stats,Stats (ext.),kernel,FHE exempt,13030.157892495785,1.0
+llama_decode,Llama decode (what-if),app,CC on,377837.179462438,1.099821860064444
+llama_decode,Llama decode (what-if),app,NVLS kept,349003.6101931941,1.0158920841987809
+llama_decode,Llama decode (what-if),app,FHE exempt,343543.9803317772,1.0
+gpt2,GPT-2 small (ext.),app,CC on,9253477.908028038,1.001594020630147
+gpt2,GPT-2 small (ext.),app,NVLS kept,9248726.388039626,1.0010797173534114
+gpt2,GPT-2 small (ext.),app,FHE exempt,9238751.148101171,1.0
+simplepir,SimplePIR (non-FHE),app,CC on,87.14193244742805,1.2972222378612224
+simplepir,SimplePIR (non-FHE),app,NVLS kept,67.23140326038255,1.0008278327382654
+simplepir,SimplePIR (non-FHE),app,FHE exempt,67.17579293976807,1.0
+simplepir_b64,SimplePIR x64 (non-FHE),app,CC on,1063.103987516497,1.012371082477345
+simplepir_b64,SimplePIR x64 (non-FHE),app,NVLS kept,1053.6720140768352,1.003389216852596
+simplepir_b64,SimplePIR x64 (non-FHE),app,FHE exempt,1050.1129535575087,1.0

@@ -1,0 +1,65 @@
+app,label,tier,model,step,time_us,relative
+gemv,GEMV (ext.),kernel,alpha_beta,ring,4460.0813403032835,1.0
+gemv,GEMV (ext.),kernel,alpha_beta,+F1,4446.281340303283,0.9969058860260468
+gemv,GEMV (ext.),kernel,alpha_beta,+F2,4432.481340303283,0.9938117720520937
+gemv,GEMV (ext.),kernel,alpha_beta,+F4,4428.849530937809,0.992997479870322
+gemv,GEMV (ext.),kernel,nccl,ring,4514.035051240783,1.0
+gemv,GEMV (ext.),kernel,nccl,+F1,4498.446308195108,0.996546605671263
+gemv,GEMV (ext.),kernel,nccl,+F2,4487.345677572508,0.9940874686693142
+gemv,GEMV (ext.),kernel,nccl,+F4,4480.508073619122,0.9925727254571395
+gemm_ctpt,GEMM ct x pt,kernel,alpha_beta,ring,28565.516619774866,1.0
+gemm_ctpt,GEMM ct x pt,kernel,alpha_beta,+F1,28482.716619774856,0.9971014002266393
+gemm_ctpt,GEMM ct x pt,kernel,alpha_beta,+F2,28482.716619774856,0.9971014002266393
+gemm_ctpt,GEMM ct x pt,kernel,alpha_beta,+F4,28308.38977023205,0.9909986977317674
+gemm_ctpt,GEMM ct x pt,kernel,nccl,ring,28721.34172658638,1.0
+gemm_ctpt,GEMM ct x pt,kernel,nccl,+F1,28688.03983471858,0.9988405175431978
+gemm_ctpt,GEMM ct x pt,kernel,nccl,+F2,28688.03983471858,0.9988405175431978
+gemm_ctpt,GEMM ct x pt,kernel,nccl,+F4,28480.676689050713,0.9916206895963746
+gemm_ctct,GEMM ct x ct,kernel,alpha_beta,ring,55984.64182838488,1.0
+gemm_ctct,GEMM ct x ct,kernel,alpha_beta,+F1,55984.64182838488,1.0
+gemm_ctct,GEMM ct x ct,kernel,alpha_beta,+F2,55984.64182838488,1.0
+gemm_ctct,GEMM ct x ct,kernel,alpha_beta,+F4,55984.64182838488,1.0
+gemm_ctct,GEMM ct x ct,kernel,nccl,ring,55984.64182838488,1.0
+gemm_ctct,GEMM ct x ct,kernel,nccl,+F1,55984.64182838488,1.0
+gemm_ctct,GEMM ct x ct,kernel,nccl,+F2,55984.64182838488,1.0
+gemm_ctct,GEMM ct x ct,kernel,nccl,+F4,55984.64182838488,1.0
+enc_stats,Stats (ext.),kernel,alpha_beta,ring,11208.059904803793,1.0
+enc_stats,Stats (ext.),kernel,alpha_beta,+F1,9000.059904803797,0.8029989116088108
+enc_stats,Stats (ext.),kernel,alpha_beta,+F2,9000.059904803797,0.8029989116088108
+enc_stats,Stats (ext.),kernel,alpha_beta,+F4,8607.824493332504,0.7680030769324472
+enc_stats,Stats (ext.),kernel,nccl,ring,15524.356779803788,1.0
+enc_stats,Stats (ext.),kernel,nccl,+F1,13030.157892495785,0.8393364103463018
+enc_stats,Stats (ext.),kernel,nccl,+F2,13030.157892495785,0.8393364103463018
+enc_stats,Stats (ext.),kernel,nccl,+F4,12291.696665530084,0.7917684990028578
+llama_decode,Llama decode (what-if),app,alpha_beta,ring,308432.04216020904,1.0
+llama_decode,Llama decode (what-if),app,alpha_beta,+F1,279028.8421602394,0.9046687892929857
+llama_decode,Llama decode (what-if),app,alpha_beta,+F2,276379.24216023943,0.8960782421454111
+llama_decode,Llama decode (what-if),app,alpha_beta,+F4,271712.00394466735,0.880946097693481
+llama_decode,Llama decode (what-if),app,nccl,ring,374421.69323442,1.0
+llama_decode,Llama decode (what-if),app,nccl,+F1,344270.1901314295,0.9194718050588137
+llama_decode,Llama decode (what-if),app,nccl,+F2,343543.9803317772,0.9175322545125325
+llama_decode,Llama decode (what-if),app,nccl,+F4,335603.7835932683,0.8963256928148969
+gpt2,GPT-2 small (ext.),app,alpha_beta,ring,9175392.36974933,1.0
+gpt2,GPT-2 small (ext.),app,alpha_beta,+F1,9166215.369749326,0.9989998247889366
+gpt2,GPT-2 small (ext.),app,alpha_beta,+F2,9165221.769749327,0.9988915351420246
+gpt2,GPT-2 small (ext.),app,alpha_beta,+F4,9157680.680782849,0.9980696532363155
+gpt2,GPT-2 small (ext.),app,nccl,ring,9243893.968198963,1.0
+gpt2,GPT-2 small (ext.),app,nccl,+F1,9238751.148101171,0.9994436521972793
+gpt2,GPT-2 small (ext.),app,nccl,+F2,9238751.148101171,0.9994436521972793
+gpt2,GPT-2 small (ext.),app,nccl,+F4,9227444.052642457,0.998220456053142
+simplepir,SimplePIR (non-FHE),app,alpha_beta,ring,60.135539426546984,1.0
+simplepir,SimplePIR (non-FHE),app,alpha_beta,+F1,46.33553942654698,0.7705183967484632
+simplepir,SimplePIR (non-FHE),app,alpha_beta,+F2,46.33553942654698,0.7705183967484632
+simplepir,SimplePIR (non-FHE),app,alpha_beta,+F4,46.33553942654698,0.7705183967484632
+simplepir,SimplePIR (non-FHE),app,nccl,ring,87.11239489529699,1.0
+simplepir,SimplePIR (non-FHE),app,nccl,+F1,67.17579293976807,0.7711393197318095
+simplepir,SimplePIR (non-FHE),app,nccl,+F2,67.17579293976807,0.7711393197318095
+simplepir,SimplePIR (non-FHE),app,nccl,+F4,67.17579293976807,0.7711393197318095
+simplepir_b64,SimplePIR x64 (non-FHE),app,alpha_beta,ring,1034.2367287113586,1.0
+simplepir_b64,SimplePIR x64 (non-FHE),app,alpha_beta,+F1,1020.4367287113586,0.9866568266075847
+simplepir_b64,SimplePIR x64 (non-FHE),app,alpha_beta,+F2,1020.4367287113586,0.9866568266075847
+simplepir_b64,SimplePIR x64 (non-FHE),app,alpha_beta,+F4,1020.4367287113586,0.9866568266075847
+simplepir_b64,SimplePIR x64 (non-FHE),app,nccl,ring,1061.2135841801087,1.0
+simplepir_b64,SimplePIR x64 (non-FHE),app,nccl,+F1,1050.1129535575087,0.9895396828799772
+simplepir_b64,SimplePIR x64 (non-FHE),app,nccl,+F2,1050.1129535575087,0.9895396828799772
+simplepir_b64,SimplePIR x64 (non-FHE),app,nccl,+F4,1050.1129535575087,0.9895396828799772
