@@ -93,6 +93,10 @@ OPTIONS = {
     # Cut each stream into up to this many sequential chunks so its receives overlap
     # its other chunks' compute (see _phase); 1 = whole streams (no pipelining).
     "pipeline_chunks": 8,
+    # GPU mapping (C2; see remap): "cerium" (Cerium's per-function stream tables),
+    # "limb_only" (every step limb-split over all P GPUs), "task_only" (whole
+    # ciphertexts per GPU).
+    "mapping": "cerium",
 }
 
 HOISTED = ("input_hoisted", "hoisted_input", "hoisted")
@@ -597,12 +601,18 @@ def _global_receive(c, op, cur, scale):
     if P == 1:
         return
     f, _ = _receive_span(op, P)
-    deps = tuple(i for v in cur.values() for i in v)
+    deps = _uniq(i for v in cur.values() for i in v)
     for lv, cnt in level_groups(op, P, scale=scale):
         with tr.repeat(cnt):
             deps = _move(tr, tuple(range(P)), f, lv, deps)
     for gpu in range(P):
         cur[gpu] = deps
+
+
+def _uniq(ids):
+    """Dependency ids without repeats (order kept), so tuples do not grow across
+    phases."""
+    return tuple(dict.fromkeys(ids))
 
 
 def _multicast(op, P):
@@ -615,15 +625,20 @@ def _multicast(op, P):
     return d is not None and d > count_of(op, P)
 
 
-def _stream_moves(c, op, deps, n, lv):
-    """n all-GPU moves of one stream's ciphertexts (into or out of its stream),
-    chained in program order; returns the last id (or deps when P = 1)."""
+def _stream_moves(c, op, deps, n, lv, g=(0,)):
+    """n moves of one stream's ciphertexts (into or out of the stream on group g),
+    chained in program order; returns the last id (or deps when P = 1). All-GPU
+    moves (Cerium's Drm over the P-partition), or point-to-point ones (op "p2p",
+    task_only mapping) between g's first GPU and the next."""
     tr, P = c.tr, c.P
     if P == 1 or n <= 0:
         return deps
-    f, _ = _receive_span(op, P)
+    if op.get("p2p"):
+        group, f = (g[0], (g[0] + 1) % P), 1
+    else:
+        group, f = tuple(range(P)), _receive_span(op, P)[0]
     with tr.repeat(n):
-        return tuple(_move(tr, tuple(range(P)), f, lv, deps))
+        return tuple(_move(tr, group, f, lv, deps))
 
 
 def _local_receive(c, op, g, cur, n, lv):
@@ -640,6 +655,58 @@ def _local_receive(c, op, g, cur, n, lv):
 
 
 # ---------------------------------------------------------------- build
+
+
+MAPPINGS = ("cerium", "limb_only", "task_only")
+
+
+def remap(ph: dict, ops: list, P: int, mode: str):
+    """A phase's mapping and ops under another GPU mapping (C2, PLAN 6.3).
+
+    - limb_only: one stream of all P GPUs (every op limb-split, bootstraps on all
+      GPUs, Cerium's multi-GPU bootstrap); the streams' work runs one after another,
+      and no ciphertext changes partition, so there are no receives.
+    - task_only: every stream on one GPU (whole ciphertexts). Cerium's streams keep
+      their count; a phase Cerium limb-splits over all GPUs is spread over
+      min(P, its widest op count) single-GPU streams (independent ciphertexts; one
+      ciphertext, e.g. a ResNet-20 bootstrap, stays on one GPU). Every move of a
+      ciphertext (each delivery of a multicast) becomes a point-to-point transfer
+      (p2p): it keeps Cerium's dependencies (an input waits for the phase's inputs,
+      an output for its stream) but costs an AllGather over the stream's GPU and the
+      next one, whose second rank pads.
+    Our assumptions; Cerium itself only implements its own tables.
+    """
+    if mode not in MAPPINGS:
+        raise ValueError(f"mapping must be one of {MAPPINGS}")
+    m = mapping_at(ph, P)
+    name = ph.get("phase")
+    if mode == "limb_only":
+        new = {"stream_size": "P", "num_streams": 1, "phase": name}
+        return new, [o for o in ops if o["op"] != "receive"]
+    s = _size(m.get("stream_size", "P"), P)
+    n = max(1, int(_eval(m.get("num_streams", 1), P) or 1))
+    if s >= P and n == 1:
+        width = max((count_of(o, P) for o in ops if o["op"] != "receive"), default=1)
+        n = max(1, min(P, width))
+    new = {"stream_size": 1, "num_streams": n, "phase": name}
+    out = []
+    for o in ops:
+        if o["op"] == "receive":
+            cnt = count_of(o, P)
+            if _multicast(o, P):
+                d = (o.get("deliveries_by_P") or {}).get(str(P), o.get("deliveries"))
+                d = _eval(d, P) if d is not None else None
+                per = int(o.get("destinations_per_ct", 1) or 1)
+                cnt = int(d) if d is not None else cnt * per
+            o = {
+                k: v
+                for k, v in o.items()
+                if k not in ("count_by_P", "deliveries", "deliveries_by_P")
+            }
+            o.update(count=cnt, p2p=True)
+            o.pop("destinations_per_ct", None)
+        out.append(o)
+    return new, out
 
 
 def _chunks_for(c, pre, post, plan, scale):
@@ -681,7 +748,7 @@ def _phase(c, ph, plan, pre, body, post, cur, scale, default_level):
     _, n_arith, n_boot = roles(ph, P)
     total = sum(n for _, n in plan)
     first = [sum(n for _, n in plan[:i]) for i in range(len(plan))]
-    snapshot = tuple(i for v in cur.values() for i in v)
+    snapshot = _uniq(i for v in cur.values() for i in v)
 
     def share(cnt, gi, k):
         return split(split(cnt, plan[gi][1], total, first[gi]), 1, K, k)
@@ -701,21 +768,22 @@ def _phase(c, ph, plan, pre, body, post, cur, scale, default_level):
             before = deps
             for o in own_pre:
                 for lv, cnt in level_groups(o, P, default_level, scale):
-                    deps = _stream_moves(c, o, deps, share(cnt, gi, k), lv)
+                    n = share(cnt, gi, k)
+                    deps = _stream_moves(c, o, deps, n, lv, plan[gi][0])
             per.append(deps if deps is not before else ())
         own_in.append(per)
     for g, _ in plan:
-        base = tuple(i for gpu in g for i in cur[gpu])
+        base = _uniq(i for gpu in g for i in cur[gpu])
         for gpu in g:
             cur[gpu] = base
-    out_ids = ()
+    out_ids, covered = (), set()
     for k in range(K):
         for gi, (g, _n) in enumerate(plan):
             ga, gb = g[:n_arith], g[:n_boot]
             extra = own_in[gi][k] + mc[k]
             if extra:
                 for gpu in g:
-                    cur[gpu] = tuple(cur[gpu]) + extra
+                    cur[gpu] = _uniq(tuple(cur[gpu]) + extra)
             for o in body:
                 for lv, cnt in level_groups(o, P, default_level, scale):
                     if (id(o), lv) in absorbed:
@@ -738,11 +806,15 @@ def _phase(c, ph, plan, pre, body, post, cur, scale, default_level):
             ids = end
             for o in own_post:
                 for lv, cnt in level_groups(o, P, default_level, scale):
-                    ids = _stream_moves(c, o, ids, share(cnt, gi, k), lv)
+                    ids = _stream_moves(c, o, ids, share(cnt, gi, k), lv, g)
             if ids is not end:
                 out_ids += ids
+                if k == K - 1:  # its final state is an ancestor of these moves
+                    covered.update(g)
     if out_ids:
-        everything = tuple(i for v in cur.values() for i in v) + out_ids
+        # a covered GPU's state is an ancestor of its output moves
+        rest = (i for gpu in range(P) if gpu not in covered for i in cur[gpu])
+        everything = _uniq(out_ids + tuple(rest))
         for gpu in range(P):
             cur[gpu] = everything
     for o in post:
@@ -780,9 +852,13 @@ def build(tr, inv: dict, steps=None, default_level=DEFAULT_LEVEL, **options):
                 ]
                 if not ops:
                     continue
+                if opts["mapping"] != "cerium":
+                    ph, ops = remap(ph, ops, P, opts["mapping"])
 
                 def is_global(o):
-                    return o["op"] == "receive" and _receive_span(o, P)[1] >= P
+                    return o["op"] == "receive" and (
+                        o.get("p2p") or _receive_span(o, P)[1] >= P
+                    )
 
                 first = next(
                     (i for i, o in enumerate(ops) if o["op"] != "receive"), len(ops)

@@ -303,7 +303,7 @@ def panel_scaling(ax, scaling, names):
     hp = None
     for p in (2, 4, 8):
         xs = [num(_pick(scaling, app=a, P=p), "speedup") for a in names]
-        hd = ax.plot(xs, range(n), "o", color=P_SHADES[p], markersize=4)[0]
+        hd = ax.plot(xs, range(n), "o", color=P_SHADES[p], markersize=3.4, zorder=3)[0]
         handles.append(hd)
         hl.append(f"{p} GPUs")
         for i, a in enumerate(names):
@@ -316,7 +316,8 @@ def panel_scaling(ax, scaling, names):
                     markersize=6.5,
                     mfc="none",
                     mec=P_SHADES[p],
-                    mew=0.9,
+                    mew=0.8,
+                    zorder=2,
                 )[0]
     if hp is not None:
         handles.append(hp)
@@ -343,6 +344,8 @@ def panel_switch(ax, switch, names):
             if model == "alpha_beta":
                 handles.append(hd)
                 hl.append(step)
+    handles.append(ax.plot([], [], "o", color=TEXT, alpha=0.35, markersize=3.5)[0])
+    hl.append("light = NVLS")
     ax.axvline(1.0, color=TEXT, linewidth=0.6)
     lo = min(num(r, "relative") for r in switch)
     ax.set_xlim(min(0.8, lo - 0.02), 1.02)
@@ -404,7 +407,7 @@ def plot_all(scaling, traffic, switch, cc, breakdown, out):
         "cc": lambda ax: panel_cc(ax, cc, names),
         "breakdown": lambda ax: panel_breakdown(ax, breakdown),
     }
-    ncols = {"traffic": 3, "scaling": 4, "switch": 3, "cc": 3, "breakdown": 4}
+    ncols = {"traffic": 3, "scaling": 4, "switch": 4, "cc": 3, "breakdown": 4}
     for key, draw in panels.items():
         rows = 2 if key == "traffic" else 1
         hh = h + 0.14 * (rows - 1)

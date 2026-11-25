@@ -171,3 +171,26 @@ def test_llama_gpu_to_gpu_hiding():
     assert 0.5 <= metrics.summary(res)["comm_hidden_fraction"] <= 0.65
     _, res1 = _llama(4, pipeline_chunks=1)
     assert metrics.summary(res1)["comm_hidden_fraction"] < 0.15
+
+
+@pytest.mark.parametrize("mapping", ["limb_only", "task_only"])
+def test_mappings_keep_work_and_change_placement(mapping):
+    # C2: every mapping keeps the operations (184 bootstraps); limb_only moves no
+    # ciphertexts between partitions and runs everything on all GPUs; task_only
+    # keeps every ciphertext whole (no collective spans more than 2 GPUs).
+    tr = Trace(CeriumParams(P=4))
+    stats = inventory.build(tr, inventory.load("llama3_8b_block"), mapping=mapping)
+    assert stats["bootstraps"] == 184
+    if mapping == "limb_only":
+        # only the bootstrap's own EvalMod streams (2 x P/2 GPUs) move ciphertexts
+        moves = [e for e in tr.comm_events if e.origin.value == "cross_partition"]
+        assert moves and all("/EvalMod/" in e.scope for e in moves)
+        assert max(len(e.group) for e in tr.comm_events) == 4
+    else:
+        assert {len(e.group) for e in tr.comm_events} == {2}
+
+
+def test_mappings_agree_on_one_gpu():
+    t = {m: _llama(1, mapping=m)[1].makespan for m in inventory.MAPPINGS}
+    assert t["limb_only"] == pytest.approx(t["cerium"], rel=1e-9)
+    assert t["task_only"] == pytest.approx(t["cerium"], rel=1e-9)
