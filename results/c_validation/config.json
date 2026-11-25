@@ -1,0 +1,20 @@
+{
+  "experiment": "c_validation",
+  "git": "028196d8c961e00b7a79657c79b6a0894cf9211b",
+  "calibration": {
+    "gpu_preset": "<gpu>_cerium",
+    "kernel_fixed_us": 4.274,
+    "scale": 1.560775155506923,
+    "fit_on_ms": {
+      "1": 14.5,
+      "8": 7.5
+    }
+  },
+  "command": "python -m experiments.c_validation",
+  "baseline": "cerium_as_implemented",
+  "inventory_options": {
+    "mac_fusion": "chain",
+    "pt_limb_fraction": 0.008403361344537815,
+    "b35_pruned": false
+  }
+}
