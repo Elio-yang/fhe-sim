@@ -4,6 +4,71 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-24 23:19  C (part 3)  BERT-base and ResNet-20; bootstrap variants; MAC accounting  [in progress]
+- Implemented:
+  - Inventories of BERT-base (one layer + the pooler) and ResNet-20 (the whole
+    network), both extracted from Cerium at 6b48704 with file:line references.
+    - simfhe_normalization in each JSON records every edit: receive order and
+      modeled_in tags (ResNet), arith_gpus and count_scale_by_P (BERT).
+  - inventory.py reads all three schemas:
+    - per-P mappings, and arithmetic vs bootstrap GPUs per stream;
+    - P-tagged ops and the only_if condition;
+    - in-stream receives over the aligned block of the larger partition;
+    - all key-switch style synonyms, ks2, and bsgs nonzero counts.
+  - Bootstrap variants:
+    - bootstrap_variants() reads each variant's CtS / StC BSGS table from its
+      inventory. bootstrap(structure=...) replays it: toEphemeral (keyswitch2),
+      ModRaise to 49 / 52, the last StC stage twice for cp and cp_im, z + conj(z)
+      per output, rescale, then a modswitch down to level_out.
+    - Before this, every app bootstrap was bootstrap_32K's, raised to level_out + 33.
+    - 1-GPU times: b35 14.8 ms (Llama) and 14.5 ms (BERT); b33_2 17.5 ms; b33 16.9
+      ms (BERT) and 16.6 ms (ResNet). bootstrap_32K is 14.5 ms.
+  - MAC accounting fix (review of C part 2):
+    - A plaintext multiply entry and its accumulation adds (same step and level,
+      c_pt / 2 <= c_add < c_pt) form c_pt - c_add chains, one kernel each.
+    - Every product reads its ciphertext (2 polys) plus pt_limb_fraction of a
+      plaintext, as bsgs() pt_mac does. Before, only the input was read.
+    - bsgs(pt_fraction) is used for app weights; the bootstrap keeps 1, unchanged.
+  - Knobs (inventory.OPTIONS): mac_fusion chain|entry, pt_limb_fraction (1/119),
+    b35_pruned.
+  - Suite: bert (12 layers + pooler via Trace.repeat) and resnet20.
+  - experiments/c_validation.py: validation, sensitivity and variant tables, and
+    fig_validation.pdf.
+  - common.save_fig(rect=...) for a figure-level legend row.
+- Files:
+  - simfhe/workloads/{inventory,suite,bootstrap_cerium}.py
+  - simfhe/workloads/inventories/{bert_base_layer,resnet20}.json
+  - simfhe/multigpu/lowering.py
+  - experiments/{c_validation,common}.py
+  - tests/test_transformer.py
+- Tests: pytest: 279 passed, 1 skipped. New pins:
+  - BERT bootstraps per layer 83 / 99 / 83 / 83 at P = 1/2/4/8; 997 for the model
+    (1189 at P = 2);
+  - ResNet-20: 20 bootstraps (19 b33_relu);
+  - Llama: 184, of which 96 b35_2 and 28 b33_2;
+  - Llama MAC chains: QKV 768, O 512, VW 1792 + 1792, FFN-O 512;
+  - variant rotation counts: Llama b35_2 83, b33_2 86; BERT b35 83; ResNet b33 76;
+    and their output levels;
+  - 2 blocks = 2x 1 block for Llama and BERT.
+- Experiments (scratch run; results/c_validation follows at a clean commit).
+  Unfitted, model vs Cerium at P = 1/2/4/8:
+  - BERT: 29.1 / 18.2 / 11.9 / 8.81 s vs 28.3 / 19.6 / 10.8 / 8.8 s
+    (+2.8 / -7.0 / +9.7 / +0.1%).
+  - Llama-3-8B: 207.9 / 109.7 / 60.0 / 37.3 s vs 241 / 147 / 71 / 43 s
+    (-13.7 / -25.4 / -15.5 / -13.3%). Before this entry: -22 / -33 / -24 / -22%.
+  - Sensitivity, Llama: pt_limb_fraction 1 gives +4.4 to +5.8%; b35_pruned -0.7 to
+    -1.1%; mac_fusion entry -0.5%. BERT: every knob moves time by less than 2%.
+  - Padding share of the wire bytes at P = 8: Llama 84%, BERT 30%. This is a
+    reading of Cerium's Drm (a 1-GPU source partition pads the other ranks), not a
+    measurement: E4 is held, pending the user's OK to run Cerium's compiler.
+  - Bootstrap share of the 1-GPU busy time: Llama 43%, BERT 51%.
+  - ResNet-20: 0.51 / 0.39 / 0.35 / 0.34 s. Only its bootstraps use more than one
+    GPU, so the speedup is 1.5x. Prediction only.
+- Report-ready: not yet (C3 host link, then E8 suite figures).
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: C3 host weight streaming (a sensitivity row for exposed vs
+  hidden); then E8 suite figures; C2 mappings.
+
 ## 2026-11-24 22:41  C (part 2)  Llama-3-8B block from Cerium's code  [in progress]
 - Implemented:
   - simfhe/workloads/inventories/llama3_8b_block.json: an operation inventory of one
@@ -34,7 +99,7 @@ first.
   cost).
   - At P = 8 a block has 52.8 k events and schedules in 0.4 s.
 - Report-ready: not yet (validation rows with BERT).
-- Commit: C part 2 infrastructure 5f76713; this entry's hash goes in the next entry.
+- Commit: 0e048b8 (C part 2 infrastructure: 5f76713).
 - Open issues / next:
   - BERT and ResNet-20 inventories (agents extracting).
   - Host-link weight streaming (C3).

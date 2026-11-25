@@ -281,9 +281,11 @@ def plt_style():
     return plt
 
 
-def save_fig(fig, path):
-    """Compact layout, then a vector PDF only (no PNG)."""
-    fig.tight_layout(pad=0.1, w_pad=0.6, h_pad=0.3)
+def save_fig(fig, path, rect=None):
+    """Compact layout, then a vector PDF only (no PNG). ``rect`` reserves figure
+    space (e.g. a figure-level legend row on top: rect=(0, 0, 1, 0.88))."""
+    kw = {"rect": rect} if rect is not None else {}
+    fig.tight_layout(pad=0.1, w_pad=0.6, h_pad=0.3, **kw)
     fig.savefig(str(path) if str(path).endswith(".pdf") else f"{path}.pdf")
 
 

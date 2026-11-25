@@ -785,6 +785,7 @@ def bsgs(
     giant_steps: Sequence[int],
     rescale_levels: int = 0,
     merge_next: bool = False,
+    pt_fraction: float = 1.0,
 ) -> MgCiphertext:
     """Cerium's BsgsMultiplyAccumulate (compiler.cc:3001-3060).
 
@@ -792,7 +793,9 @@ def bsgs(
     step multiplies the baby steps by their plaintexts and adds them (local); the
     nonzero giant steps are one aggregation key switch with ``rescale_levels`` fused,
     ending in one ReduceScatter. ``merge_next`` applies the AllReduce merge for a
-    result that feeds the next BSGS directly.
+    result that feeds the next BSGS directly. Each product reads its baby-step
+    ciphertext (2 polys) and its plaintext, ``pt_fraction`` of a limb per limb (1:
+    full plaintexts, as in the bootstrap).
     """
     rots = [b for b in baby_steps if b != 0]
     giants = [g for g in giant_steps if g != 0]
@@ -824,9 +827,9 @@ def bsgs(
                         g,
                         "pt_mac",
                         n,
-                        ("pt_mac", n, nb),
+                        ("pt_mac", n, nb, pt_fraction),
                         fn,
-                        rd=nb * 3 * n,
+                        rd=int(round(nb * (2 + pt_fraction) * n)),
                         wr=2 * n,
                         deps=d,
                     ),

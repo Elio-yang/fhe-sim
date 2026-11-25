@@ -78,6 +78,23 @@ for _a in (
         "prefill (Cerium Table 1), compared as 32 x block",
     ),
     App(
+        "bert",
+        "app",
+        "BERT-base",
+        inventory.model_builder("bert_base_layer", 12, "pooler"),
+        published_ms={1: 28.3e3, 2: 19.6e3, 4: 10.8e3, 8: 8.8e3},
+        note="12 identical layers (Trace.repeat) + pooler, 128 tokens; 997 "
+        "bootstraps (1189 at P = 2: Cerium's 2-GPU program repeats a softmax call)",
+    ),
+    App(
+        "resnet20",
+        "app",
+        "ResNet-20",
+        inventory.block_builder("resnet20"),
+        note="CIFAR-10 inference, 20 bootstraps; only the bootstraps use more than "
+        "one GPU in Cerium's program; prediction only (no published time)",
+    ),
+    App(
         "helr",
         "app",
         "HELR",

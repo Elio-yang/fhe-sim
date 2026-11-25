@@ -176,6 +176,7 @@ def bootstrap(
     ct=None,
     group=None,
     cts_stages=None,
+    structure=None,
 ):
     """One Cerium bootstrap; returns the output ciphertext.
 
@@ -186,6 +187,17 @@ def bootstrap(
     with ``cts_stages`` = 3 as in Cerium's b33_2 variant: one CTS stage, 2 levels, less).
     Phases are scoped ModRaise, CTS (CTS.1-4), EvalMod (receive, stream0/1, reduce)
     and STC (STC.1-3).
+
+    ``structure`` replays a transformer / CNN bootstrap variant instead (Cerium's
+    b35, b35_2, b33 in the llama, bert and resnet20 benchmarks; see
+    simfhe/workloads/inventory.py:bootstrap_variants): a dict with
+    - "modraise": the ModRaise level (49 for b35, 52 for b33);
+    - "cts", "stc": [(baby, giant, nonzero baby, nonzero giant)] per BSGS stage;
+    - "twice_last": the last StC stage runs twice from the same input (cp and cp_im,
+      the second output of a paired bootstrap, computed even when it is dropped);
+    - "to_ephemeral": a keyswitch2 to the sparse ephemeral key at level 2.
+    It ends with z + conj(z) per output and a rescale; the output is then
+    mod-switched down to ``refresh_level`` if that is lower.
     """
     cp = tr.cp
     if ct is not None:
@@ -194,6 +206,10 @@ def bootstrap(
     P = len(group)
     streams = cp.evalmod_streams if evalmod_streams is None else evalmod_streams
     refresh = REFRESH_LEVEL if refresh_level is None else refresh_level
+    if structure is not None:
+        return _bootstrap_structure(
+            tr, structure, group, streams, ct, refresh_level, allreduce_merge
+        )
     stages_all = CTS_SINGLE if P == 1 else CTS_MULTI
     n_cts = len(stages_all) if cts_stages is None else int(cts_stages)
     top = refresh + MODRAISE_EXTRA - CTS_RESCALE_LEVELS * (len(stages_all) - n_cts)
@@ -226,4 +242,50 @@ def bootstrap(
                 last = k == len(STC) - 1
                 z = bsgs(tr, z, bs, gs, STC_RESCALE_LEVELS, merge_ks and not last)
         z = rescale(tr, z, drop=1)
+    return z
+
+
+def _steps(n, nonzero):
+    """A step list with ``n`` entries of which ``nonzero`` are rotations."""
+    zeros = max(0, n - nonzero)
+    return (0,) * zeros + tuple(range(1, nonzero + 1))
+
+
+def _bootstrap_structure(tr, st, group, streams, ct, refresh_level, allreduce_merge):
+    """A bootstrap variant given by its BSGS stage table (see bootstrap())."""
+    P = len(group)
+    merge_exit = allreduce_merge in ("cross_partition", "all") and P > 1
+    if ct is None:
+        ct = tr.ciphertext(INPUT_LEVEL, group)
+    elif ct.level > INPUT_LEVEL:
+        ct = modswitch(ct, ct.level - INPUT_LEVEL)
+    with tr.scope("ModRaise"):
+        if st.get("to_ephemeral", True):
+            (ct,) = bcast_ks(tr, ct, kind=ROTATION, digit_size_one=True)
+        ct = modraise(tr, ct, int(st["modraise"]))
+        ct = elementwise(tr, ct, "scalar_mult", mults=1)
+    with tr.scope("CTS"):
+        for k, (nb, ng, zb, zg) in enumerate(st["cts"]):
+            with tr.scope(f"CTS.{k + 1}"):
+                ct = bsgs(tr, ct, _steps(nb, zb), _steps(ng, zg), CTS_RESCALE_LEVELS)
+        ct = rescale(tr, ct, drop=1)
+    with tr.scope("EvalMod"):
+        z = evalmod(tr, ct, streams, merge_next=merge_exit)
+    outs = []
+    with tr.scope("STC"):
+        stc = list(st["stc"])
+        for k, (nb, ng, zb, zg) in enumerate(stc):
+            with tr.scope(f"STC.{k + 1}"):
+                last = k == len(stc) - 1
+                if last and st.get("twice_last"):
+                    outs.append(bsgs(tr, z, _steps(nb, zb), _steps(ng, zg), 1))
+                z = bsgs(tr, z, _steps(nb, zb), _steps(ng, zg), STC_RESCALE_LEVELS)
+        outs.insert(0, z)
+        done = []
+        for o in outs:
+            (conj,) = bcast_ks(tr, o, kind=ROTATION)
+            done.append(rescale(tr, combine(tr, conj, o), drop=1))
+    z = done[0]
+    if refresh_level is not None and z.level > refresh_level:
+        z = modswitch(z, z.level - refresh_level)
     return z

@@ -1,0 +1,5537 @@
+{
+ "model": "bert_base_layer",
+ "source_commit": "6b48704",
+ "source_root": "/p/confidentialgpu/fhe-sim-refs/Cerium/benchmarks/bert_base/",
+ "conventions": {
+  "level": "Term.level = number of RNS limbs (28-bit primes, SCALE=28); rescale -1, doubleRescale -2, modswitch -1, mults keep the level (cerium/compiler/frontend/function.h:L939-1084). Op 'level' = input level.",
+  "counts": "per whole step for one layer, multiplied out over loops/streams/vector widths (a k-vector op counts k).",
+  "rotate": "explicit key-switched rotations only (rotation by 0 is free and omitted). BSGS-internal rotations are in the bsgs entries (baby_nonzero + giant_nonzero per call).",
+  "pt_mult.note": "scalar = PlaintextInput(...,SCALAR) constant; periodic_pt = PeriodicPlaintextInput; full_pt = non-scalar PlaintextInput",
+  "ks": "std = keyswitch (hybrid, dnum from get_keyswitch_dnum); ks2 = keyswitch2 (dnum = level); used by relinearize2/rotate2/conjugate2/toEphemeral",
+  "multi_gpu": "P in {2,4,8} selects bert_program_{P}gpu (bert_cerium.py:L2566-2701); every function has explicit per-P variants. P=1 is bert_program_1gpu (L2530-2564).",
+  "generator": "counts were hand-derived from the source and multiplied out with a small script (scratchpad gen_inventory.py); no Cerium code was executed"
+ },
+ "input": {
+  "ciphertexts": 3,
+  "level": 13,
+  "scale_bits": 84,
+  "layout": "128 tokens x 256 columns per ct (packing.py:L192-195)",
+  "source": "bert_cerium.py:L2549 / L2588 / L2631 / L2682"
+ },
+ "output": {
+  "ciphertexts": 3,
+  "level": 13,
+  "partition": "(1,0)"
+ },
+ "bootstrap_variants": {
+  "b35": {
+   "modraise_level": 49,
+   "output_level": "availableLevels+2 (<=16)",
+   "refreshed_level_raw": 16,
+   "paired": false,
+   "source": "bootstrap.py:L492-526 (wrapper), L373-448 (bootstrap_32K_35lvl_t1_vec_function), dispatch L301-302",
+   "gpus": "BootstrapGPUs at the time the calling function was built: 1 everywhere except P=8 functions built after configureBootstrapGPUs(2) (bert_cerium.py:L2665: softmax_vec2, main_8gpu) -> 2",
+   "notes": "Input modswitched to level 2 (scale 56), toEphemeral (keyswitch2 with the ephemeral key, compiler_rescale.cc:L21-30), ModRaise to BootstrapLVL-3 = 52-3 = 49 (LVL=52 at bert_cerium.py:L2522/L2528; L389), *sf, CoeffToSlot = 4 BSGS with rescaleLevels=2 (49->47->45->43->41) + rescale (->40), EvalMod (cos Chebyshev deg 16 split T16*val1+val0 + 3 double-angle steps, 40->20) on the two halves, SlotToCoeff = 3 BSGS with rescaleLevels=1 (20->19->18->17, the last one twice: cp and cp_im), z+conj(z), rescale -> 16. The function ALWAYS computes both z0 and z1; the single-ct wrapper keeps z0 only (L517-518), so a b35 costs the same as a b35_2. EvalMod: with gpus=1 both halves are a 2-vector on one GPU (L130-159); with gpus=2 CoeffToSlot/SlotToCoeff run on partition (2,0) and the halves on (1,0)/(1,1) (L246-281).",
+   "internal": {
+    "ops": [
+     {
+      "op": "bsgs",
+      "count": 1,
+      "level": 49,
+      "baby": 4,
+      "baby_nonzero": 3,
+      "giant": 4,
+      "giant_nonzero": 3,
+      "note": "CtS au: bs 2048*[0..3], gs 8192*[-2..1]",
+      "plaintexts_per_call": 16,
+      "rescale_levels": 2
+     },
+     {
+      "op": "bsgs",
+      "count": 1,
+      "level": 47,
+      "baby": 8,
+      "baby_nonzero": 7,
+      "giant": 4,
+      "giant_nonzero": 4,
+      "note": "CtS bu: bs 128*[0..7], gs [-1920,-896,128,1152]",
+      "plaintexts_per_call": 32,
+      "rescale_levels": 2
+     },
+     {
+      "op": "bsgs",
+      "count": 1,
+      "level": 45,
+      "baby": 8,
+      "baby_nonzero": 7,
+      "giant": 4,
+      "giant_nonzero": 4,
+      "note": "CtS cu: bs 8*[0..7], gs [-120,-56,8,72]",
+      "plaintexts_per_call": 32,
+      "rescale_levels": 2
+     },
+     {
+      "op": "bsgs",
+      "count": 1,
+      "level": 43,
+      "baby": 5,
+      "baby_nonzero": 4,
+      "giant": 3,
+      "giant_nonzero": 3,
+      "note": "CtS du: bs [0..4], gs [-7,-2,3]",
+      "plaintexts_per_call": 15,
+      "rescale_levels": 2
+     },
+     {
+      "op": "bsgs",
+      "count": 1,
+      "level": 20,
+      "baby": 8,
+      "baby_nonzero": 7,
+      "giant": 8,
+      "giant_nonzero": 7,
+      "note": "StC ap: bs [0..7], gs 8*[-4..3]",
+      "plaintexts_per_call": 64,
+      "rescale_levels": 1
+     },
+     {
+      "op": "bsgs",
+      "count": 1,
+      "level": 19,
+      "baby": 8,
+      "baby_nonzero": 7,
+      "giant": 8,
+      "giant_nonzero": 7,
+      "note": "StC bp: bs 32*[0..7], gs 256*[-4..3]",
+      "plaintexts_per_call": 64,
+      "rescale_levels": 1
+     },
+     {
+      "op": "bsgs",
+      "count": 2,
+      "level": 18,
+      "baby": 4,
+      "baby_nonzero": 3,
+      "giant": 8,
+      "giant_nonzero": 7,
+      "note": "StC cp and cp_im (same input z): bs 1024*[0..3], gs 4096*[-4..3]",
+      "plaintexts_per_call": 32,
+      "rescale_levels": 1
+     },
+     {
+      "op": "ct_mult",
+      "count": 2,
+      "level": 38,
+      "relin": false
+     },
+     {
+      "op": "ct_mult",
+      "count": 2,
+      "level": 36,
+      "relin": false
+     },
+     {
+      "op": "ct_mult",
+      "count": 4,
+      "level": 34,
+      "relin": false
+     },
+     {
+      "op": "ct_mult",
+      "count": 8,
+      "level": 32,
+      "relin": false
+     },
+     {
+      "op": "ct_mult",
+      "count": 2,
+      "level": 30,
+      "relin": false
+     },
+     {
+      "op": "ct_mult",
+      "count": 2,
+      "level": 26,
+      "relin": true
+     },
+     {
+      "op": "ct_mult",
+      "count": 2,
+      "level": 24,
+      "relin": true
+     },
+     {
+      "op": "ct_mult",
+      "count": 2,
+      "level": 22,
+      "relin": true
+     },
+     {
+      "op": "relinearize",
+      "count": 2,
+      "level": 38,
+      "ks": "std"
+     },
+     {
+      "op": "relinearize",
+      "count": 2,
+      "level": 36,
+      "ks": "std"
+     },
+     {
+      "op": "relinearize",
+      "count": 4,
+      "level": 34,
+      "ks": "std"
+     },
+     {
+      "op": "relinearize",
+      "count": 6,
+      "level": 32,
+      "ks": "std"
+     },
+     {
+      "op": "relinearize",
+      "count": 2,
+      "level": 30,
+      "fused_rescale_levels": 2,
+      "ks": "std"
+     },
+     {
+      "op": "relinearize",
+      "count": 2,
+      "level": 26,
+      "ks": "std"
+     },
+     {
+      "op": "relinearize",
+      "count": 2,
+      "level": 24,
+      "ks": "std"
+     },
+     {
+      "op": "relinearize",
+      "count": 2,
+      "level": 22,
+      "ks": "std"
+     },
+     {
+      "op": "pt_mult",
+      "count": 1,
+      "level": 49,
+      "note": "scalar"
+     },
+     {
+      "op": "pt_mult",
+      "count": 2,
+      "level": 40,
+      "note": "full_pt"
+     },
+     {
+      "op": "pt_mult",
+      "count": 8,
+      "level": 38,
+      "note": "scalar"
+     },
+     {
+      "op": "pt_mult",
+      "count": 4,
+      "level": 36,
+      "note": "scalar"
+     },
+     {
+      "op": "pt_mult",
+      "count": 10,
+      "level": 34,
+      "note": "scalar"
+     },
+     {
+      "op": "pt_mult",
+      "count": 16,
+      "level": 32,
+      "note": "scalar"
+     },
+     {
+      "op": "pt_mult",
+      "count": 2,
+      "level": 20,
+      "note": "full_pt"
+     },
+     {
+      "op": "conjugate",
+      "count": 2,
+      "level": 40,
+      "ks": "std"
+     },
+     {
+      "op": "conjugate",
+      "count": 2,
+      "level": 17,
+      "ks": "std"
+     },
+     {
+      "op": "rescale",
+      "count": 1,
+      "level": 41,
+      "levels_dropped": 1
+     },
+     {
+      "op": "rescale",
+      "count": 2,
+      "level": 40,
+      "levels_dropped": 2
+     },
+     {
+      "op": "rescale",
+      "count": 2,
+      "level": 38,
+      "levels_dropped": 2
+     },
+     {
+      "op": "rescale",
+      "count": 2,
+      "level": 36,
+      "levels_dropped": 2
+     },
+     {
+      "op": "rescale",
+      "count": 4,
+      "level": 34,
+      "levels_dropped": 2
+     },
+     {
+      "op": "rescale",
+      "count": 6,
+      "level": 32,
+      "levels_dropped": 2
+     },
+     {
+      "op": "rescale",
+      "count": 2,
+      "level": 28,
+      "levels_dropped": 2
+     },
+     {
+      "op": "rescale",
+      "count": 2,
+      "level": 26,
+      "levels_dropped": 2
+     },
+     {
+      "op": "rescale",
+      "count": 2,
+      "level": 24,
+      "levels_dropped": 2
+     },
+     {
+      "op": "rescale",
+      "count": 2,
+      "level": 22,
+      "levels_dropped": 2
+     },
+     {
+      "op": "rescale",
+      "count": 2,
+      "level": 17,
+      "levels_dropped": 1
+     },
+     {
+      "op": "modswitch",
+      "count": 4,
+      "level": 38
+     },
+     {
+      "op": "modswitch",
+      "count": 4,
+      "level": 37
+     },
+     {
+      "op": "modswitch",
+      "count": 12,
+      "level": 36
+     },
+     {
+      "op": "modswitch",
+      "count": 12,
+      "level": 35
+     },
+     {
+      "op": "modswitch",
+      "count": 10,
+      "level": 34
+     },
+     {
+      "op": "modswitch",
+      "count": 10,
+      "level": 33
+     },
+     {
+      "op": "modswitch",
+      "count": 2,
+      "level": 30
+     },
+     {
+      "op": "modswitch",
+      "count": 2,
+      "level": 29
+     },
+     {
+      "op": "add",
+      "count": 2,
+      "level": 40,
+      "operand": "ct"
+     },
+     {
+      "op": "add",
+      "count": 4,
+      "level": 38,
+      "operand": "pt"
+     },
+     {
+      "op": "add",
+      "count": 6,
+      "level": 38,
+      "operand": "ct"
+     },
+     {
+      "op": "add",
+      "count": 2,
+      "level": 36,
+      "operand": "pt"
+     },
+     {
+      "op": "add",
+      "count": 6,
+      "level": 36,
+      "operand": "ct"
+     },
+     {
+      "op": "add",
+      "count": 14,
+      "level": 34,
+      "operand": "ct"
+     },
+     {
+      "op": "add",
+      "count": 2,
+      "level": 34,
+      "operand": "pt"
+     },
+     {
+      "op": "add",
+      "count": 24,
+      "level": 32,
+      "operand": "ct"
+     },
+     {
+      "op": "add",
+      "count": 4,
+      "level": 32,
+      "operand": "pt"
+     },
+     {
+      "op": "add",
+      "count": 4,
+      "level": 30,
+      "operand": "pt"
+     },
+     {
+      "op": "add",
+      "count": 2,
+      "level": 28,
+      "operand": "ct"
+     },
+     {
+      "op": "add",
+      "count": 2,
+      "level": 24,
+      "operand": "ct"
+     },
+     {
+      "op": "add",
+      "count": 2,
+      "level": 24,
+      "operand": "pt"
+     },
+     {
+      "op": "add",
+      "count": 2,
+      "level": 22,
+      "operand": "ct"
+     },
+     {
+      "op": "add",
+      "count": 2,
+      "level": 22,
+      "operand": "pt"
+     },
+     {
+      "op": "add",
+      "count": 2,
+      "level": 20,
+      "operand": "pt"
+     },
+     {
+      "op": "add",
+      "count": 3,
+      "level": 20,
+      "operand": "ct"
+     },
+     {
+      "op": "add",
+      "count": 2,
+      "level": 17,
+      "operand": "ct"
+     }
+    ],
+    "internal_summary": {
+     "bootstraps": 0,
+     "bsgs_calls": 8,
+     "rotations_explicit": 0,
+     "rotations_explicit_ks2": 0,
+     "rotations_in_bsgs": 83,
+     "rotations_total": 83,
+     "conjugations": 4,
+     "conjugations_ks2": 0,
+     "ct_mults": 24,
+     "relinearizations": 22,
+     "relinearizations_ks2": 0,
+     "pt_mults_explicit": 43,
+     "pt_mults_explicit_scalar": 39,
+     "pt_mults_in_bsgs": 287,
+     "pt_mults_total": 330,
+     "rescales_single": 3,
+     "rescales_double": 24,
+     "modswitches": 56,
+     "adds_ct": 63,
+     "adds_pt": 22,
+     "keyswitch_to_ephemeral_ks2": 1,
+     "modraise": 1
+    },
+    "notes": "Counted for one call; identical for b35, b35_2 and b35_1gpu."
+   },
+   "internal_receives_when_gpus_2": [
+    {
+     "count": 1,
+     "from_partition_size": 1,
+     "to_partition_size": 2,
+     "level": 2,
+     "note": "x into (2,0) for toEphemeral (L377-388)"
+    },
+    {
+     "count": 1,
+     "from_partition_size": 2,
+     "to_partition_size": 1,
+     "level": 40,
+     "destinations_per_ct": 2,
+     "note": "x after CoeffToSlot to both EvalMod streams (L276-279)"
+    },
+    {
+     "count": 2,
+     "from_partition_size": 1,
+     "to_partition_size": 2,
+     "level": 20,
+     "note": "z[0]+z[1] (Reduce) (L280)"
+    },
+    {
+     "count": 2,
+     "from_partition_size": 2,
+     "to_partition_size": 1,
+     "level": 17,
+     "note": "z0, z1 back to (1,0) for conj+rescale (L437-442)"
+    }
+   ]
+  },
+  "b35_2": {
+   "modraise_level": 49,
+   "output_level": "availableLevels+2 (<=16)",
+   "refreshed_level_raw": 16,
+   "paired": true,
+   "source": "bootstrap.py:L450-490 (bootstrap_32K_35lvl_vec_t1), function L373-448, dispatch L303-304",
+   "gpus": "same rule as b35",
+   "notes": "Input is a 2-vector: both cts modswitched to 2, then x[0]+x[1] (L466) where the second element was multiplied by an imaginary constant upstream (zeroPt5_*_im = 0.5j, softmax_one_im = 1j; bert_runner.py:L542-543/L574), one bootstrap circuit, outputs MakeVector([z0 (real), z1 (imag)]) (L486-487). Used only in softmax (array_max x7, row-sum x1).",
+   "internal": "same as b35 (plus 1 ct add before the call, counted in the step)"
+  },
+  "b35_1gpu": {
+   "modraise_level": 49,
+   "output_level": "availableLevels+2 (<=16)",
+   "refreshed_level_raw": 16,
+   "paired": false,
+   "source": "bootstrap.py:L305-306 -> L492-526 with gpus=1",
+   "notes": "b35 forced onto 1 GPU; only used for the 6 score bootstraps in the P=8 path (bert_cerium.py:L1416).",
+   "internal": "same as b35 with gpus=1"
+  },
+  "b33": {
+   "modraise_level": 52,
+   "output_level": "availableLevels+2 (<=21)",
+   "refreshed_level_raw": 21,
+   "paired": false,
+   "source": "bootstrap.py:L529-542 (wrapper), L311-370 (bootstrap_32K_33lvl_t1_function), dispatch L299-300",
+   "gpus": 1,
+   "notes": "Always a 1-GPU function (CeriumFunction(...,gpus=1), L313). ModRaise to BootstrapLVL = 52 (L324), *sf, CoeffToSlot = 3 BSGS rescaleLevels=2 (52->50->48->46) + rescale (->45), EvalMod (45->25, both halves as a 2-vector), SlotToCoeff = 3 BSGS rescaleLevels=1 (25->22), z+conj(z), rescale -> 21. Produces a single real output (no cp_im). Used for attention residual (3), FFN-up (12), FFN residual (3) and the pooler (1).",
+   "internal": {
+    "ops": [
+     {
+      "op": "bsgs",
+      "count": 1,
+      "level": 52,
+      "baby": 4,
+      "baby_nonzero": 3,
+      "giant": 8,
+      "giant_nonzero": 7,
+      "note": "CtS au: bs 1024*[0..3], gs 4096*[-4..3]",
+      "plaintexts_per_call": 32,
+      "rescale_levels": 2
+     },
+     {
+      "op": "bsgs",
+      "count": 1,
+      "level": 50,
+      "baby": 8,
+      "baby_nonzero": 7,
+      "giant": 8,
+      "giant_nonzero": 7,
+      "note": "CtS bu: bs 32*[0..7], gs 256*[-4..3]",
+      "plaintexts_per_call": 64,
+      "rescale_levels": 2
+     },
+     {
+      "op": "bsgs",
+      "count": 1,
+      "level": 48,
+      "baby": 8,
+      "baby_nonzero": 7,
+      "giant": 8,
+      "giant_nonzero": 7,
+      "note": "CtS cu: bs [0..7], gs 8*[-4..3]",
+      "plaintexts_per_call": 64,
+      "rescale_levels": 2
+     },
+     {
+      "op": "bsgs",
+      "count": 1,
+      "level": 25,
+      "baby": 8,
+      "baby_nonzero": 7,
+      "giant": 8,
+      "giant_nonzero": 7,
+      "note": "StC ap",
+      "plaintexts_per_call": 64,
+      "rescale_levels": 1
+     },
+     {
+      "op": "bsgs",
+      "count": 1,
+      "level": 24,
+      "baby": 8,
+      "baby_nonzero": 7,
+      "giant": 8,
+      "giant_nonzero": 7,
+      "note": "StC bp",
+      "plaintexts_per_call": 64,
+      "rescale_levels": 1
+     },
+     {
+      "op": "bsgs",
+      "count": 1,
+      "level": 23,
+      "baby": 4,
+      "baby_nonzero": 3,
+      "giant": 8,
+      "giant_nonzero": 7,
+      "note": "StC cp",
+      "plaintexts_per_call": 32,
+      "rescale_levels": 1
+     },
+     {
+      "op": "ct_mult",
+      "count": 2,
+      "level": 43,
+      "relin": false
+     },
+     {
+      "op": "ct_mult",
+      "count": 2,
+      "level": 41,
+      "relin": false
+     },
+     {
+      "op": "ct_mult",
+      "count": 4,
+      "level": 39,
+      "relin": false
+     },
+     {
+      "op": "ct_mult",
+      "count": 8,
+      "level": 37,
+      "relin": false
+     },
+     {
+      "op": "ct_mult",
+      "count": 2,
+      "level": 35,
+      "relin": false
+     },
+     {
+      "op": "ct_mult",
+      "count": 2,
+      "level": 31,
+      "relin": true
+     },
+     {
+      "op": "ct_mult",
+      "count": 2,
+      "level": 29,
+      "relin": true
+     },
+     {
+      "op": "ct_mult",
+      "count": 2,
+      "level": 27,
+      "relin": true
+     },
+     {
+      "op": "relinearize",
+      "count": 2,
+      "level": 43,
+      "ks": "std"
+     },
+     {
+      "op": "relinearize",
+      "count": 2,
+      "level": 41,
+      "ks": "std"
+     },
+     {
+      "op": "relinearize",
+      "count": 4,
+      "level": 39,
+      "ks": "std"
+     },
+     {
+      "op": "relinearize",
+      "count": 6,
+      "level": 37,
+      "ks": "std"
+     },
+     {
+      "op": "relinearize",
+      "count": 2,
+      "level": 35,
+      "fused_rescale_levels": 2,
+      "ks": "std"
+     },
+     {
+      "op": "relinearize",
+      "count": 2,
+      "level": 31,
+      "ks": "std"
+     },
+     {
+      "op": "relinearize",
+      "count": 2,
+      "level": 29,
+      "ks": "std"
+     },
+     {
+      "op": "relinearize",
+      "count": 2,
+      "level": 27,
+      "ks": "std"
+     },
+     {
+      "op": "pt_mult",
+      "count": 1,
+      "level": 52,
+      "note": "scalar"
+     },
+     {
+      "op": "pt_mult",
+      "count": 2,
+      "level": 45,
+      "note": "full_pt"
+     },
+     {
+      "op": "pt_mult",
+      "count": 8,
+      "level": 43,
+      "note": "scalar"
+     },
+     {
+      "op": "pt_mult",
+      "count": 4,
+      "level": 41,
+      "note": "scalar"
+     },
+     {
+      "op": "pt_mult",
+      "count": 10,
+      "level": 39,
+      "note": "scalar"
+     },
+     {
+      "op": "pt_mult",
+      "count": 16,
+      "level": 37,
+      "note": "scalar"
+     },
+     {
+      "op": "pt_mult",
+      "count": 2,
+      "level": 25,
+      "note": "full_pt"
+     },
+     {
+      "op": "conjugate",
+      "count": 2,
+      "level": 45,
+      "ks": "std"
+     },
+     {
+      "op": "conjugate",
+      "count": 1,
+      "level": 22,
+      "ks": "std"
+     },
+     {
+      "op": "rescale",
+      "count": 1,
+      "level": 46,
+      "levels_dropped": 1
+     },
+     {
+      "op": "rescale",
+      "count": 2,
+      "level": 45,
+      "levels_dropped": 2
+     },
+     {
+      "op": "rescale",
+      "count": 2,
+      "level": 43,
+      "levels_dropped": 2
+     },
+     {
+      "op": "rescale",
+      "count": 2,
+      "level": 41,
+      "levels_dropped": 2
+     },
+     {
+      "op": "rescale",
+      "count": 4,
+      "level": 39,
+      "levels_dropped": 2
+     },
+     {
+      "op": "rescale",
+      "count": 6,
+      "level": 37,
+      "levels_dropped": 2
+     },
+     {
+      "op": "rescale",
+      "count": 2,
+      "level": 33,
+      "levels_dropped": 2
+     },
+     {
+      "op": "rescale",
+      "count": 2,
+      "level": 31,
+      "levels_dropped": 2
+     },
+     {
+      "op": "rescale",
+      "count": 2,
+      "level": 29,
+      "levels_dropped": 2
+     },
+     {
+      "op": "rescale",
+      "count": 2,
+      "level": 27,
+      "levels_dropped": 2
+     },
+     {
+      "op": "rescale",
+      "count": 1,
+      "level": 22,
+      "levels_dropped": 1
+     },
+     {
+      "op": "modswitch",
+      "count": 4,
+      "level": 43
+     },
+     {
+      "op": "modswitch",
+      "count": 4,
+      "level": 42
+     },
+     {
+      "op": "modswitch",
+      "count": 12,
+      "level": 41
+     },
+     {
+      "op": "modswitch",
+      "count": 12,
+      "level": 40
+     },
+     {
+      "op": "modswitch",
+      "count": 10,
+      "level": 39
+     },
+     {
+      "op": "modswitch",
+      "count": 10,
+      "level": 38
+     },
+     {
+      "op": "modswitch",
+      "count": 2,
+      "level": 35
+     },
+     {
+      "op": "modswitch",
+      "count": 2,
+      "level": 34
+     },
+     {
+      "op": "add",
+      "count": 2,
+      "level": 45,
+      "operand": "ct"
+     },
+     {
+      "op": "add",
+      "count": 4,
+      "level": 43,
+      "operand": "pt"
+     },
+     {
+      "op": "add",
+      "count": 6,
+      "level": 43,
+      "operand": "ct"
+     },
+     {
+      "op": "add",
+      "count": 2,
+      "level": 41,
+      "operand": "pt"
+     },
+     {
+      "op": "add",
+      "count": 6,
+      "level": 41,
+      "operand": "ct"
+     },
+     {
+      "op": "add",
+      "count": 14,
+      "level": 39,
+      "operand": "ct"
+     },
+     {
+      "op": "add",
+      "count": 2,
+      "level": 39,
+      "operand": "pt"
+     },
+     {
+      "op": "add",
+      "count": 24,
+      "level": 37,
+      "operand": "ct"
+     },
+     {
+      "op": "add",
+      "count": 4,
+      "level": 37,
+      "operand": "pt"
+     },
+     {
+      "op": "add",
+      "count": 4,
+      "level": 35,
+      "operand": "pt"
+     },
+     {
+      "op": "add",
+      "count": 2,
+      "level": 33,
+      "operand": "ct"
+     },
+     {
+      "op": "add",
+      "count": 2,
+      "level": 29,
+      "operand": "ct"
+     },
+     {
+      "op": "add",
+      "count": 2,
+      "level": 29,
+      "operand": "pt"
+     },
+     {
+      "op": "add",
+      "count": 2,
+      "level": 27,
+      "operand": "ct"
+     },
+     {
+      "op": "add",
+      "count": 2,
+      "level": 27,
+      "operand": "pt"
+     },
+     {
+      "op": "add",
+      "count": 2,
+      "level": 25,
+      "operand": "pt"
+     },
+     {
+      "op": "add",
+      "count": 3,
+      "level": 25,
+      "operand": "ct"
+     },
+     {
+      "op": "add",
+      "count": 1,
+      "level": 22,
+      "operand": "ct"
+     }
+    ],
+    "internal_summary": {
+     "bootstraps": 0,
+     "bsgs_calls": 6,
+     "rotations_explicit": 0,
+     "rotations_explicit_ks2": 0,
+     "rotations_in_bsgs": 76,
+     "rotations_total": 76,
+     "conjugations": 3,
+     "conjugations_ks2": 0,
+     "ct_mults": 24,
+     "relinearizations": 22,
+     "relinearizations_ks2": 0,
+     "pt_mults_explicit": 43,
+     "pt_mults_explicit_scalar": 39,
+     "pt_mults_in_bsgs": 320,
+     "pt_mults_total": 363,
+     "rescales_single": 2,
+     "rescales_double": 24,
+     "modswitches": 56,
+     "adds_ct": 62,
+     "adds_pt": 22,
+     "keyswitch_to_ephemeral_ks2": 1,
+     "modraise": 1
+    },
+    "notes": "Counted for one call."
+   }
+  }
+ },
+ "matmul_algorithms": {
+  "matmul_ct128x768_pt768x128_new": {
+   "source": "bert_cerium.py:L579-591 (+L84-88)",
+   "used_by": "qkv_projection (18 calls), pooler (3 calls)",
+   "inputs": "3 cts (128 tokens x 256 cols each) at level L; 6 weight blocks of 256 periodic plaintexts",
+   "output": "1 ct (128 tokens x 2 heads x 64) at level L, scale +56 (caller does dR,dR)",
+   "bsgs_calls": 6,
+   "bsgs_shape": "16 baby [0..15] x 16 giant 16*[-8..7]; 15+15 non-zero rotations; 256 pt mults",
+   "other_rotations": "2 (result1 << 128, result1 >> 128), separate, not hoisted",
+   "pt_mults_outside_bsgs": 3,
+   "adds": 6,
+   "levels_consumed": 0
+  },
+  "matmul_ct128x768_pt768x768_new": {
+   "source": "bert_cerium.py:L1498-1502, L1487-1496 (type3), L84-94",
+   "used_by": "o_projection (1 call), ffn_up (4), ffn_down (4)",
+   "inputs": "3 cts at level 5",
+   "output": "3 cts at level 5 (scale +56)",
+   "bsgs_calls": 18,
+   "bsgs_shape": "9 x (16 baby x 16 giant, 256 pt, 15+15 nz rot) + 9 x (16 baby x 32 giant 16*[-16..15], 512 pt, 15+31 nz rot)",
+   "other_rotations": 0,
+   "pt_mults_outside_bsgs": 0,
+   "adds": 15,
+   "levels_consumed": 0
+  },
+  "matmul_ct128x128_ct128x128_transpose": {
+   "source": "bert_cerium.py:L97-138",
+   "used_by": "qk_transpose (6 calls)",
+   "inputs": "Q, K: 1 ct each at level 9",
+   "output": "1 ct scores at level 4",
+   "rotations": "7 hoisted (K) + 15 hoisted (Q) at 9; 768 vector rotations (16 x 6 x 8) + 112 + 15 RotateAccumulateMany at 8; 917 total",
+   "ct_mults": "128 at level 8, each relinearized",
+   "pt_mults": "128 (mask, periodic 128)",
+   "adds": 895,
+   "rescales": "24 single at 9, 2 double",
+   "levels_consumed": 5
+  },
+  "matmul_ct128x128_ct128x128": {
+   "source": "bert_cerium.py:L534-577",
+   "used_by": "context_matmul (6 calls)",
+   "inputs": "probs ct at level 8, V ct at level 9",
+   "output": "1 ct context at level 5",
+   "bsgs_calls": 1,
+   "bsgs_shape": "8 baby 256*[0..7] x 16 giant 2048*[0..15], 128 pt, rescaleLevels=1, 7+15 nz rot",
+   "rotations": "15 + 7 hoisted, 16 x (7 + 8) hoisted (two groups per giant step on the same input), 15 RotateAccumulateMany; 277 total outside BSGS",
+   "ct_mults": "128 at level 6, relinearized lazily: 16 relinearizations after accumulation",
+   "pt_mults": "256 (maskL/maskR) + 128 in BSGS",
+   "adds": 255,
+   "rescales": "136 double (8 + 128) at 8, 1 single at 6",
+   "levels_consumed": "probs 8->5 (V 9->8 in BSGS)"
+  }
+ },
+ "approximation_blocks": {
+  "g3_f3": "L140-178: odd deg-7 poly, input level L -> L-2; 6 ct-ct (relinearize2 by default), 4 scalar pt, 5 single + 2 double rescales, 2 modswitch, 4 adds, 1 conjugate2",
+  "g3_f3_new": "L180-220: same poly, L -> L-4; 6 ct-ct (standard relin), 4 scalar pt, 6 double rescales, 10 modswitch, 4 adds, 1 conjugate",
+  "sign_short": "L2375-2410: g3_f3 x4 + 3 rescales, level 15 -> 4 (softmax max)",
+  "sign": "L2333-2372: g3_f3 x3 (+2 rescales) + g3_f3_new + dR, level 20 -> 6 (GELU, tanh)",
+  "exp": "L265-286: (1+x/64)^64: 5 squarings, b35, 1 squaring; 14 -> 11",
+  "inverse_sqrt": "L288-348: exp-based init (6 squarings around 1 b35) + 6 Newton steps (3 ct-ct each, b35 after steps 1,3,5) -> 4 bootstraps",
+  "inverse_sqrt2": "L350-401: init y=0.2 plaintext, step 0 ct-pt only, steps 1-5 as above; b35 after steps 1,3,5 -> 3 bootstraps",
+  "array_max_vec": "L247-263: 7 tournament rounds, each rotate2 + max_vec (2 sign_short) + paired b35_2"
+ },
+ "steps": [
+  {
+   "name": "qkv_projection",
+   "source": "bert_cerium.py:L658-719 (2gpu), L730-791 (4gpu), L803-864 (8gpu), L602-647 (1gpu); helper L579-591, L84-88",
+   "mapping": {
+    "kind": "streams",
+    "stream_size": 1,
+    "num_streams": "by_P",
+    "by_P": {
+     "1": {
+      "stream_size": 1,
+      "num_streams": 1,
+      "head_pairs_per_stream": 6
+     },
+     "2": {
+      "stream_size": 1,
+      "num_streams": 2,
+      "head_pairs_per_stream": 3
+     },
+     "4": {
+      "stream_size": 1,
+      "num_streams": 3,
+      "head_pairs_per_stream": 2
+     },
+     "8": {
+      "stream_size": 1,
+      "num_streams": 6,
+      "head_pairs_per_stream": 1
+     }
+    },
+    "comment": "6 head-pairs (Q,K,V each one ct of 128 tokens x 2 heads x 64) split over 1-GPU streams; NUM=6/4/2 per stream for P=2/4/8 (L674/L746/L819). P=4 uses 3 of 4 GPUs, P=8 uses 6 of 8."
+   },
+   "ops": [
+    {
+     "op": "bsgs",
+     "count": 108,
+     "level": 13,
+     "baby": 16,
+     "baby_nonzero": 15,
+     "giant": 16,
+     "giant_nonzero": 15,
+     "note": "matmul_ct128x128_pt128x128 (L84-88): bs [0..15], gs 16*[-8..7]",
+     "plaintexts_per_call": 256,
+     "rescale_levels": 0
+    },
+    {
+     "op": "pt_mult",
+     "count": 54,
+     "level": 13,
+     "note": "full_pt"
+    },
+    {
+     "op": "rotate",
+     "count": 36,
+     "level": 13,
+     "kind": "single",
+     "ks": "std"
+    },
+    {
+     "op": "rescale",
+     "count": 18,
+     "level": 13,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 18,
+     "level": 11,
+     "levels_dropped": 2
+    },
+    {
+     "op": "add",
+     "count": 108,
+     "level": 13,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 18,
+     "level": 9,
+     "operand": "pt"
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 13,
+     "P": 2,
+     "destinations_per_ct": 1,
+     "from_partition_size": 1,
+     "note": "H[i] = Receive(H[i]) (1,0)->(P,0), explicit (L671/L743/L816)",
+     "to_partition_size": 2
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 13,
+     "P": 2,
+     "destinations_per_ct": 2,
+     "from_partition_size": 2,
+     "note": "implicit receive of H into each 1-GPU stream; CommonReceiveEliminatorPass batches it into one multicast per ct (keyswitch_pass.cc L187-278)",
+     "to_partition_size": 1
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 13,
+     "P": 4,
+     "destinations_per_ct": 1,
+     "from_partition_size": 1,
+     "note": "H[i] = Receive(H[i]) (1,0)->(P,0), explicit (L671/L743/L816)",
+     "to_partition_size": 4
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 13,
+     "P": 4,
+     "destinations_per_ct": 3,
+     "from_partition_size": 4,
+     "note": "implicit receive of H into each 1-GPU stream; CommonReceiveEliminatorPass batches it into one multicast per ct (keyswitch_pass.cc L187-278)",
+     "to_partition_size": 1
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 13,
+     "P": 8,
+     "destinations_per_ct": 1,
+     "from_partition_size": 1,
+     "note": "H[i] = Receive(H[i]) (1,0)->(P,0), explicit (L671/L743/L816)",
+     "to_partition_size": 8
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 13,
+     "P": 8,
+     "destinations_per_ct": 6,
+     "from_partition_size": 8,
+     "note": "implicit receive of H into each 1-GPU stream; CommonReceiveEliminatorPass batches it into one multicast per ct (keyswitch_pass.cc L187-278)",
+     "to_partition_size": 1
+    }
+   ],
+   "bootstraps": 0,
+   "summary": {
+    "bootstraps": 0,
+    "bsgs_calls": 108,
+    "rotations_explicit": 36,
+    "rotations_explicit_ks2": 0,
+    "rotations_in_bsgs": 3240,
+    "rotations_total": 3276,
+    "conjugations": 0,
+    "conjugations_ks2": 0,
+    "ct_mults": 0,
+    "relinearizations": 0,
+    "relinearizations_ks2": 0,
+    "pt_mults_explicit": 54,
+    "pt_mults_explicit_scalar": 0,
+    "pt_mults_in_bsgs": 27648,
+    "pt_mults_total": 27702,
+    "rescales_single": 0,
+    "rescales_double": 36,
+    "modswitches": 0,
+    "adds_ct": 108,
+    "adds_pt": 18
+   },
+   "notes": "18 calls of matmul_ct128x768_pt768x128_new (6 Q + 6 K + 6 V, each producing one ct holding 2 heads). Per call: 6 BSGS (ct[i] x Wpt[i] and ct[i] x Wpt[i+3], i=0..2, 256 plaintexts each, no rescale), result1 rotated by +128 and -128 (2 separate rotations, not hoisted) and masked, result0 masked, 6 ct adds; then q.doubleRescale().doubleRescale() 13->9 and + periodic bias. Output Q/K/V at level 9, scale 3*28."
+  },
+  {
+   "name": "qk_transpose",
+   "source": "bert_cerium.py:L97-138 (matmul_ct128x128_ct128x128_transpose); calls L1133-1135 (1gpu), L1214-1223 (2gpu), L1308-1317 (4gpu), L1398-1411 (8gpu)",
+   "mapping": {
+    "kind": "streams",
+    "stream_size": 1,
+    "num_streams": "by_P",
+    "by_P": {
+     "1": {
+      "stream_size": 1,
+      "num_streams": 1,
+      "calls_per_stream": 6
+     },
+     "2": {
+      "stream_size": 1,
+      "num_streams": 2,
+      "calls_per_stream": 3
+     },
+     "4": {
+      "stream_size": 1,
+      "num_streams": 3,
+      "calls_per_stream": 2
+     },
+     "8": {
+      "stream_size": 1,
+      "num_streams": 6,
+      "calls_per_stream": 1,
+      "structure": "CeriumStream(2,3) (L1452-1456) each with CeriumStream(1,2) (L1424-1426)"
+     }
+    },
+    "comment": "Q[n],K[n] already live on the stream's GPU (FunctionOutputs of the qkv function keep their partition), so no data movement."
+   },
+   "ops": [
+    {
+     "op": "ct_mult",
+     "count": 768,
+     "level": 8,
+     "relin": true
+    },
+    {
+     "op": "relinearize",
+     "count": 768,
+     "level": 8,
+     "ks": "std"
+    },
+    {
+     "op": "pt_mult",
+     "count": 768,
+     "level": 8,
+     "note": "periodic_pt"
+    },
+    {
+     "op": "rotate",
+     "count": 42,
+     "level": 9,
+     "hoisted_group": 7,
+     "kind": "hoisted",
+     "ks": "std"
+    },
+    {
+     "op": "rotate",
+     "count": 90,
+     "level": 9,
+     "hoisted_group": 15,
+     "kind": "hoisted",
+     "ks": "std"
+    },
+    {
+     "op": "rotate",
+     "count": 4608,
+     "level": 8,
+     "kind": "vector",
+     "ks": "std",
+     "vector_width": 8
+    },
+    {
+     "op": "rotate",
+     "count": 762,
+     "level": 8,
+     "kind": "rot_acc_many",
+     "ks": "std"
+    },
+    {
+     "op": "rescale",
+     "count": 144,
+     "level": 9,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 6,
+     "level": 8,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 6,
+     "level": 6,
+     "levels_dropped": 2
+    },
+    {
+     "op": "add",
+     "count": 5370,
+     "level": 8,
+     "operand": "ct"
+    }
+   ],
+   "bootstraps": 0,
+   "summary": {
+    "bootstraps": 0,
+    "bsgs_calls": 0,
+    "rotations_explicit": 5502,
+    "rotations_explicit_ks2": 0,
+    "rotations_in_bsgs": 0,
+    "rotations_total": 5502,
+    "conjugations": 0,
+    "conjugations_ks2": 0,
+    "ct_mults": 768,
+    "relinearizations": 768,
+    "relinearizations_ks2": 0,
+    "pt_mults_explicit": 768,
+    "pt_mults_explicit_scalar": 0,
+    "pt_mults_in_bsgs": 0,
+    "pt_mults_total": 768,
+    "rescales_single": 144,
+    "rescales_double": 12,
+    "modswitches": 0,
+    "adds_ct": 5370,
+    "adds_pt": 0
+   },
+   "notes": "Per call (Q,K at level 9 -> scores at level 4, 2 heads of 128x128 per ct): HoistedRotate(K, 8 idx 256*i) and HoistedRotate(Q, 16 idx -2048*i) (one decomposition each; rotation 0 is free), rescale all 24 -> 8; for each of 16 giant steps: 8 ct-ct mults (vector of 8) + relinearize, 6 log-steps of rotate-and-add on the 8-vector (j=1..32, same key across the 8), mask multiply, RotateAccumulateMany over 8 cts (idx 0,-1..-7); final RotateAccumulateMany over 16 cts (idx (2048-8)*gs); doubleRescale x2 (8->4). Per call: 917 rotations, 128 ct-ct mults, 128 pt mults."
+  },
+  {
+   "name": "score_bootstrap",
+   "source": "bert_cerium.py:L1138-1148 (1gpu), L1226-1240 (2gpu), L1320-1331 (4gpu), L1414-1418 (8gpu, 'b35_1gpu')",
+   "mapping": {
+    "kind": "streams",
+    "stream_size": 1,
+    "num_streams": "by_P",
+    "by_P": {
+     "1": {
+      "num_streams": 1,
+      "bootstraps_per_stream": 6,
+      "variant": "b35"
+     },
+     "2": {
+      "num_streams": 2,
+      "bootstraps_per_stream": 3,
+      "variant": "b35 (BootstrapGPUs=1)"
+     },
+     "4": {
+      "num_streams": 3,
+      "bootstraps_per_stream": 2,
+      "variant": "b35 (BootstrapGPUs=1)"
+     },
+     "8": {
+      "num_streams": 6,
+      "bootstraps_per_stream": 1,
+      "variant": "b35_1gpu"
+     }
+    },
+    "comment": "each score ct bootstrapped alone (not paired) on its own GPU"
+   },
+   "ops": [
+    {
+     "op": "bootstrap",
+     "count": 6,
+     "ciphertexts_per_op": 1,
+     "gpus": "1 (variant b35_1gpu for P=8)",
+     "level_in": 2,
+     "level_out": 16,
+     "variant": "b35"
+    },
+    {
+     "op": "pt_mult",
+     "count": 6,
+     "level": 16,
+     "note": "scalar"
+    },
+    {
+     "op": "modswitch",
+     "count": 6,
+     "level": 4,
+     "note": "bootstrap wrapper: down to level 2"
+    },
+    {
+     "op": "modswitch",
+     "count": 6,
+     "level": 3,
+     "note": "bootstrap wrapper: down to level 2"
+    }
+   ],
+   "bootstraps": 6,
+   "summary": {
+    "bootstraps": 6,
+    "bsgs_calls": 0,
+    "rotations_explicit": 0,
+    "rotations_explicit_ks2": 0,
+    "rotations_in_bsgs": 0,
+    "rotations_total": 0,
+    "conjugations": 0,
+    "conjugations_ks2": 0,
+    "ct_mults": 0,
+    "relinearizations": 0,
+    "relinearizations_ks2": 0,
+    "pt_mults_explicit": 6,
+    "pt_mults_explicit_scalar": 6,
+    "pt_mults_in_bsgs": 0,
+    "pt_mults_total": 6,
+    "rescales_single": 0,
+    "rescales_double": 0,
+    "modswitches": 12,
+    "adds_ct": 0,
+    "adds_pt": 0
+   },
+   "notes": "6 single-ct b35 bootstraps (availableLevels 14): scores 4 -> modswitch to 2 -> refreshed level 16; then * QK_t_bs_scale_factor (scalar, scale 0). In the P=8 path the variant is b35_1gpu (same circuit, forced 1 GPU)."
+  },
+  {
+   "name": "softmax",
+   "source": "bert_cerium.py:L404-452 softmax_128x128_vec (P=1,2,4), L464-521 softmax_128x128_vec2 (P=8); array_max_vec L247-263, max_vec L222-245, sign_short L2375-2410, g3_f3 L140-178, exp L265-286, inverse_sqrt2 L350-401; calls L1153 (1gpu), L1244 (2gpu), L1334 (4gpu), L1428 (8gpu)",
+   "mapping": {
+    "kind": "streams",
+    "stream_size": "by_P",
+    "num_streams": "by_P",
+    "by_P": {
+     "1": {
+      "stream_size": 1,
+      "num_streams": 1,
+      "calls": 3
+     },
+     "2": {
+      "stream_size": 1,
+      "num_streams": 2,
+      "calls": 4,
+      "note": "2 calls per stream; 2nd call of each stream is softmax(Scores[2],Scores[2]) (duplicate, L1236-1242) -> ops of this step x4/3, 64 bootstraps"
+     },
+     "4": {
+      "stream_size": 1,
+      "num_streams": 3,
+      "calls": 3
+     },
+     "8": {
+      "stream_size": 2,
+      "num_streams": 3,
+      "calls": 3,
+      "note": "softmax_128x128_vec2: arithmetic on the even GPU of the pair (Partition(1,0) inside), every bootstrap runs on both GPUs (BootstrapGPUs=2, L2665)",
+      "arith_gpus": 1
+     }
+    },
+    "comment": "each call handles 2 score cts (4 heads) as a 2-vector"
+   },
+   "ops": [
+    {
+     "op": "bootstrap",
+     "count": 12,
+     "ciphertexts_per_op": 1,
+     "gpus": "1 for P=1,2,4; 2 for P=8",
+     "level_in": 2,
+     "level_out": 10,
+     "variant": "b35"
+    },
+    {
+     "op": "bootstrap",
+     "count": 6,
+     "ciphertexts_per_op": 1,
+     "gpus": "1 for P=1,2,4; 2 for P=8",
+     "level_in": 2,
+     "level_out": 11,
+     "variant": "b35"
+    },
+    {
+     "op": "bootstrap",
+     "count": 6,
+     "ciphertexts_per_op": 1,
+     "gpus": "1 for P=1,2,4; 2 for P=8",
+     "level_in": 2,
+     "level_out": 13,
+     "variant": "b35"
+    },
+    {
+     "op": "bootstrap",
+     "count": 21,
+     "ciphertexts_per_op": 2,
+     "gpus": "1 for P=1,2,4; 2 for P=8",
+     "level_in": 2,
+     "level_out": 16,
+     "variant": "b35_2"
+    },
+    {
+     "op": "bootstrap",
+     "count": 3,
+     "ciphertexts_per_op": 2,
+     "gpus": "1 for P=1,2,4; 2 for P=8",
+     "level_in": 2,
+     "level_out": 14,
+     "variant": "b35_2"
+    },
+    {
+     "op": "ct_mult",
+     "count": 42,
+     "level": 15,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 84,
+     "level": 14,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 132,
+     "level": 13,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 48,
+     "level": 12,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 96,
+     "level": 11,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 156,
+     "level": 10,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 48,
+     "level": 9,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 102,
+     "level": 8,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 126,
+     "level": 7,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 84,
+     "level": 6,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 84,
+     "level": 5,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 192,
+     "level": 4,
+     "relin": true
+    },
+    {
+     "op": "relinearize",
+     "count": 42,
+     "level": 15,
+     "ks": "ks2"
+    },
+    {
+     "op": "relinearize",
+     "count": 84,
+     "level": 14,
+     "ks": "ks2"
+    },
+    {
+     "op": "relinearize",
+     "count": 126,
+     "level": 13,
+     "ks": "ks2"
+    },
+    {
+     "op": "relinearize",
+     "count": 6,
+     "level": 13,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 42,
+     "level": 12,
+     "ks": "ks2"
+    },
+    {
+     "op": "relinearize",
+     "count": 6,
+     "level": 12,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 12,
+     "level": 11,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 84,
+     "level": 11,
+     "ks": "ks2"
+    },
+    {
+     "op": "relinearize",
+     "count": 126,
+     "level": 10,
+     "ks": "ks2"
+    },
+    {
+     "op": "relinearize",
+     "count": 30,
+     "level": 10,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 42,
+     "level": 9,
+     "ks": "ks2"
+    },
+    {
+     "op": "relinearize",
+     "count": 6,
+     "level": 9,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 18,
+     "level": 8,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 84,
+     "level": 8,
+     "ks": "ks2"
+    },
+    {
+     "op": "relinearize",
+     "count": 126,
+     "level": 7,
+     "ks": "ks2"
+    },
+    {
+     "op": "relinearize",
+     "count": 42,
+     "level": 6,
+     "ks": "ks2"
+    },
+    {
+     "op": "relinearize",
+     "count": 42,
+     "level": 6,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 84,
+     "level": 5,
+     "ks": "ks2"
+    },
+    {
+     "op": "relinearize",
+     "count": 168,
+     "level": 4,
+     "ks": "ks2"
+    },
+    {
+     "op": "relinearize",
+     "count": 24,
+     "level": 4,
+     "ks": "std"
+    },
+    {
+     "op": "pt_mult",
+     "count": 48,
+     "level": 16,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 90,
+     "level": 16,
+     "note": "periodic_pt"
+    },
+    {
+     "op": "pt_mult",
+     "count": 168,
+     "level": 15,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 12,
+     "level": 14,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 6,
+     "level": 13,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 186,
+     "level": 12,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 6,
+     "level": 11,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 18,
+     "level": 10,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 6,
+     "level": 10,
+     "note": "periodic_pt"
+    },
+    {
+     "op": "pt_mult",
+     "count": 168,
+     "level": 9,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 24,
+     "level": 8,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 186,
+     "level": 6,
+     "note": "scalar"
+    },
+    {
+     "op": "rotate",
+     "count": 42,
+     "level": 16,
+     "kind": "single",
+     "ks": "ks2"
+    },
+    {
+     "op": "rotate",
+     "count": 42,
+     "level": 16,
+     "kind": "vector",
+     "ks": "std",
+     "vector_width": 2
+    },
+    {
+     "op": "rotate",
+     "count": 42,
+     "level": 11,
+     "kind": "vector",
+     "ks": "std",
+     "vector_width": 2
+    },
+    {
+     "op": "rotate",
+     "count": 42,
+     "level": 10,
+     "kind": "vector",
+     "ks": "std",
+     "vector_width": 2
+    },
+    {
+     "op": "conjugate",
+     "count": 42,
+     "level": 13,
+     "ks": "ks2"
+    },
+    {
+     "op": "conjugate",
+     "count": 42,
+     "level": 10,
+     "ks": "ks2"
+    },
+    {
+     "op": "conjugate",
+     "count": 18,
+     "level": 8,
+     "ks": "std"
+    },
+    {
+     "op": "conjugate",
+     "count": 42,
+     "level": 7,
+     "ks": "ks2"
+    },
+    {
+     "op": "conjugate",
+     "count": 18,
+     "level": 4,
+     "ks": "std"
+    },
+    {
+     "op": "conjugate",
+     "count": 42,
+     "level": 4,
+     "ks": "ks2"
+    },
+    {
+     "op": "rescale",
+     "count": 42,
+     "level": 16,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 54,
+     "level": 16,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 126,
+     "level": 15,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 84,
+     "level": 15,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 6,
+     "level": 14,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 84,
+     "level": 14,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 42,
+     "level": 13,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 6,
+     "level": 13,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 108,
+     "level": 12,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 126,
+     "level": 12,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 12,
+     "level": 11,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 90,
+     "level": 11,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 42,
+     "level": 10,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 42,
+     "level": 10,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 132,
+     "level": 9,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 84,
+     "level": 9,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 42,
+     "level": 8,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 90,
+     "level": 8,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 42,
+     "level": 7,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 126,
+     "level": 6,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 126,
+     "level": 6,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 84,
+     "level": 5,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 66,
+     "level": 4,
+     "levels_dropped": 2
+    },
+    {
+     "op": "modswitch",
+     "count": 30,
+     "level": 16,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 42,
+     "level": 16
+    },
+    {
+     "op": "modswitch",
+     "count": 30,
+     "level": 15,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 42,
+     "level": 15
+    },
+    {
+     "op": "modswitch",
+     "count": 204,
+     "level": 14
+    },
+    {
+     "op": "modswitch",
+     "count": 24,
+     "level": 14,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 120,
+     "level": 13
+    },
+    {
+     "op": "modswitch",
+     "count": 18,
+     "level": 13,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 102,
+     "level": 12
+    },
+    {
+     "op": "modswitch",
+     "count": 18,
+     "level": 12,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 12,
+     "level": 11,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 186,
+     "level": 11
+    },
+    {
+     "op": "modswitch",
+     "count": 114,
+     "level": 10
+    },
+    {
+     "op": "modswitch",
+     "count": 114,
+     "level": 9
+    },
+    {
+     "op": "modswitch",
+     "count": 168,
+     "level": 8
+    },
+    {
+     "op": "modswitch",
+     "count": 6,
+     "level": 7,
+     "note": "bootstrap wrapper: down to level 2"
+    },
+    {
+     "op": "modswitch",
+     "count": 84,
+     "level": 7
+    },
+    {
+     "op": "modswitch",
+     "count": 102,
+     "level": 6
+    },
+    {
+     "op": "modswitch",
+     "count": 6,
+     "level": 6,
+     "note": "bootstrap wrapper: down to level 2"
+    },
+    {
+     "op": "modswitch",
+     "count": 186,
+     "level": 5
+    },
+    {
+     "op": "modswitch",
+     "count": 6,
+     "level": 5,
+     "note": "bootstrap wrapper: down to level 2"
+    },
+    {
+     "op": "modswitch",
+     "count": 6,
+     "level": 4,
+     "note": "bootstrap wrapper: down to level 2"
+    },
+    {
+     "op": "modswitch",
+     "count": 6,
+     "level": 3,
+     "note": "bootstrap wrapper: down to level 2"
+    },
+    {
+     "op": "add",
+     "count": 126,
+     "level": 16,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 6,
+     "level": 14,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 168,
+     "level": 13,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 6,
+     "level": 12,
+     "operand": "pt"
+    },
+    {
+     "op": "add",
+     "count": 42,
+     "level": 11,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 210,
+     "level": 10,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 30,
+     "level": 8,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 6,
+     "level": 8,
+     "operand": "pt"
+    },
+    {
+     "op": "add",
+     "count": 168,
+     "level": 7,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 246,
+     "level": 4,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 24,
+     "level": 2,
+     "operand": "ct"
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 16,
+     "P": 8,
+     "destinations_per_ct": 1,
+     "from_partition_size": 1,
+     "note": "softmax_128x128_vec2: A1 (1,1)->(2,0) (L469-470)",
+     "to_partition_size": 2
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 16,
+     "P": 8,
+     "destinations_per_ct": 1,
+     "from_partition_size": 2,
+     "note": "A1 (2,0)->(1,0) (L473)",
+     "to_partition_size": 1
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 9,
+     "P": 8,
+     "destinations_per_ct": 1,
+     "from_partition_size": 1,
+     "note": "s[1] (1,0)->(2,0) before final rescale (L514-515)",
+     "to_partition_size": 2
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 9,
+     "P": 8,
+     "destinations_per_ct": 1,
+     "from_partition_size": 2,
+     "note": "s[1] (2,0)->(1,1) (L516-518)",
+     "to_partition_size": 1
+    }
+   ],
+   "bootstraps": 48,
+   "summary": {
+    "bootstraps": 48,
+    "bsgs_calls": 0,
+    "rotations_explicit": 168,
+    "rotations_explicit_ks2": 42,
+    "rotations_in_bsgs": 0,
+    "rotations_total": 168,
+    "conjugations": 204,
+    "conjugations_ks2": 168,
+    "ct_mults": 1194,
+    "relinearizations": 1194,
+    "relinearizations_ks2": 1050,
+    "pt_mults_explicit": 918,
+    "pt_mults_explicit_scalar": 822,
+    "pt_mults_in_bsgs": 0,
+    "pt_mults_total": 918,
+    "rescales_single": 1026,
+    "rescales_double": 630,
+    "modswitches": 1626,
+    "adds_ct": 1020,
+    "adds_pt": 12
+   },
+   "ops_per_call_summary": {
+    "bootstraps": 16,
+    "bsgs_calls": 0,
+    "rotations_explicit": 56,
+    "rotations_explicit_ks2": 14,
+    "rotations_in_bsgs": 0,
+    "rotations_total": 56,
+    "conjugations": 68,
+    "conjugations_ks2": 56,
+    "ct_mults": 398,
+    "relinearizations": 398,
+    "relinearizations_ks2": 350,
+    "pt_mults_explicit": 306,
+    "pt_mults_explicit_scalar": 274,
+    "pt_mults_in_bsgs": 0,
+    "pt_mults_total": 306,
+    "rescales_single": 342,
+    "rescales_double": 210,
+    "modswitches": 542,
+    "adds_ct": 340,
+    "adds_pt": 4
+   },
+   "calls_canonical": 3,
+   "notes": "Per call (2 cts @16 -> 2 cts @8), 16 bootstraps: array_max_vec = 7 x [rotate2 by -2^i on each ct, max_vec = (a+b)/2 + (a-b)/2*sign_short(a-b) with sign_short = f3(f3(g3(g3(x)))) all relinearize2/conjugate2 (15->4), paired b35_2 bootstrap (avail 14)], then *40 and 7 rotate-adds (broadcast max); x*40 - max; exp = (1+x/64)^64 via 5 squarings + b35 (avail 11) + 1 squaring, one per ct (2); * att_mask (an encrypted CiphertextInput -> ct-ct mult); row sum = 7 left rotate-adds, rescale, *one-hot, 7 right rotate-adds; paired b35_2 (avail 12); inverse_sqrt2 per ct (6 Newton steps, step 0 plaintext-only, b35 after steps 1,3,5 -> 3 per ct); inv = isqrt^2; s = e*inv. Ops list is for 3 calls; receives listed are P=8 only (softmax_vec2 internal; bootstrap-internal receives are in bootstrap_variants).",
+   "count_scale_by_P": {
+    "2": 1.3333333333333333
+   }
+  },
+  {
+   "name": "context_matmul",
+   "source": "bert_cerium.py:L534-577 (matmul_ct128x128_ct128x128); calls L1159-1165 (1gpu), L1252-1258 (2gpu), L1340-1346 (4gpu), L1434-1449 (8gpu)",
+   "mapping": {
+    "kind": "streams",
+    "stream_size": 1,
+    "num_streams": "by_P",
+    "by_P": {
+     "1": {
+      "num_streams": 1,
+      "calls_per_stream": 6
+     },
+     "2": {
+      "num_streams": 2,
+      "calls_per_stream": 3
+     },
+     "4": {
+      "num_streams": 3,
+      "calls_per_stream": 2
+     },
+     "8": {
+      "num_streams": 6,
+      "calls_per_stream": 1,
+      "structure": "CeriumStream(1,2) inside each 2-GPU stream (L1447-1449)"
+     }
+    },
+    "comment": "probs and V[n] already co-located"
+   },
+   "ops": [
+    {
+     "op": "bsgs",
+     "count": 6,
+     "level": 9,
+     "baby": 8,
+     "baby_nonzero": 7,
+     "giant": 16,
+     "giant_nonzero": 15,
+     "note": "diag(V): bs 256*[0..7], gs 2048*[0..15], rescaleLevels=1 (L539-542)",
+     "plaintexts_per_call": 128,
+     "rescale_levels": 1
+    },
+    {
+     "op": "ct_mult",
+     "count": 768,
+     "level": 6,
+     "relin": false
+    },
+    {
+     "op": "relinearize",
+     "count": 96,
+     "level": 6,
+     "ks": "std"
+    },
+    {
+     "op": "pt_mult",
+     "count": 1536,
+     "level": 8,
+     "note": "periodic_pt"
+    },
+    {
+     "op": "rotate",
+     "count": 714,
+     "level": 8,
+     "hoisted_group": 7,
+     "kind": "hoisted",
+     "ks": "std"
+    },
+    {
+     "op": "rotate",
+     "count": 768,
+     "level": 8,
+     "hoisted_group": 8,
+     "kind": "hoisted",
+     "ks": "std"
+    },
+    {
+     "op": "rotate",
+     "count": 90,
+     "level": 8,
+     "hoisted_group": 15,
+     "kind": "hoisted",
+     "ks": "std"
+    },
+    {
+     "op": "rotate",
+     "count": 90,
+     "level": 6,
+     "kind": "rot_acc_many",
+     "ks": "std"
+    },
+    {
+     "op": "rescale",
+     "count": 816,
+     "level": 8,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 6,
+     "level": 6,
+     "levels_dropped": 1
+    },
+    {
+     "op": "add",
+     "count": 768,
+     "level": 8,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 762,
+     "level": 6,
+     "operand": "ct"
+    }
+   ],
+   "bootstraps": 0,
+   "summary": {
+    "bootstraps": 0,
+    "bsgs_calls": 6,
+    "rotations_explicit": 1662,
+    "rotations_explicit_ks2": 0,
+    "rotations_in_bsgs": 132,
+    "rotations_total": 1794,
+    "conjugations": 0,
+    "conjugations_ks2": 0,
+    "ct_mults": 768,
+    "relinearizations": 96,
+    "relinearizations_ks2": 0,
+    "pt_mults_explicit": 1536,
+    "pt_mults_explicit_scalar": 0,
+    "pt_mults_in_bsgs": 768,
+    "pt_mults_total": 2304,
+    "rescales_single": 6,
+    "rescales_double": 816,
+    "modswitches": 0,
+    "adds_ct": 1530,
+    "adds_pt": 0
+   },
+   "notes": "Per call (probs @8 scale 84, V @9 -> context @5): BSGS diagonalisation of V (8 baby x 16 giant, 128 plaintexts, rescaleLevels=1, 9->8); HoistedRotate(probs, 16 giant idx 8*gs-2048*gs); HoistedRotate(diag, 8 idx 256*bs) then doubleRescale (8->6); per giant step two separate hoisted groups on ct1_gs[gs] (idx 0..7 and -128..-121), masked by maskL/maskR (16 periodic pt mults), doubleRescale (8->6), multiplied by the 8 diag rotations (8 ct-ct mults, NOT individually relinearized) and summed; 16 relinearizations of the accumulated sums; RotateAccumulateMany over 16 (idx 2048*gs); rescale (6->5)."
+  },
+  {
+   "name": "o_projection",
+   "source": "bert_cerium.py:L903-926 (2gpu), L975-992 (4gpu), L1041-1070 (8gpu), L1167-1175 + L876-894 (1gpu); matmul helper L1487-1502, L84-94",
+   "mapping": {
+    "kind": "partition",
+    "stream_size": "by_P",
+    "num_streams": 1,
+    "by_P": {
+     "1": {
+      "stream_size": 1
+     },
+     "2": {
+      "stream_size": 2,
+      "stack_streams": "CeriumStream(1,2)"
+     },
+     "4": {
+      "stream_size": 4,
+      "stack_streams": "CeriumStream(1,3)"
+     },
+     "8": {
+      "stream_size": 4,
+      "stack_streams": "CeriumStream(2,3)->(1,2)",
+      "note": "matmul under Partition(4,0): 4 of 8 GPUs"
+     }
+    },
+    "comment": "context stacking (3 rotations by -64 + 3 adds) runs in 1-GPU streams where the context cts live; the 768x768 matmul runs ONCE on a single partition of size P (4 for P=8), i.e. a limb-distributed multi-GPU op, not head-parallel streams"
+   },
+   "ops": [
+    {
+     "op": "bsgs",
+     "count": 9,
+     "level": 5,
+     "baby": 16,
+     "baby_nonzero": 15,
+     "giant": 16,
+     "giant_nonzero": 15,
+     "note": "matmul_ct128x128_pt128x128 (L84-88): bs [0..15], gs 16*[-8..7]",
+     "plaintexts_per_call": 256,
+     "rescale_levels": 0
+    },
+    {
+     "op": "bsgs",
+     "count": 9,
+     "level": 5,
+     "baby": 16,
+     "baby_nonzero": 15,
+     "giant": 32,
+     "giant_nonzero": 31,
+     "note": "matmul_ct128x128_pt128x128_new_type3 (L90-94): bs [0..15], gs 16*[-16..15]",
+     "plaintexts_per_call": 512,
+     "rescale_levels": 0
+    },
+    {
+     "op": "rotate",
+     "count": 3,
+     "level": 5,
+     "kind": "single",
+     "ks": "std"
+    },
+    {
+     "op": "add",
+     "count": 18,
+     "level": 5,
+     "operand": "ct"
+    },
+    {
+     "op": "receive",
+     "count": 4,
+     "level": 5,
+     "P": 2,
+     "destinations_per_ct": 1,
+     "from_partition_size": 1,
+     "note": "ContextLayerStacked[0..3] into (2,0); CLS[1]+CLS[3] becomes a Reduce (L924-926)",
+     "to_partition_size": 2
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 5,
+     "P": 4,
+     "destinations_per_ct": 1,
+     "from_partition_size": 1,
+     "note": "ContextLayerStacked[0..2] (1,k)->(4,0) (L989-992)",
+     "to_partition_size": 4
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 5,
+     "P": 8,
+     "destinations_per_ct": 1,
+     "from_partition_size": 8,
+     "note": "ContextLayerStacked (8,0)->(4,0) for the matmul under Partition(4,0) (L1065-1070)",
+     "to_partition_size": 4
+    },
+    {
+     "op": "receive",
+     "count": 6,
+     "level": 5,
+     "P": 8,
+     "destinations_per_ct": 1,
+     "from_partition_size": 1,
+     "note": "ContextLayer[i]+ContextLayer[i+1] at (8,0): 6 cts, pairwise Reduce (L1062)",
+     "to_partition_size": 8
+    }
+   ],
+   "bootstraps": 0,
+   "summary": {
+    "bootstraps": 0,
+    "bsgs_calls": 18,
+    "rotations_explicit": 3,
+    "rotations_explicit_ks2": 0,
+    "rotations_in_bsgs": 684,
+    "rotations_total": 687,
+    "conjugations": 0,
+    "conjugations_ks2": 0,
+    "ct_mults": 0,
+    "relinearizations": 0,
+    "relinearizations_ks2": 0,
+    "pt_mults_explicit": 0,
+    "pt_mults_explicit_scalar": 0,
+    "pt_mults_in_bsgs": 6912,
+    "pt_mults_total": 6912,
+    "rescales_single": 0,
+    "rescales_double": 0,
+    "modswitches": 0,
+    "adds_ct": 18,
+    "adds_pt": 0
+   },
+   "notes": "Stack 6 context cts (2 heads each, 64 cols) into 3 cts of 256 cols: 3 rotations by -64 (P=8 writes it as x << (-64*sidj) so half are rotation-by-0 = free) + 3 adds. Then matmul_ct128x768_pt768x768_new: 3 x type3 = 9 BSGS 16x16 (256 pt) + 9 BSGS 16x32 (512 pt) at level 5, 15 adds. Output 3 cts at level 5 (scale 140, not yet rescaled)."
+  },
+  {
+   "name": "attention_residual_bootstrap",
+   "source": "bert_cerium.py:L930-958 (2gpu), L996-1024 (4gpu), L1074-1102 (8gpu), L885-890 + L1176-1191 (1gpu); bootstraps L1271-1290 (2gpu), L1361-1380 (4gpu), L1464-1483 (8gpu), L1194-1198 (1gpu)",
+   "mapping": {
+    "kind": "single_gpu",
+    "stream_size": 1,
+    "num_streams": 1,
+    "comment": "always on partition (1,0) = GPU 0 for every P"
+   },
+   "ops": [
+    {
+     "op": "bootstrap",
+     "count": 3,
+     "ciphertexts_per_op": 1,
+     "gpus": 1,
+     "level_in": 2,
+     "level_out": 18,
+     "variant": "b33"
+    },
+    {
+     "op": "pt_mult",
+     "count": 3,
+     "level": 18,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 3,
+     "level": 13,
+     "note": "scalar"
+    },
+    {
+     "op": "rescale",
+     "count": 3,
+     "level": 13,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 3,
+     "level": 11,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 3,
+     "level": 5,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 3,
+     "level": 3,
+     "levels_dropped": 1
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 21,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 20,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 19,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 10
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 9
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 8
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 7
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 6
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 5
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 4
+    },
+    {
+     "op": "add",
+     "count": 3,
+     "level": 3,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 3,
+     "level": 3,
+     "operand": "pt"
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 5,
+     "P": 2,
+     "destinations_per_ct": 1,
+     "from_partition_size": 2,
+     "note": "O[n] (2,0)->(1,0) (implicit, L936-938)",
+     "to_partition_size": 1
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 5,
+     "P": 4,
+     "destinations_per_ct": 1,
+     "from_partition_size": 4,
+     "note": "O[n] (4,0)->(1,0) (implicit, L1002-1004)",
+     "to_partition_size": 1
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 5,
+     "P": 8,
+     "destinations_per_ct": 1,
+     "from_partition_size": 4,
+     "note": "O[n] (4,0)->(1,0) (implicit, L1080-1082)",
+     "to_partition_size": 1
+    }
+   ],
+   "bootstraps": 3,
+   "summary": {
+    "bootstraps": 3,
+    "bsgs_calls": 0,
+    "rotations_explicit": 0,
+    "rotations_explicit_ks2": 0,
+    "rotations_in_bsgs": 0,
+    "rotations_total": 0,
+    "conjugations": 0,
+    "conjugations_ks2": 0,
+    "ct_mults": 0,
+    "relinearizations": 0,
+    "relinearizations_ks2": 0,
+    "pt_mults_explicit": 6,
+    "pt_mults_explicit_scalar": 6,
+    "pt_mults_in_bsgs": 0,
+    "pt_mults_total": 6,
+    "rescales_single": 6,
+    "rescales_double": 6,
+    "modswitches": 30,
+    "adds_ct": 3,
+    "adds_pt": 3
+   },
+   "notes": "Per output ct n (3): o.doubleRescale() 5->3, + Bo; residual h1 = H[n] (level 13) * scalar (scale 3*28), doubleRescale + rescale 13->10, modswitch to 3, add, rescale 3->2; then 3 single-ct b33 bootstraps (avail 16 -> refreshed 21 -> modswitch to 18) and a scale-0 scalar multiply. These are the '3' before LayerNorm 1."
+  },
+  {
+   "name": "layernorm_att",
+   "source": "bert_cerium.py:L1507-1601 (layer_norm_function_1gpu('att')), wrapper L1604-1623, inverse_sqrt L288-348; called at L2552/L2592/L2635/L2686",
+   "mapping": {
+    "kind": "single_gpu",
+    "stream_size": 1,
+    "num_streams": 1,
+    "comment": "layer_norm() forces Partition(1,0) for every P (L1607); its 4 bootstraps are 1-GPU b35 for every P (LN functions are built while BootstrapGPUs==1, L2660-2663)"
+   },
+   "ops": [
+    {
+     "op": "bootstrap",
+     "count": 1,
+     "ciphertexts_per_op": 1,
+     "gpus": 1,
+     "level_in": 2,
+     "level_out": 12,
+     "variant": "b35"
+    },
+    {
+     "op": "bootstrap",
+     "count": 1,
+     "ciphertexts_per_op": 1,
+     "gpus": 1,
+     "level_in": 2,
+     "level_out": 8,
+     "variant": "b35"
+    },
+    {
+     "op": "bootstrap",
+     "count": 2,
+     "ciphertexts_per_op": 1,
+     "gpus": 1,
+     "level_in": 2,
+     "level_out": 10,
+     "variant": "b35"
+    },
+    {
+     "op": "ct_mult",
+     "count": 3,
+     "level": 18,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 1,
+     "level": 16,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 2,
+     "level": 12,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 7,
+     "level": 10,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 7,
+     "level": 8,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 7,
+     "level": 6,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 4,
+     "level": 4,
+     "relin": true
+    },
+    {
+     "op": "relinearize",
+     "count": 3,
+     "level": 18,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 1,
+     "level": 16,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 2,
+     "level": 12,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 7,
+     "level": 10,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 7,
+     "level": 8,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 7,
+     "level": 6,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 4,
+     "level": 4,
+     "ks": "std"
+    },
+    {
+     "op": "pt_mult",
+     "count": 2,
+     "level": 18,
+     "note": "periodic_pt"
+    },
+    {
+     "op": "pt_mult",
+     "count": 3,
+     "level": 18,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 1,
+     "level": 16,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 1,
+     "level": 14,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 4,
+     "level": 12,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 3,
+     "level": 10,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 4,
+     "level": 8,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 3,
+     "level": 6,
+     "note": "periodic_pt"
+    },
+    {
+     "op": "pt_mult",
+     "count": 3,
+     "level": 6,
+     "note": "scalar"
+    },
+    {
+     "op": "rotate",
+     "count": 32,
+     "level": 18,
+     "kind": "single",
+     "ks": "std"
+    },
+    {
+     "op": "conjugate",
+     "count": 3,
+     "level": 8,
+     "ks": "std"
+    },
+    {
+     "op": "conjugate",
+     "count": 3,
+     "level": 4,
+     "ks": "std"
+    },
+    {
+     "op": "rescale",
+     "count": 5,
+     "level": 18,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 3,
+     "level": 16,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 1,
+     "level": 14,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 5,
+     "level": 12,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 7,
+     "level": 10,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 10,
+     "level": 8,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 3,
+     "level": 6,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 7,
+     "level": 6,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 4,
+     "level": 4,
+     "levels_dropped": 2
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 16
+    },
+    {
+     "op": "modswitch",
+     "count": 4,
+     "level": 16,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 15
+    },
+    {
+     "op": "modswitch",
+     "count": 4,
+     "level": 15,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 4,
+     "level": 14,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 9,
+     "level": 14
+    },
+    {
+     "op": "modswitch",
+     "count": 4,
+     "level": 13,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 9,
+     "level": 13
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 12,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 6,
+     "level": 12
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 11,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 6,
+     "level": 11
+    },
+    {
+     "op": "modswitch",
+     "count": 1,
+     "level": 10,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 9,
+     "level": 10
+    },
+    {
+     "op": "modswitch",
+     "count": 1,
+     "level": 9,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 9,
+     "level": 9
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 6
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 5
+    },
+    {
+     "op": "add",
+     "count": 36,
+     "level": 18,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 2,
+     "level": 14,
+     "operand": "pt"
+    },
+    {
+     "op": "add",
+     "count": 4,
+     "level": 14,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 1,
+     "level": 12,
+     "operand": "pt"
+    },
+    {
+     "op": "add",
+     "count": 1,
+     "level": 10,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 1,
+     "level": 10,
+     "operand": "pt"
+    },
+    {
+     "op": "add",
+     "count": 6,
+     "level": 8,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 3,
+     "level": 5,
+     "operand": "pt"
+    },
+    {
+     "op": "add",
+     "count": 6,
+     "level": 4,
+     "operand": "ct"
+    }
+   ],
+   "bootstraps": 4,
+   "summary": {
+    "bootstraps": 4,
+    "bsgs_calls": 0,
+    "rotations_explicit": 32,
+    "rotations_explicit_ks2": 0,
+    "rotations_in_bsgs": 0,
+    "rotations_total": 32,
+    "conjugations": 6,
+    "conjugations_ks2": 0,
+    "ct_mults": 31,
+    "relinearizations": 31,
+    "relinearizations_ks2": 0,
+    "pt_mults_explicit": 24,
+    "pt_mults_explicit_scalar": 19,
+    "pt_mults_in_bsgs": 0,
+    "pt_mults_total": 24,
+    "rescales_single": 3,
+    "rescales_double": 42,
+    "modswitches": 84,
+    "adds_ct": 53,
+    "adds_pt": 7
+   },
+   "notes": "3 cts @18 -> 3 cts @5. Row sums of x and x^2 by 8 rotate-adds each (<<1..128) then *1/N (periodic) and 8 rotate-adds back (>>1..128) to broadcast; var = E[x^2]-E[x]^2 + eps; inverse_sqrt(var@14, outDepth 6): init exp(-(x*0.5+0.2)) via (1+x/64)^64 = 5 squarings + b35(avail 10) + 1 squaring, then 6 Newton steps y*(3-x*y^2)/2 with b35 after steps 1,3,5 (avail 8,8,6) -> 4 bootstraps; (x-mean)*isqrt, *W, rescale, +B."
+  },
+  {
+   "name": "ffn_up",
+   "source": "bert_cerium.py:L1782-1822 (2gpu), L1829-1869 (4gpu), L1876-1933 (8gpu), L1757-1775 (1gpu); helper L1487-1502",
+   "mapping": {
+    "kind": "streams",
+    "stream_size": 1,
+    "num_streams": "by_P",
+    "by_P": {
+     "1": {
+      "num_streams": 1,
+      "matmul768x768_per_stream": 4
+     },
+     "2": {
+      "num_streams": 2,
+      "matmul768x768_per_stream": 2
+     },
+     "4": {
+      "num_streams": 4,
+      "matmul768x768_per_stream": 1
+     },
+     "8": {
+      "num_streams": 4,
+      "matmul768x768_per_stream": 1,
+      "note": "4 of 8 GPUs; outputs then re-spread to 6 GPUs via (8,0)"
+     }
+    },
+    "comment": "output column block k (768 of 3072 cols = 3 cts) per matmul"
+   },
+   "ops": [
+    {
+     "op": "bsgs",
+     "count": 36,
+     "level": 5,
+     "baby": 16,
+     "baby_nonzero": 15,
+     "giant": 16,
+     "giant_nonzero": 15,
+     "note": "matmul_ct128x128_pt128x128 (L84-88): bs [0..15], gs 16*[-8..7]",
+     "plaintexts_per_call": 256,
+     "rescale_levels": 0
+    },
+    {
+     "op": "bsgs",
+     "count": 36,
+     "level": 5,
+     "baby": 16,
+     "baby_nonzero": 15,
+     "giant": 32,
+     "giant_nonzero": 31,
+     "note": "matmul_ct128x128_pt128x128_new_type3 (L90-94): bs [0..15], gs 16*[-16..15]",
+     "plaintexts_per_call": 512,
+     "rescale_levels": 0
+    },
+    {
+     "op": "rescale",
+     "count": 12,
+     "level": 5,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 12,
+     "level": 3,
+     "levels_dropped": 1
+    },
+    {
+     "op": "add",
+     "count": 60,
+     "level": 5,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 12,
+     "level": 3,
+     "operand": "pt"
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 5,
+     "P": 2,
+     "destinations_per_ct": 1,
+     "from_partition_size": 1,
+     "note": "H = Receive(H) (1,0)->(P,0) (L1800/L1847/L1894)",
+     "to_partition_size": 2
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 5,
+     "P": 2,
+     "destinations_per_ct": 2,
+     "from_partition_size": 2,
+     "note": "implicit receive of H into each 1-GPU stream, batched multicast",
+     "to_partition_size": 1
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 5,
+     "P": 4,
+     "destinations_per_ct": 1,
+     "from_partition_size": 1,
+     "note": "H = Receive(H) (1,0)->(P,0) (L1800/L1847/L1894)",
+     "to_partition_size": 4
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 5,
+     "P": 4,
+     "destinations_per_ct": 4,
+     "from_partition_size": 4,
+     "note": "implicit receive of H into each 1-GPU stream, batched multicast",
+     "to_partition_size": 1
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 5,
+     "P": 8,
+     "destinations_per_ct": 1,
+     "from_partition_size": 1,
+     "note": "H = Receive(H) (1,0)->(P,0) (L1800/L1847/L1894)",
+     "to_partition_size": 8
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 5,
+     "P": 8,
+     "destinations_per_ct": 4,
+     "from_partition_size": 8,
+     "note": "implicit receive of H into each 1-GPU stream, batched multicast",
+     "to_partition_size": 1
+    },
+    {
+     "op": "receive",
+     "count": 12,
+     "level": 2,
+     "P": 8,
+     "destinations_per_ct": 1,
+     "from_partition_size": 1,
+     "note": "outputs (1,k)->(8,0) (L1918)",
+     "to_partition_size": 8
+    },
+    {
+     "op": "receive",
+     "count": 12,
+     "level": 2,
+     "P": 8,
+     "destinations_per_ct": 1,
+     "from_partition_size": 8,
+     "note": "outputs redistributed (8,0)->(1,s), 2 per stream for 6 streams (L1920-1929)",
+     "to_partition_size": 1
+    }
+   ],
+   "bootstraps": 0,
+   "summary": {
+    "bootstraps": 0,
+    "bsgs_calls": 72,
+    "rotations_explicit": 0,
+    "rotations_explicit_ks2": 0,
+    "rotations_in_bsgs": 2736,
+    "rotations_total": 2736,
+    "conjugations": 0,
+    "conjugations_ks2": 0,
+    "ct_mults": 0,
+    "relinearizations": 0,
+    "relinearizations_ks2": 0,
+    "pt_mults_explicit": 0,
+    "pt_mults_explicit_scalar": 0,
+    "pt_mults_in_bsgs": 27648,
+    "pt_mults_total": 27648,
+    "rescales_single": 12,
+    "rescales_double": 12,
+    "modswitches": 0,
+    "adds_ct": 60,
+    "adds_pt": 12
+   },
+   "notes": "4 x matmul_ct128x768_pt768x768_new (H@5 -> 12 cts): 36 BSGS 16x16 (256 pt) + 36 BSGS 16x32 (512 pt), 60 adds; per output ct: doubleRescale 5->3, + Bi (periodic), rescale 3->2."
+  },
+  {
+   "name": "ffn_up_bootstrap",
+   "source": "bert_cerium.py:L2224-2225 (2gpu), L2261-2263 (4gpu), L2303-2304 (8gpu), L2199-2200 (1gpu)",
+   "mapping": {
+    "kind": "streams",
+    "stream_size": 1,
+    "num_streams": "by_P",
+    "by_P": {
+     "1": {
+      "num_streams": 1,
+      "bootstraps_per_stream": 12
+     },
+     "2": {
+      "num_streams": 2,
+      "bootstraps_per_stream": 6
+     },
+     "4": {
+      "num_streams": 4,
+      "bootstraps_per_stream": 3
+     },
+     "8": {
+      "num_streams": 6,
+      "bootstraps_per_stream": 2
+     }
+    },
+    "comment": "b33 is always a 1-GPU function (bootstrap.py:L313)"
+   },
+   "ops": [
+    {
+     "op": "bootstrap",
+     "count": 12,
+     "ciphertexts_per_op": 1,
+     "gpus": 1,
+     "level_in": 2,
+     "level_out": 21,
+     "variant": "b33"
+    }
+   ],
+   "bootstraps": 12,
+   "summary": {
+    "bootstraps": 12,
+    "bsgs_calls": 0,
+    "rotations_explicit": 0,
+    "rotations_explicit_ks2": 0,
+    "rotations_in_bsgs": 0,
+    "rotations_total": 0,
+    "conjugations": 0,
+    "conjugations_ks2": 0,
+    "ct_mults": 0,
+    "relinearizations": 0,
+    "relinearizations_ks2": 0,
+    "pt_mults_explicit": 0,
+    "pt_mults_explicit_scalar": 0,
+    "pt_mults_in_bsgs": 0,
+    "pt_mults_total": 0,
+    "rescales_single": 0,
+    "rescales_double": 0,
+    "modswitches": 0,
+    "adds_ct": 0,
+    "adds_pt": 0
+   },
+   "notes": "12 single-ct b33 bootstraps, level 2 -> 21 (avail 19, no trailing modswitch). The '12' of FFN."
+  },
+  {
+   "name": "gelu",
+   "source": "bert_cerium.py:L1625-1746 (gelu_vec_internal/gelu_vec_function), sign L2333-2372, g3_f3 L140-178, g3_f3_new L180-220; calls L2203-2204 (1gpu), L2228 (2gpu), L2267-2268 (4gpu), L2307 (8gpu)",
+   "mapping": {
+    "kind": "streams",
+    "stream_size": 1,
+    "num_streams": "by_P",
+    "by_P": {
+     "1": {
+      "num_streams": 1,
+      "calls": 6
+     },
+     "2": {
+      "num_streams": 2,
+      "calls": 6
+     },
+     "4": {
+      "num_streams": 4,
+      "calls": 8,
+      "note": "each stream: gelu_vec([i,i+1]) + gelu_vec([i+2,i+2]) (L2268) -> 2 duplicated halves, ops x8/6"
+     },
+     "8": {
+      "num_streams": 6,
+      "calls": 6
+     }
+    },
+    "comment": "gelu_vec processes 2 cts as a CiphertextVector"
+   },
+   "ops": [
+    {
+     "op": "ct_mult",
+     "count": 36,
+     "level": 20,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 72,
+     "level": 19,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 108,
+     "level": 18,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 36,
+     "level": 17,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 72,
+     "level": 16,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 108,
+     "level": 15,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 48,
+     "level": 14,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 72,
+     "level": 13,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 168,
+     "level": 12,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 84,
+     "level": 10,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 108,
+     "level": 8,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 36,
+     "level": 6,
+     "relin": false
+    },
+    {
+     "op": "relinearize",
+     "count": 36,
+     "level": 20,
+     "ks": "ks2"
+    },
+    {
+     "op": "relinearize",
+     "count": 72,
+     "level": 19,
+     "ks": "ks2"
+    },
+    {
+     "op": "relinearize",
+     "count": 108,
+     "level": 18,
+     "ks": "ks2"
+    },
+    {
+     "op": "relinearize",
+     "count": 36,
+     "level": 17,
+     "ks": "ks2"
+    },
+    {
+     "op": "relinearize",
+     "count": 72,
+     "level": 16,
+     "ks": "ks2"
+    },
+    {
+     "op": "relinearize",
+     "count": 108,
+     "level": 15,
+     "ks": "ks2"
+    },
+    {
+     "op": "relinearize",
+     "count": 12,
+     "level": 14,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 36,
+     "level": 14,
+     "ks": "ks2"
+    },
+    {
+     "op": "relinearize",
+     "count": 72,
+     "level": 13,
+     "ks": "ks2"
+    },
+    {
+     "op": "relinearize",
+     "count": 108,
+     "level": 12,
+     "ks": "ks2"
+    },
+    {
+     "op": "relinearize",
+     "count": 60,
+     "level": 12,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 84,
+     "level": 10,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 108,
+     "level": 8,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 12,
+     "level": 6,
+     "ks": "std"
+    },
+    {
+     "op": "pt_mult",
+     "count": 24,
+     "level": 21,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 144,
+     "level": 20,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 144,
+     "level": 17,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 180,
+     "level": 14,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 168,
+     "level": 12,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 24,
+     "level": 10,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 12,
+     "level": 8,
+     "note": "scalar"
+    },
+    {
+     "op": "conjugate",
+     "count": 36,
+     "level": 18,
+     "ks": "ks2"
+    },
+    {
+     "op": "conjugate",
+     "count": 36,
+     "level": 15,
+     "ks": "ks2"
+    },
+    {
+     "op": "conjugate",
+     "count": 36,
+     "level": 12,
+     "ks": "ks2"
+    },
+    {
+     "op": "conjugate",
+     "count": 36,
+     "level": 8,
+     "ks": "std"
+    },
+    {
+     "op": "rescale",
+     "count": 36,
+     "level": 21,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 108,
+     "level": 20,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 72,
+     "level": 20,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 72,
+     "level": 19,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 36,
+     "level": 18,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 108,
+     "level": 17,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 72,
+     "level": 17,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 72,
+     "level": 16,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 36,
+     "level": 15,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 108,
+     "level": 14,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 96,
+     "level": 14,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 72,
+     "level": 13,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 168,
+     "level": 12,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 84,
+     "level": 10,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 60,
+     "level": 8,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 12,
+     "level": 6,
+     "levels_dropped": 1
+    },
+    {
+     "op": "modswitch",
+     "count": 12,
+     "level": 21
+    },
+    {
+     "op": "modswitch",
+     "count": 12,
+     "level": 20
+    },
+    {
+     "op": "modswitch",
+     "count": 84,
+     "level": 19
+    },
+    {
+     "op": "modswitch",
+     "count": 12,
+     "level": 18
+    },
+    {
+     "op": "modswitch",
+     "count": 12,
+     "level": 17
+    },
+    {
+     "op": "modswitch",
+     "count": 84,
+     "level": 16
+    },
+    {
+     "op": "modswitch",
+     "count": 12,
+     "level": 15
+    },
+    {
+     "op": "modswitch",
+     "count": 36,
+     "level": 14
+    },
+    {
+     "op": "modswitch",
+     "count": 108,
+     "level": 13
+    },
+    {
+     "op": "modswitch",
+     "count": 108,
+     "level": 12
+    },
+    {
+     "op": "modswitch",
+     "count": 108,
+     "level": 11
+    },
+    {
+     "op": "modswitch",
+     "count": 204,
+     "level": 10
+    },
+    {
+     "op": "modswitch",
+     "count": 204,
+     "level": 9
+    },
+    {
+     "op": "modswitch",
+     "count": 12,
+     "level": 8
+    },
+    {
+     "op": "modswitch",
+     "count": 12,
+     "level": 7
+    },
+    {
+     "op": "add",
+     "count": 36,
+     "level": 21,
+     "operand": "pt"
+    },
+    {
+     "op": "add",
+     "count": 144,
+     "level": 18,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 144,
+     "level": 15,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 144,
+     "level": 12,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 24,
+     "level": 10,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 180,
+     "level": 8,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 36,
+     "level": 6,
+     "operand": "pt"
+    },
+    {
+     "op": "add",
+     "count": 48,
+     "level": 6,
+     "operand": "ct"
+    }
+   ],
+   "bootstraps": 0,
+   "summary": {
+    "bootstraps": 0,
+    "bsgs_calls": 0,
+    "rotations_explicit": 0,
+    "rotations_explicit_ks2": 0,
+    "rotations_in_bsgs": 0,
+    "rotations_total": 0,
+    "conjugations": 144,
+    "conjugations_ks2": 108,
+    "ct_mults": 948,
+    "relinearizations": 924,
+    "relinearizations_ks2": 648,
+    "pt_mults_explicit": 696,
+    "pt_mults_explicit_scalar": 696,
+    "pt_mults_in_bsgs": 0,
+    "pt_mults_total": 696,
+    "rescales_single": 660,
+    "rescales_double": 552,
+    "modswitches": 1020,
+    "adds_ct": 684,
+    "adds_pt": 72
+   },
+   "ops_per_call_summary": {
+    "bootstraps": 0,
+    "bsgs_calls": 0,
+    "rotations_explicit": 0,
+    "rotations_explicit_ks2": 0,
+    "rotations_in_bsgs": 0,
+    "rotations_total": 0,
+    "conjugations": 24,
+    "conjugations_ks2": 18,
+    "ct_mults": 158,
+    "relinearizations": 154,
+    "relinearizations_ks2": 108,
+    "pt_mults_explicit": 116,
+    "pt_mults_explicit_scalar": 116,
+    "pt_mults_in_bsgs": 0,
+    "pt_mults_total": 116,
+    "rescales_single": 110,
+    "rescales_double": 92,
+    "modswitches": 170,
+    "adds_ct": 114,
+    "adds_pt": 12
+   },
+   "calls_canonical": 6,
+   "notes": "Per call (2 cts @21 -> 2 cts @5): 3 comparisons sign((x+c)/100) per ct (sign = f3(f3_new(g3(g3(x)))): 3 x g3_f3 with relinearize2/conjugate2 + 1 x g3_f3_new with standard keyswitch, 20 -> 6), even polynomial Q(x) deg 6 and P(x) deg 3 by powers x2,x3,x4,x6, result b1*P + b2*Q + b3*x with one lazy relinearize. No bootstraps. Ops list is for 6 calls.",
+   "count_scale_by_P": {
+    "4": 1.3333333333333333
+   }
+  },
+  {
+   "name": "ffn_down_matmul",
+   "source": "bert_cerium.py:L1989-2013 (2gpu), L2057-2079 (4gpu), L2122-2155 (8gpu), L1942-1956 (1gpu)",
+   "mapping": {
+    "kind": "streams",
+    "stream_size": 1,
+    "num_streams": "by_P",
+    "by_P": {
+     "1": {
+      "num_streams": 1,
+      "matmul768x768_per_stream": 4
+     },
+     "2": {
+      "num_streams": 2,
+      "matmul768x768_per_stream": 2
+     },
+     "4": {
+      "num_streams": 4,
+      "matmul768x768_per_stream": 1
+     },
+     "8": {
+      "num_streams": 4,
+      "matmul768x768_per_stream": 1,
+      "note": "4 of 8 GPUs"
+     }
+    },
+    "comment": "row block k (3 gelu cts) per matmul; the 4 partial 3-ct results are summed on partition (P,0) (reduce)"
+   },
+   "ops": [
+    {
+     "op": "bsgs",
+     "count": 36,
+     "level": 5,
+     "baby": 16,
+     "baby_nonzero": 15,
+     "giant": 16,
+     "giant_nonzero": 15,
+     "note": "matmul_ct128x128_pt128x128 (L84-88): bs [0..15], gs 16*[-8..7]",
+     "plaintexts_per_call": 256,
+     "rescale_levels": 0
+    },
+    {
+     "op": "bsgs",
+     "count": 36,
+     "level": 5,
+     "baby": 16,
+     "baby_nonzero": 15,
+     "giant": 32,
+     "giant_nonzero": 31,
+     "note": "matmul_ct128x128_pt128x128_new_type3 (L90-94): bs [0..15], gs 16*[-16..15]",
+     "plaintexts_per_call": 512,
+     "rescale_levels": 0
+    },
+    {
+     "op": "add",
+     "count": 69,
+     "level": 5,
+     "operand": "ct"
+    },
+    {
+     "op": "receive",
+     "count": 6,
+     "level": 5,
+     "P": 2,
+     "destinations_per_ct": 1,
+     "from_partition_size": 1,
+     "note": "partial sums ffn_down[sid] (1,sid)->(2,0), Add->Reduce (L2012)",
+     "to_partition_size": 2
+    },
+    {
+     "op": "receive",
+     "count": 12,
+     "level": 5,
+     "P": 4,
+     "destinations_per_ct": 1,
+     "from_partition_size": 1,
+     "note": "partial sums (1,k)->(4,0) (L2076-2078)",
+     "to_partition_size": 4
+    },
+    {
+     "op": "receive",
+     "count": 12,
+     "level": 5,
+     "P": 8,
+     "destinations_per_ct": 1,
+     "from_partition_size": 1,
+     "note": "ffn_gelu inputs (1,s)->(8,0) (L2137)",
+     "to_partition_size": 8
+    },
+    {
+     "op": "receive",
+     "count": 12,
+     "level": 5,
+     "P": 8,
+     "destinations_per_ct": 1,
+     "from_partition_size": 1,
+     "note": "partial sums (1,k)->(8,0) (L2152-2154)",
+     "to_partition_size": 8
+    },
+    {
+     "op": "receive",
+     "count": 12,
+     "level": 5,
+     "P": 8,
+     "destinations_per_ct": 1,
+     "from_partition_size": 8,
+     "note": "ffn_gelu (8,0)->(1,k), 3 per stream, implicit (L2146)",
+     "to_partition_size": 1
+    }
+   ],
+   "bootstraps": 0,
+   "summary": {
+    "bootstraps": 0,
+    "bsgs_calls": 72,
+    "rotations_explicit": 0,
+    "rotations_explicit_ks2": 0,
+    "rotations_in_bsgs": 2736,
+    "rotations_total": 2736,
+    "conjugations": 0,
+    "conjugations_ks2": 0,
+    "ct_mults": 0,
+    "relinearizations": 0,
+    "relinearizations_ks2": 0,
+    "pt_mults_explicit": 0,
+    "pt_mults_explicit_scalar": 0,
+    "pt_mults_in_bsgs": 27648,
+    "pt_mults_total": 27648,
+    "rescales_single": 0,
+    "rescales_double": 0,
+    "modswitches": 0,
+    "adds_ct": 69,
+    "adds_pt": 0
+   },
+   "notes": "4 x matmul_ct128x768_pt768x768_new over gelu cts [3k..3k+2] (level 5): 36 BSGS 16x16 + 36 BSGS 16x32, 60 internal adds + 9 adds to sum the 4 partial results. Output 3 cts at level 5 (unrescaled)."
+  },
+  {
+   "name": "ffn_residual_bootstrap",
+   "source": "bert_cerium.py:L2015-2040 (2gpu), L2081-2106 (4gpu), L2157-2182 (8gpu), L1958-1974 (1gpu); bootstraps L2239-2249 (2gpu), L2280-2290 (4gpu), L2318-2328 (8gpu), L2210-2212 (1gpu)",
+   "mapping": {
+    "kind": "single_gpu",
+    "stream_size": 1,
+    "num_streams": 1,
+    "comment": "partition (1,0) for every P"
+   },
+   "ops": [
+    {
+     "op": "bootstrap",
+     "count": 3,
+     "ciphertexts_per_op": 1,
+     "gpus": 1,
+     "level_in": 2,
+     "level_out": 18,
+     "variant": "b33"
+    },
+    {
+     "op": "pt_mult",
+     "count": 3,
+     "level": 18,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 3,
+     "level": 4,
+     "note": "scalar"
+    },
+    {
+     "op": "rescale",
+     "count": 6,
+     "level": 5,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 6,
+     "level": 4,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 3,
+     "level": 3,
+     "levels_dropped": 1
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 21,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 20,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 19,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "add",
+     "count": 3,
+     "level": 4,
+     "operand": "pt"
+    },
+    {
+     "op": "add",
+     "count": 3,
+     "level": 3,
+     "operand": "ct"
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 5,
+     "P": 2,
+     "destinations_per_ct": 1,
+     "from_partition_size": 2,
+     "note": "ffn_down (2,0)->(1,0) (implicit, L2021-2022)",
+     "to_partition_size": 1
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 5,
+     "P": 4,
+     "destinations_per_ct": 1,
+     "from_partition_size": 4,
+     "note": "ffn_down (4,0)->(1,0) (implicit, L2087-2088)",
+     "to_partition_size": 1
+    },
+    {
+     "op": "receive",
+     "count": 3,
+     "level": 5,
+     "P": 8,
+     "destinations_per_ct": 1,
+     "from_partition_size": 8,
+     "note": "ffn_down (8,0)->(1,0) (implicit, L2163-2164)",
+     "to_partition_size": 1
+    }
+   ],
+   "bootstraps": 3,
+   "summary": {
+    "bootstraps": 3,
+    "bsgs_calls": 0,
+    "rotations_explicit": 0,
+    "rotations_explicit_ks2": 0,
+    "rotations_in_bsgs": 0,
+    "rotations_total": 0,
+    "conjugations": 0,
+    "conjugations_ks2": 0,
+    "ct_mults": 0,
+    "relinearizations": 0,
+    "relinearizations_ks2": 0,
+    "pt_mults_explicit": 6,
+    "pt_mults_explicit_scalar": 6,
+    "pt_mults_in_bsgs": 0,
+    "pt_mults_total": 6,
+    "rescales_single": 15,
+    "rescales_double": 0,
+    "modswitches": 9,
+    "adds_ct": 3,
+    "adds_pt": 3
+   },
+   "notes": "Per ct (3): rescale 5->4, + Bo, rescale ->3; residual H (LN1 output @5) rescale, *scalar, rescale ->3; add; rescale ->2; then 3 b33 (avail 16 -> 21 -> modswitch to 18) and a scale-0 scalar multiply. The '3' after FFN."
+  },
+  {
+   "name": "layernorm_ffn",
+   "source": "bert_cerium.py:L1507-1601 (layer_norm_function_1gpu('ffn')), wrapper L1604-1623 (extra rescale L1619), inverse_sqrt L288-348",
+   "mapping": {
+    "kind": "single_gpu",
+    "stream_size": 1,
+    "num_streams": 1,
+    "comment": "Partition(1,0) for every P; 1-GPU b35 bootstraps"
+   },
+   "ops": [
+    {
+     "op": "bootstrap",
+     "count": 1,
+     "ciphertexts_per_op": 1,
+     "gpus": 1,
+     "level_in": 2,
+     "level_out": 12,
+     "variant": "b35"
+    },
+    {
+     "op": "bootstrap",
+     "count": 1,
+     "ciphertexts_per_op": 1,
+     "gpus": 1,
+     "level_in": 2,
+     "level_out": 6,
+     "variant": "b35"
+    },
+    {
+     "op": "bootstrap",
+     "count": 2,
+     "ciphertexts_per_op": 1,
+     "gpus": 1,
+     "level_in": 2,
+     "level_out": 10,
+     "variant": "b35"
+    },
+    {
+     "op": "ct_mult",
+     "count": 3,
+     "level": 18,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 1,
+     "level": 16,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 2,
+     "level": 12,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 7,
+     "level": 10,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 4,
+     "level": 8,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 10,
+     "level": 6,
+     "relin": true
+    },
+    {
+     "op": "ct_mult",
+     "count": 4,
+     "level": 4,
+     "relin": true
+    },
+    {
+     "op": "relinearize",
+     "count": 3,
+     "level": 18,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 1,
+     "level": 16,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 2,
+     "level": 12,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 7,
+     "level": 10,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 4,
+     "level": 8,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 10,
+     "level": 6,
+     "ks": "std"
+    },
+    {
+     "op": "relinearize",
+     "count": 4,
+     "level": 4,
+     "ks": "std"
+    },
+    {
+     "op": "pt_mult",
+     "count": 2,
+     "level": 18,
+     "note": "periodic_pt"
+    },
+    {
+     "op": "pt_mult",
+     "count": 3,
+     "level": 18,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 1,
+     "level": 16,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 1,
+     "level": 14,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 4,
+     "level": 12,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 3,
+     "level": 10,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 3,
+     "level": 8,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 4,
+     "level": 6,
+     "note": "scalar"
+    },
+    {
+     "op": "pt_mult",
+     "count": 3,
+     "level": 4,
+     "note": "periodic_pt"
+    },
+    {
+     "op": "rotate",
+     "count": 32,
+     "level": 18,
+     "kind": "single",
+     "ks": "std"
+    },
+    {
+     "op": "conjugate",
+     "count": 3,
+     "level": 8,
+     "ks": "std"
+    },
+    {
+     "op": "conjugate",
+     "count": 3,
+     "level": 4,
+     "ks": "std"
+    },
+    {
+     "op": "rescale",
+     "count": 5,
+     "level": 18,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 3,
+     "level": 16,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 1,
+     "level": 14,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 5,
+     "level": 12,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 7,
+     "level": 10,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 7,
+     "level": 8,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 10,
+     "level": 6,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 3,
+     "level": 4,
+     "levels_dropped": 1
+    },
+    {
+     "op": "rescale",
+     "count": 4,
+     "level": 4,
+     "levels_dropped": 2
+    },
+    {
+     "op": "rescale",
+     "count": 3,
+     "level": 3,
+     "levels_dropped": 1
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 16
+    },
+    {
+     "op": "modswitch",
+     "count": 4,
+     "level": 16,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 15
+    },
+    {
+     "op": "modswitch",
+     "count": 4,
+     "level": 15,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 4,
+     "level": 14,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 9,
+     "level": 14
+    },
+    {
+     "op": "modswitch",
+     "count": 4,
+     "level": 13,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 9,
+     "level": 13
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 12,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 6,
+     "level": 12
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 11,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 6,
+     "level": 11
+    },
+    {
+     "op": "modswitch",
+     "count": 1,
+     "level": 10,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 9,
+     "level": 10
+    },
+    {
+     "op": "modswitch",
+     "count": 1,
+     "level": 9,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 9,
+     "level": 9
+    },
+    {
+     "op": "modswitch",
+     "count": 1,
+     "level": 8,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 8
+    },
+    {
+     "op": "modswitch",
+     "count": 1,
+     "level": 7,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 7
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 6
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 5
+    },
+    {
+     "op": "add",
+     "count": 36,
+     "level": 18,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 2,
+     "level": 14,
+     "operand": "pt"
+    },
+    {
+     "op": "add",
+     "count": 4,
+     "level": 14,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 1,
+     "level": 12,
+     "operand": "pt"
+    },
+    {
+     "op": "add",
+     "count": 1,
+     "level": 10,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 1,
+     "level": 10,
+     "operand": "pt"
+    },
+    {
+     "op": "add",
+     "count": 6,
+     "level": 8,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 6,
+     "level": 4,
+     "operand": "ct"
+    },
+    {
+     "op": "add",
+     "count": 3,
+     "level": 3,
+     "operand": "pt"
+    }
+   ],
+   "bootstraps": 4,
+   "summary": {
+    "bootstraps": 4,
+    "bsgs_calls": 0,
+    "rotations_explicit": 32,
+    "rotations_explicit_ks2": 0,
+    "rotations_in_bsgs": 0,
+    "rotations_total": 32,
+    "conjugations": 6,
+    "conjugations_ks2": 0,
+    "ct_mults": 31,
+    "relinearizations": 31,
+    "relinearizations_ks2": 0,
+    "pt_mults_explicit": 24,
+    "pt_mults_explicit_scalar": 19,
+    "pt_mults_in_bsgs": 0,
+    "pt_mults_total": 24,
+    "rescales_single": 6,
+    "rescales_double": 42,
+    "modswitches": 92,
+    "adds_ct": 53,
+    "adds_pt": 7
+   },
+   "notes": "Same as layernorm_att but inverse_sqrt outDepth 4 (last Newton bootstrap avail 4 -> level 6), so the normalised output is at level 3; the wrapper rescales it to level 2. 4 bootstraps."
+  },
+  {
+   "name": "layer_output_bootstrap",
+   "source": "bert_cerium.py:L2555-2557 (1gpu), L2595-2605 (2gpu), L2638-2648 (4gpu), L2689-2699 (8gpu)",
+   "mapping": {
+    "kind": "single_gpu",
+    "stream_size": 1,
+    "num_streams": 1,
+    "by_P": {
+     "1": {
+      "bootstrap_gpus": 1
+     },
+     "2": {
+      "bootstrap_gpus": 1
+     },
+     "4": {
+      "bootstrap_gpus": 1
+     },
+     "8": {
+      "bootstrap_gpus": 2,
+      "note": "main_8gpu is built after configureBootstrapGPUs(2) (L2665), so these 3 b35 run on partition (2,0) (bootstrap.py:L503-510)"
+     }
+    },
+    "comment": "CeriumStream(1,1) -> partition (1,0)"
+   },
+   "ops": [
+    {
+     "op": "bootstrap",
+     "count": 3,
+     "ciphertexts_per_op": 1,
+     "gpus": "1 for P=1,2,4; 2 for P=8",
+     "level_in": 2,
+     "level_out": 13,
+     "variant": "b35"
+    },
+    {
+     "op": "pt_mult",
+     "count": 3,
+     "level": 13,
+     "note": "scalar"
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 16,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 15,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    },
+    {
+     "op": "modswitch",
+     "count": 3,
+     "level": 14,
+     "note": "bootstrap wrapper: down to availableLevels+2"
+    }
+   ],
+   "bootstraps": 3,
+   "summary": {
+    "bootstraps": 3,
+    "bsgs_calls": 0,
+    "rotations_explicit": 0,
+    "rotations_explicit_ks2": 0,
+    "rotations_in_bsgs": 0,
+    "rotations_total": 0,
+    "conjugations": 0,
+    "conjugations_ks2": 0,
+    "ct_mults": 0,
+    "relinearizations": 0,
+    "relinearizations_ks2": 0,
+    "pt_mults_explicit": 3,
+    "pt_mults_explicit_scalar": 3,
+    "pt_mults_in_bsgs": 0,
+    "pt_mults_total": 3,
+    "rescales_single": 0,
+    "rescales_double": 0,
+    "modswitches": 9,
+    "adds_ct": 0,
+    "adds_pt": 0
+   },
+   "notes": "3 single-ct b35 bootstraps (avail 11 -> refreshed 16 -> modswitch to 13) and *layernorm_ffn_rescale_factor (scalar, scale 28): produces the next layer's input H, 3 cts at level 13, scale 3*28. The '3' after LayerNorm 2."
+  }
+ ],
+ "one_gpu_path_differences": [
+  "bert_program_1gpu (bert_cerium.py:L2530-2564) calls attention_1gpu / layer_norm / ffn_1gpu; per-layer op counts are identical to the canonical counts in steps (3 softmax calls, 6 gelu_vec calls, 83 bootstraps); there are no receives and every bootstrap is 1-GPU.",
+  "QKV: one function attention_qkv_function_1gpu (L602-647) does all 18 matmuls sequentially.",
+  "Context stacking (3 rotations by -64) is done in attention_1gpu (L1167-1171); attention_o_function_1gpu (L876-894) does the 768x768 matmul, dR and bias; the residual add with H is done in attention_1gpu (L1176-1191) instead of inside attention_o.",
+  "FFN: ffn_up_1gpu (L1757-1775) does the 4 matmuls in one function; ffn_down_1gpu (L1942-1977) accumulates the 4 partial products with 9 adds and does the residual in the same function.",
+  "Multi-GPU paths differ from each other: P=2 runs 4 softmax calls (99 bootstraps/layer), P=4 runs 8 gelu_vec calls; see totals.deltas_by_P."
+ ],
+ "pooler": {
+  "name": "pool_classify",
+  "source": "bert_cerium.py:L2468-2516 (pool_classify_layer), L2412-2418 (matmul_ct1x768_pt768x768_pool), L2420-2465 (tanh), L2333-2372 (sign); called after layer 12 at L2558-2560 / L2600-2602 / L2643-2645 / L2694-2696",
+  "mapping": {
+   "kind": "single_gpu",
+   "stream_size": 1,
+   "num_streams": 1,
+   "comment": "1-GPU function on partition (1,0) for every P; b33 is 1-GPU"
+  },
+  "ops": [
+   {
+    "op": "bootstrap",
+    "count": 1,
+    "ciphertexts_per_op": 1,
+    "gpus": 1,
+    "level_in": 2,
+    "level_out": 21,
+    "variant": "b33"
+   },
+   {
+    "op": "bsgs",
+    "count": 18,
+    "level": 13,
+    "baby": 16,
+    "baby_nonzero": 15,
+    "giant": 16,
+    "giant_nonzero": 15,
+    "note": "matmul_ct128x128_pt128x128 (L84-88): bs [0..15], gs 16*[-8..7]",
+    "plaintexts_per_call": 256,
+    "rescale_levels": 0
+   },
+   {
+    "op": "ct_mult",
+    "count": 2,
+    "level": 20,
+    "relin": true
+   },
+   {
+    "op": "ct_mult",
+    "count": 4,
+    "level": 19,
+    "relin": true
+   },
+   {
+    "op": "ct_mult",
+    "count": 6,
+    "level": 18,
+    "relin": true
+   },
+   {
+    "op": "ct_mult",
+    "count": 2,
+    "level": 17,
+    "relin": true
+   },
+   {
+    "op": "ct_mult",
+    "count": 4,
+    "level": 16,
+    "relin": true
+   },
+   {
+    "op": "ct_mult",
+    "count": 6,
+    "level": 15,
+    "relin": true
+   },
+   {
+    "op": "ct_mult",
+    "count": 2,
+    "level": 14,
+    "relin": true
+   },
+   {
+    "op": "ct_mult",
+    "count": 4,
+    "level": 13,
+    "relin": true
+   },
+   {
+    "op": "ct_mult",
+    "count": 8,
+    "level": 12,
+    "relin": true
+   },
+   {
+    "op": "ct_mult",
+    "count": 4,
+    "level": 10,
+    "relin": true
+   },
+   {
+    "op": "ct_mult",
+    "count": 6,
+    "level": 8,
+    "relin": true
+   },
+   {
+    "op": "ct_mult",
+    "count": 1,
+    "level": 6,
+    "relin": false
+   },
+   {
+    "op": "relinearize",
+    "count": 2,
+    "level": 20,
+    "ks": "ks2"
+   },
+   {
+    "op": "relinearize",
+    "count": 4,
+    "level": 19,
+    "ks": "ks2"
+   },
+   {
+    "op": "relinearize",
+    "count": 6,
+    "level": 18,
+    "ks": "ks2"
+   },
+   {
+    "op": "relinearize",
+    "count": 2,
+    "level": 17,
+    "ks": "ks2"
+   },
+   {
+    "op": "relinearize",
+    "count": 4,
+    "level": 16,
+    "ks": "ks2"
+   },
+   {
+    "op": "relinearize",
+    "count": 6,
+    "level": 15,
+    "ks": "ks2"
+   },
+   {
+    "op": "relinearize",
+    "count": 2,
+    "level": 14,
+    "ks": "ks2"
+   },
+   {
+    "op": "relinearize",
+    "count": 4,
+    "level": 13,
+    "ks": "ks2"
+   },
+   {
+    "op": "relinearize",
+    "count": 2,
+    "level": 12,
+    "ks": "std"
+   },
+   {
+    "op": "relinearize",
+    "count": 6,
+    "level": 12,
+    "ks": "ks2"
+   },
+   {
+    "op": "relinearize",
+    "count": 4,
+    "level": 10,
+    "ks": "std"
+   },
+   {
+    "op": "relinearize",
+    "count": 6,
+    "level": 8,
+    "ks": "std"
+   },
+   {
+    "op": "relinearize",
+    "count": 1,
+    "level": 6,
+    "ks": "std"
+   },
+   {
+    "op": "pt_mult",
+    "count": 2,
+    "level": 21,
+    "note": "scalar"
+   },
+   {
+    "op": "pt_mult",
+    "count": 8,
+    "level": 20,
+    "note": "scalar"
+   },
+   {
+    "op": "pt_mult",
+    "count": 8,
+    "level": 17,
+    "note": "scalar"
+   },
+   {
+    "op": "pt_mult",
+    "count": 8,
+    "level": 14,
+    "note": "scalar"
+   },
+   {
+    "op": "pt_mult",
+    "count": 9,
+    "level": 13,
+    "note": "full_pt"
+   },
+   {
+    "op": "pt_mult",
+    "count": 8,
+    "level": 12,
+    "note": "scalar"
+   },
+   {
+    "op": "pt_mult",
+    "count": 1,
+    "level": 8,
+    "note": "scalar"
+   },
+   {
+    "op": "pt_mult",
+    "count": 2,
+    "level": 6,
+    "note": "scalar"
+   },
+   {
+    "op": "pt_mult",
+    "count": 1,
+    "level": 5,
+    "note": "full_pt"
+   },
+   {
+    "op": "rotate",
+    "count": 8,
+    "level": 13,
+    "kind": "single",
+    "ks": "std"
+   },
+   {
+    "op": "rotate",
+    "count": 11,
+    "level": 5,
+    "kind": "single",
+    "ks": "std"
+   },
+   {
+    "op": "conjugate",
+    "count": 2,
+    "level": 18,
+    "ks": "ks2"
+   },
+   {
+    "op": "conjugate",
+    "count": 2,
+    "level": 15,
+    "ks": "ks2"
+   },
+   {
+    "op": "conjugate",
+    "count": 2,
+    "level": 12,
+    "ks": "ks2"
+   },
+   {
+    "op": "conjugate",
+    "count": 2,
+    "level": 8,
+    "ks": "std"
+   },
+   {
+    "op": "rescale",
+    "count": 2,
+    "level": 21,
+    "levels_dropped": 1
+   },
+   {
+    "op": "rescale",
+    "count": 4,
+    "level": 20,
+    "levels_dropped": 2
+   },
+   {
+    "op": "rescale",
+    "count": 6,
+    "level": 20,
+    "levels_dropped": 1
+   },
+   {
+    "op": "rescale",
+    "count": 4,
+    "level": 19,
+    "levels_dropped": 1
+   },
+   {
+    "op": "rescale",
+    "count": 2,
+    "level": 18,
+    "levels_dropped": 1
+   },
+   {
+    "op": "rescale",
+    "count": 4,
+    "level": 17,
+    "levels_dropped": 2
+   },
+   {
+    "op": "rescale",
+    "count": 6,
+    "level": 17,
+    "levels_dropped": 1
+   },
+   {
+    "op": "rescale",
+    "count": 4,
+    "level": 16,
+    "levels_dropped": 1
+   },
+   {
+    "op": "rescale",
+    "count": 2,
+    "level": 15,
+    "levels_dropped": 1
+   },
+   {
+    "op": "rescale",
+    "count": 4,
+    "level": 14,
+    "levels_dropped": 2
+   },
+   {
+    "op": "rescale",
+    "count": 6,
+    "level": 14,
+    "levels_dropped": 1
+   },
+   {
+    "op": "rescale",
+    "count": 1,
+    "level": 13,
+    "levels_dropped": 2
+   },
+   {
+    "op": "rescale",
+    "count": 4,
+    "level": 13,
+    "levels_dropped": 1
+   },
+   {
+    "op": "rescale",
+    "count": 8,
+    "level": 12,
+    "levels_dropped": 2
+   },
+   {
+    "op": "rescale",
+    "count": 1,
+    "level": 11,
+    "levels_dropped": 2
+   },
+   {
+    "op": "rescale",
+    "count": 4,
+    "level": 10,
+    "levels_dropped": 2
+   },
+   {
+    "op": "rescale",
+    "count": 1,
+    "level": 9,
+    "levels_dropped": 1
+   },
+   {
+    "op": "rescale",
+    "count": 3,
+    "level": 8,
+    "levels_dropped": 2
+   },
+   {
+    "op": "rescale",
+    "count": 1,
+    "level": 6,
+    "levels_dropped": 1
+   },
+   {
+    "op": "rescale",
+    "count": 1,
+    "level": 5,
+    "levels_dropped": 1
+   },
+   {
+    "op": "modswitch",
+    "count": 1,
+    "level": 21
+   },
+   {
+    "op": "modswitch",
+    "count": 1,
+    "level": 20
+   },
+   {
+    "op": "modswitch",
+    "count": 5,
+    "level": 19
+   },
+   {
+    "op": "modswitch",
+    "count": 1,
+    "level": 18
+   },
+   {
+    "op": "modswitch",
+    "count": 1,
+    "level": 17
+   },
+   {
+    "op": "modswitch",
+    "count": 5,
+    "level": 16
+   },
+   {
+    "op": "modswitch",
+    "count": 1,
+    "level": 15
+   },
+   {
+    "op": "modswitch",
+    "count": 1,
+    "level": 14
+   },
+   {
+    "op": "modswitch",
+    "count": 5,
+    "level": 13
+   },
+   {
+    "op": "modswitch",
+    "count": 3,
+    "level": 12
+   },
+   {
+    "op": "modswitch",
+    "count": 3,
+    "level": 11
+   },
+   {
+    "op": "modswitch",
+    "count": 9,
+    "level": 10
+   },
+   {
+    "op": "modswitch",
+    "count": 9,
+    "level": 9
+   },
+   {
+    "op": "modswitch",
+    "count": 1,
+    "level": 8,
+    "note": "bootstrap wrapper: down to level 2"
+   },
+   {
+    "op": "modswitch",
+    "count": 1,
+    "level": 7,
+    "note": "bootstrap wrapper: down to level 2"
+   },
+   {
+    "op": "modswitch",
+    "count": 1,
+    "level": 6,
+    "note": "bootstrap wrapper: down to level 2"
+   },
+   {
+    "op": "modswitch",
+    "count": 1,
+    "level": 5,
+    "note": "bootstrap wrapper: down to level 2"
+   },
+   {
+    "op": "modswitch",
+    "count": 1,
+    "level": 4,
+    "note": "bootstrap wrapper: down to level 2"
+   },
+   {
+    "op": "modswitch",
+    "count": 1,
+    "level": 3,
+    "note": "bootstrap wrapper: down to level 2"
+   },
+   {
+    "op": "add",
+    "count": 2,
+    "level": 21,
+    "operand": "pt"
+   },
+   {
+    "op": "add",
+    "count": 8,
+    "level": 18,
+    "operand": "ct"
+   },
+   {
+    "op": "add",
+    "count": 8,
+    "level": 15,
+    "operand": "ct"
+   },
+   {
+    "op": "add",
+    "count": 20,
+    "level": 13,
+    "operand": "ct"
+   },
+   {
+    "op": "add",
+    "count": 8,
+    "level": 12,
+    "operand": "ct"
+   },
+   {
+    "op": "add",
+    "count": 1,
+    "level": 9,
+    "operand": "pt"
+   },
+   {
+    "op": "add",
+    "count": 8,
+    "level": 8,
+    "operand": "ct"
+   },
+   {
+    "op": "add",
+    "count": 2,
+    "level": 6,
+    "operand": "pt"
+   },
+   {
+    "op": "add",
+    "count": 3,
+    "level": 6,
+    "operand": "ct"
+   },
+   {
+    "op": "add",
+    "count": 11,
+    "level": 5,
+    "operand": "ct"
+   },
+   {
+    "op": "add",
+    "count": 1,
+    "level": 4,
+    "operand": "pt"
+   }
+  ],
+  "bootstraps": 1,
+  "summary": {
+   "bootstraps": 1,
+   "bsgs_calls": 18,
+   "rotations_explicit": 19,
+   "rotations_explicit_ks2": 0,
+   "rotations_in_bsgs": 540,
+   "rotations_total": 559,
+   "conjugations": 8,
+   "conjugations_ks2": 6,
+   "ct_mults": 49,
+   "relinearizations": 49,
+   "relinearizations_ks2": 36,
+   "pt_mults_explicit": 47,
+   "pt_mults_explicit_scalar": 37,
+   "pt_mults_in_bsgs": 4608,
+   "pt_mults_total": 4655,
+   "rescales_single": 39,
+   "rescales_double": 29,
+   "modswitches": 51,
+   "adds_ct": 66,
+   "adds_pt": 6
+  },
+  "notes": "Input = layer-12 output H (3 cts @13). Full 128x768 x 768x768 product (3 x matmul_ct128x768_pt768x128_new = 18 BSGS 16x16) though only token 0 is used, 2 extra rotations (-256, -512) to fold the 3 column blocks, dR x2, +Bp, rescale -> 8, one b33 (avail 19: modswitch 8->2, refresh to 21), tanh = piecewise via 2 sign() (20->6) and a linear middle piece, p += p>>1024, *Wc and 10 rotate-adds (<<1..512), rescale, +Bc -> 'prediction' at level 4."
+ },
+ "totals": {
+  "scope": "Per BERT layer, canonical op counts (identical for P=1,4,8 except receives; P=2 adds one softmax call, P=4 adds two gelu_vec calls, see deltas_by_P). Bootstrap internals are NOT included in the op totals; see bootstrap_variants[*].internal_summary.",
+  "bootstraps_per_layer": 83,
+  "bootstraps_per_layer_by_P": {
+   "1": 83,
+   "2": 99,
+   "4": 83,
+   "8": 83
+  },
+  "bootstraps_pooler": 1,
+  "bootstraps_model_12_layers_plus_pooler": 997,
+  "bootstraps_by_step": {
+   "qkv_projection": 0,
+   "qk_transpose": 0,
+   "score_bootstrap": 6,
+   "softmax": 48,
+   "context_matmul": 0,
+   "o_projection": 0,
+   "attention_residual_bootstrap": 3,
+   "layernorm_att": 4,
+   "ffn_up": 0,
+   "ffn_up_bootstrap": 12,
+   "gelu": 0,
+   "ffn_down_matmul": 0,
+   "ffn_residual_bootstrap": 3,
+   "layernorm_ffn": 4,
+   "layer_output_bootstrap": 3
+  },
+  "bootstraps_by_variant_and_avail": {
+   "b35_avail14": 6,
+   "b35_2_avail14": 21,
+   "b35_avail11": 9,
+   "b35_2_avail12": 3,
+   "b35_avail8": 16,
+   "b35_avail9": 6,
+   "b33_avail16": 6,
+   "b35_avail10": 2,
+   "b35_avail6": 1,
+   "b33_avail19": 12,
+   "b35_avail4": 1
+  },
+  "bootstrapped_ciphertexts_per_layer": 107,
+  "rotations": 16963,
+  "rotations_explicit": 7435,
+  "rotations_explicit_ks2": 42,
+  "rotations_in_bsgs": 9528,
+  "bsgs_calls": 276,
+  "conjugations": 360,
+  "conjugations_ks2": 276,
+  "ct_mults": 3740,
+  "relinearizations": 3044,
+  "relinearizations_ks2": 1698,
+  "pt_mults": 94665,
+  "pt_mults_explicit": 4041,
+  "pt_mults_explicit_scalar": 1577,
+  "pt_mults_in_bsgs": 90624,
+  "rescales": 4026,
+  "rescales_single": 1878,
+  "rescales_double": 2148,
+  "modswitches": 2882,
+  "adds_ct": 8971,
+  "adds_pt": 134,
+  "receives": {
+   "2": {
+    "receive_ops_ciphertexts": 28,
+    "ciphertext_deliveries": 34
+   },
+   "4": {
+    "receive_ops_ciphertexts": 33,
+    "ciphertext_deliveries": 48
+   },
+   "8": {
+    "receive_ops_ciphertexts": 99,
+    "ciphertext_deliveries": 123
+   },
+   "1": {
+    "receive_ops_ciphertexts": 0,
+    "ciphertext_deliveries": 0
+   }
+  },
+  "deltas_by_P": {
+   "2": {
+    "reason": "4th softmax call per layer (duplicate Scores[2] per stream, L1236-1242)",
+    "add": {
+     "bootstraps": 16,
+     "bsgs_calls": 0,
+     "rotations_explicit": 56,
+     "rotations_explicit_ks2": 14,
+     "rotations_in_bsgs": 0,
+     "rotations_total": 56,
+     "conjugations": 68,
+     "conjugations_ks2": 56,
+     "ct_mults": 398,
+     "relinearizations": 398,
+     "relinearizations_ks2": 350,
+     "pt_mults_explicit": 306,
+     "pt_mults_explicit_scalar": 274,
+     "pt_mults_in_bsgs": 0,
+     "pt_mults_total": 306,
+     "rescales_single": 342,
+     "rescales_double": 210,
+     "modswitches": 542,
+     "adds_ct": 340,
+     "adds_pt": 4
+    }
+   },
+   "4": {
+    "reason": "2 extra gelu_vec calls per layer (gelu_vec([x,x]), L2268)",
+    "add": {
+     "bootstraps": 0,
+     "bsgs_calls": 0,
+     "rotations_explicit": 0,
+     "rotations_explicit_ks2": 0,
+     "rotations_in_bsgs": 0,
+     "rotations_total": 0,
+     "conjugations": 48,
+     "conjugations_ks2": 36,
+     "ct_mults": 316,
+     "relinearizations": 308,
+     "relinearizations_ks2": 216,
+     "pt_mults_explicit": 232,
+     "pt_mults_explicit_scalar": 232,
+     "pt_mults_in_bsgs": 0,
+     "pt_mults_total": 232,
+     "rescales_single": 220,
+     "rescales_double": 184,
+     "modswitches": 340,
+     "adds_ct": 228,
+     "adds_pt": 24
+    }
+   }
+  },
+  "pooler": {
+   "bootstraps": 1,
+   "bsgs_calls": 18,
+   "rotations_explicit": 19,
+   "rotations_explicit_ks2": 0,
+   "rotations_in_bsgs": 540,
+   "rotations_total": 559,
+   "conjugations": 8,
+   "conjugations_ks2": 6,
+   "ct_mults": 49,
+   "relinearizations": 49,
+   "relinearizations_ks2": 36,
+   "pt_mults_explicit": 47,
+   "pt_mults_explicit_scalar": 37,
+   "pt_mults_in_bsgs": 4608,
+   "pt_mults_total": 4655,
+   "rescales_single": 39,
+   "rescales_double": 29,
+   "modswitches": 51,
+   "adds_ct": 66,
+   "adds_pt": 6
+  }
+ },
+ "uncertain": [
+  "Single-ct 'b35' calls the same function as 'b35_2' (bootstrap.py:L517) which computes both z0 and z1 (L432-445); each Cerium function is compiled separately (bert_cerium.py:L2813-2824), so I assume the unused z1 path (one 32-plaintext BSGS, one conjugate, one rescale) is still executed.",
+  "No CSE across BSGS terms: the two BsgsMultiplyAccumulate calls on the same input ct[i] (bert_cerium.py:L580-586, L1488-1494) each do their own hoisted baby-step decomposition (backend compiler.cc:L3001-3060 hoists per term). I found no pass that merges them.",
+  "Rotation key-switch structure is inferred from the backend, not the Python: HoistedRotate = one input decomposition shared by the group; BSGS giant steps and RotateAccumulateMany use 'Aggregation' key switching (per-input ModUp + key mult, accumulated, one ModDown; compiler.cc:L1154-1420, L2158+). The rotate-and-add chains (x + (x<<k)) are plain individual rotations: FuseAggregationPass / HoistInputBroadcastPass exist (keyswitch_pass.cc) but are not invoked by ceriumCompileFunction (cerium.cc:L44-75).",
+  "relinearize2 / rotate2 / conjugate2 (sign_short, g3_f3, array_max rotations) and toEphemeral use keyswitch2, whose split is compute_keyswitch_split_by_stride(level, 1, level) i.e. dnum = level (compiler_keyswitch.cc:L245-251); tagged ks='ks2'. Its exact cost model is backend-dependent.",
+  "Receive counts are logical ciphertext moves per (value, destination partition) after CommonReceiveEliminatorPass dedup/batching (keyswitch_pass.cc:L187-278); implicit receives are created by makeTerm whenever an operand lives in another partition (function.h:L128-170). Add(Receive,Receive) is rewritten to Reduce (keyswitch_pass.cc:L314+). How many limbs actually cross links for a size-P partition (limb-distributed across P GPUs) is not visible in the Python.",
+  "P=2 path runs 4 softmax calls (bert_cerium.py:L1226-1243: per stream Scores[0..2] paired as (0,1),(2,2)), giving 64 softmax bootstraps and 99 per layer, not 83. P=1/4/8 give 3 calls and 83. The 'known' 83 therefore matches P=1, 4 and 8.",
+  "P=4 GELU runs gelu_vec([x,x]) for the 3rd ct of each stream (L2268): 8 gelu_vec calls instead of 6 (no extra bootstraps).",
+  "In the P=8 path the bootstrap GPU count is decided when each function is built (BootstrapGPUs global, L2660/L2665): LayerNorm 1-GPU, score bootstraps b35_1gpu, softmax (vec2) and the 3 layer-output b35 on 2 GPUs, all b33 1-GPU. For P=2/4 every bootstrap is 1-GPU (configureBootstrapGPUs never called; default 1, bootstrap.py:L23).",
+  "inverse_sqrt2 step 0 (bert_cerium.py:L358-386) multiplies by plaintext y/y2 and modswitches a plaintext (yrescale): counted as pt_mult / pt add; the plaintext modswitch is not counted.",
+  "Scale-0 'scale factor' plaintexts (bootstrap_sf, *_rescale_factor with scale 0) are counted as scalar pt_mults; they may be implemented as cheap integer multiplies.",
+  "The attention mask in softmax is a CiphertextInput (getCiphertextInput, L421/L486): counted as ct_mult with relinearize at level 11.",
+  "Vector ops (MakeVector of n cts) are counted per ciphertext; vector rotations reuse one key across the n cts (keyswitch_vec), marked kind='vector' with vector_width.",
+  "Levels inside the bootstrap EvalMod (Chebyshev T_i levels) were traced by hand through compute_chebyshev_new_ds_pmu (bootstrap.py:L41-128); the relinearizeRequired[i//2] typo (L71/L192) is harmless.",
+  "o_projection for P=2/4 (and P=8 on 4 GPUs) is ONE matmul on a multi-GPU partition (limb-distributed BSGS with distributed key switching), unlike every other matmul which is split into 1-GPU streams.",
+  "TestOutput/TestFunctionOutput are disabled (TEST=False, L25; TestFunctionOutput body is 'pass'), so they add no ops."
+ ],
+ "simfhe_normalization": "simfhe (2026-11-24): softmax mapping at P=8 gets arith_gpus 1 (its note: arithmetic on the even GPU of each pair, bootstraps on both); softmax count_scale_by_P {2: 4/3} and gelu {4: 8/6} encode the duplicated calls recorded in the mapping notes and totals.deltas_by_P. Counts unchanged.",
+ "license_note": "Derived from Cerium (Apache-2.0) at 6b48704 by reading its source; counts and line references only."
+}

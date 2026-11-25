@@ -3,34 +3,50 @@
 An inventory (JSON in simfhe/workloads/inventories/, extracted from Cerium's model
 programs with file:line references) lists, per step of one block in program order,
 the GPU mapping and the homomorphic operations with counts and levels. This module
-turns it into events on the multi-GPU lowering.
+turns it into events on the multi-GPU lowering. Three schemas are read (llama3_8b_block,
+bert_base_layer, resnet20); their synonyms are listed where they are used.
 
 Mapping. A step (or each of its phases) runs ``num_streams`` CeriumStreams of
-``stream_size`` GPUs (both may be expressions in P, e.g. "min(P,7)"). Streams map to
-aligned GPU groups: G = P // stream_size groups, stream k on group k mod G; streams
-sharing a group run one after another. stream_size "P" means one limb-split group of
-all GPUs. Ops without a phase tag use the step's first phase.
+``stream_size`` GPUs (both may be expressions in P, e.g. "min(P,7)", or per-P values
+under ``by_P``). Streams map to aligned GPU groups: G = P // stream_size groups,
+stream k on group k mod G; streams sharing a group run one after another.
+stream_size "P" is one limb-split group of all GPUs. ``arith_gpus`` and
+``bootstrap_gpus`` (per P) run the arithmetic on the first GPUs of the group and the
+bootstraps on more (BERT at P = 8: arithmetic on 1 GPU, bootstraps on 2). Ops without
+a phase tag use the step's first phase; ops with a "P" key apply only at that P;
+``count_scale_by_P`` scales a step's counts (BERT's duplicated calls at P = 2, 4).
 
 Operations (each emitted once per group as a representative inside Trace.repeat(n),
 n = the group's share of the count; a stream's ops form an in-order chain):
-- bootstrap (variant b35_2 / b35 / b33_2: refresh level from level_out, b33 uses 3
-  CTS stages);
-- ct_mult (tensor + relinearize; relin false or "lazy": tensor only), relinearize
-  (variant relinearize2: one-limb digits), rescale (levels_dropped 1 or 2);
-- rotate: hoisting "none" (one key switch each), "input_hoisted" (groups of
-  hoisted_group sharing one ModUp and AllGather), "output_aggregated" (aggregation
-  key switch over hoisted_group giant steps, default 15); variant rotate2 uses
-  one-limb digits; conjugate is a plain rotation;
-- bsgs (baby x giant, rescale_levels);
-- pt_mult and add: FUSED. Cerium fuses the plaintext multiplies and adds of a matmul
-  or polynomial into a few kernels, so each op entry is one kernel per stream doing
-  all of its work (one fixed kernel cost; op counts scaled). Plaintext reads use
-  ``PT_LIMB_FRACTION`` of a limb each (compressed periodic plaintexts; our
-  assumption, Cerium reports about 119x weight compression);
-- receive: a cross-partition move, an AllGather over all P GPUs of ct0 + ct1 (Cerium
-  ReceiveInstruction, a Drm). from_partition_size 1: one rank holds every limb (the
-  others pad); P: the usual layout. Leading receives of a phase run before its
-  streams, the others after;
+- bootstrap: the variant's own CtS / StC structure (bootstrap_variants below), on the
+  stream's bootstrap group, then mod-switched to level_out;
+- ct_mult (tensor + relinearize; relin false or "lazy": tensor only), relinearize,
+  rescale (levels_dropped 1 or 2);
+- rotate / conjugate by key-switch style:
+  - none: one key switch each ("none", "single", "vector");
+  - input hoisted: groups sharing one ModUp and AllGather ("input_hoisted",
+    "hoisted_input", "hoisted");
+  - output aggregated: aggregation key switch over the group's giant steps
+    ("output_aggregated", "aggregated_output", "rot_acc_many"; default 15).
+  The group size is count / calls when calls or groups are given, else the stated
+  hoisted_group / aggregated_group. keyswitch2 (variant "...2" or ks "ks2") uses
+  one-limb digits;
+- bsgs (baby x giant, nonzero counts, rescale_levels; weights read at
+  ``pt_limb_fraction``);
+- pt_mult and add: FUSED (see _fused). A plaintext multiply entry and the add entry
+  that accumulates it (same step and level, c_pt / 2 <= c_add < c_pt) form
+  c_pt - c_add multiply-accumulate chains, one kernel each, as bsgs() does per giant
+  step. Every product reads its own ciphertext; plaintext reads use
+  ``pt_limb_fraction`` of a limb each (compressed periodic plaintexts; our assumption
+  from Cerium's about 119x weight compression). Other pt_mult / add entries are one
+  kernel per entry and stream doing all of their (independent) ops;
+- receive: a cross-partition move (Cerium ReceiveInstruction, a Drm: one AllGather of
+  ct0 + ct1 over the larger partition). A source partition smaller than the group
+  holds all limbs on its ranks and the others pad. Moves whose larger partition spans
+  all P GPUs are barriers: leading ones run before the phase's streams, the others
+  after. Smaller moves run inside the stream, over the aligned block that holds it.
+  Receives tagged ``modeled_in`` (a bootstrap's internal EvalMod moves, which
+  bootstrap() emits) are skipped;
 - modswitch: free.
 """
 
@@ -56,9 +72,21 @@ DEFAULT_LEVEL = 14
 PT_LIMB_FRACTION = 1 / 119
 DEFAULT_GIANT = 15
 
+OPTIONS = {
+    "mac_fusion": "chain",  # "chain" | "entry"
+    "pt_limb_fraction": PT_LIMB_FRACTION,
+    "b35_pruned": False,  # single-output bootstraps skip the second StC output
+}
+
+HOISTED = ("input_hoisted", "hoisted_input", "hoisted")
+AGGREGATED = ("output_aggregated", "aggregated_output", "rot_acc_many")
+
 
 def load(name: str) -> dict:
     return json.loads((INVENTORY_DIR / f"{name}.json").read_text())
+
+
+# ---------------------------------------------------------------- expressions
 
 
 def _eval(expr, P):
@@ -68,6 +96,27 @@ def _eval(expr, P):
         return eval(str(expr), {"__builtins__": {}}, {"P": P, "min": min, "max": max})
     except Exception:
         return None
+
+
+def _int(x, default):
+    if isinstance(x, (int, float)):
+        return int(x)
+    if isinstance(x, (list, tuple)) and x:
+        return round(sum(x) / len(x))
+    if isinstance(x, str):
+        digits = "".join(ch if ch.isdigit() else " " for ch in x).split()
+        return int(digits[0]) if digits else default
+    return default
+
+
+def _size(x, P, default=None):
+    """A partition or stream size: "P", an expression in P, or a number."""
+    if x in ("P", None):
+        return P if default is None else default
+    v = _eval(x, P)
+    if v is None:
+        v = _int(x, P if default is None else default)
+    return max(1, min(int(v), P))
 
 
 def count_of(op, P):
@@ -80,28 +129,58 @@ def count_of(op, P):
     return int(round(c or 0))
 
 
-def level_groups(op, P, default):
-    """[(level, count)] for op: by_level / level_out_by_count, or one level."""
+def level_groups(op, P, default=DEFAULT_LEVEL, scale=1.0):
+    """[(level, count)] for op: by_level / levels / level_out_by_count, or one level."""
     total = count_of(op, P)
-    by = op.get("by_level") or op.get("level_out_by_count")
+    by = op.get("by_level") or op.get("levels") or op.get("level_out_by_count")
     if by:
         pairs = [(int(k), int(v)) for k, v in by.items()]
         s = sum(v for _, v in pairs)
         if s and s != total and total:
-            pairs = [(lv, round(v * total / s)) for lv, v in pairs]
-        return [(lv, v) for lv, v in pairs if v > 0]
-    lv = op.get("level", op.get("level_out", default))
-    lv = int(lv) if isinstance(lv, (int, float)) else default
-    return [(lv, total)] if total > 0 else []
+            pairs = [(lv, v * total / s) for lv, v in pairs]
+    else:
+        lv = op.get("level", op.get("level_out", default))
+        lv = int(lv) if isinstance(lv, (int, float)) else default
+        pairs = [(lv, total)]
+    return [(lv, int(round(v * scale))) for lv, v in pairs if round(v * scale) > 0]
+
+
+def applies(op, P):
+    if "P" in op and int(op["P"]) != P:
+        return False
+    cond = op.get("only_if")
+    return bool(_eval(cond, P)) if cond else True
+
+
+# ---------------------------------------------------------------- mapping
+
+
+def mapping_at(mapping: dict, P: int) -> dict:
+    """The mapping with its per-P entry (by_P) merged in."""
+    m = {k: v for k, v in mapping.items() if k != "by_P"}
+    by = mapping.get("by_P") or {}
+    if str(P) in by:
+        m.update(by[str(P)])
+    for k in ("stream_size", "num_streams"):
+        if m.get(k) == "by_P":
+            m[k] = 1
+    return m
+
+
+def roles(mapping: dict, P: int):
+    """(stream size, arithmetic GPUs, bootstrap GPUs) per stream at P GPUs."""
+    m = mapping_at(mapping, P)
+    s = _size(m.get("stream_size", "P"), P)
+    a = _size(m.get("arith_gpus"), P, s)
+    b = _size(m.get("bootstrap_gpus"), P, s)
+    return max(s, a, b), a, b
 
 
 def groups_for(mapping: dict, P: int):
     """[(gpu group, streams on it)] for a mapping at P GPUs."""
-    size = mapping.get("stream_size", "P")
-    size = P if size in ("P", None) else _eval(size, P)
-    n = _eval(mapping.get("num_streams", 1), P) or 1
-    size = max(1, min(int(size), P))
-    n = max(1, int(n))
+    m = mapping_at(mapping, P)
+    size, _, _ = roles(mapping, P)
+    n = max(1, int(_eval(m.get("num_streams", 1), P) or 1))
     if size == P:
         return [(tuple(range(P)), n)]
     G = P // size
@@ -120,13 +199,105 @@ def split(count, streams_here, total_streams, first_stream):
     return share
 
 
-def _int(x, default):
-    if isinstance(x, (int, float)):
-        return int(x)
-    if isinstance(x, str):
-        digits = "".join(ch if ch.isdigit() else " " for ch in x).split()
-        return int(digits[0]) if digits else default
-    return default
+# ---------------------------------------------------------------- bootstrap variants
+
+
+def _bsgs_rows(obj):
+    if isinstance(obj, dict):
+        if "baby" in obj and "giant" in obj:
+            yield obj
+        else:
+            for v in obj.values():
+                yield from _bsgs_rows(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _bsgs_rows(v)
+
+
+def _stage(row):
+    nb, ng = int(row["baby"]), int(row["giant"])
+    zb = row.get("nonzero_baby", row.get("baby_nonzero"))
+    zg = row.get("nonzero_giant", row.get("giant_nonzero"))
+    if zb is None and "baby_steps" in row:
+        zb = sum(1 for x in row["baby_steps"] if x)
+    if zg is None and "giant_steps" in row:
+        zg = sum(1 for x in row["giant_steps"] if x)
+    zb = nb - 1 if zb is None else int(zb)
+    zg = ng - 1 if zg is None else int(zg)
+    return (nb, ng, zb, zg)
+
+
+def _structure_from(obj):
+    """{cts, stc, twice_last} from the BSGS rows in obj (CtS: 2 rescale levels, StC:
+    1). A repeated StC row (count 2, or two rows at one level) is cp and cp_im."""
+    rows = list(_bsgs_rows(obj))
+
+    def rl(r):
+        return r.get("rescale_levels", r.get("rescale_levels_fused"))
+
+    cts = [_stage(r) for r in rows if rl(r) == 2]
+    stc, twice, prev = [], False, object()
+    for r in (r for r in rows if rl(r) == 1):
+        if r.get("level") is not None and r.get("level") == prev:
+            twice = True
+            continue
+        twice = twice or int(r.get("count", 1)) == 2
+        stc.append(_stage(r))
+        prev = r.get("level")
+    return {"cts": cts or None, "stc": stc or None, "twice_last": twice}
+
+
+def bootstrap_variants(inv: dict) -> dict:
+    """{variant: structure for bootstrap(structure=...)} from an inventory.
+
+    A variant's own table (structure / internal) is used where present, else the
+    inventory's per-call bootstrap_internals (resnet20), else a sibling variant of
+    the same family (b35 <- b35_2; b33_2's StC <- b35_2, as its inventory states)."""
+    bv = {
+        k: v
+        for k, v in inv.get("bootstrap_variants", {}).items()
+        if isinstance(v, dict)
+    }
+    own = {}
+    for name, v in bv.items():
+        src = v.get("structure", v.get("internal"))
+        own[name] = (
+            _structure_from(src)
+            if isinstance(src, (dict, list))
+            else {"cts": None, "stc": None, "twice_last": False}
+        )
+        if own[name]["cts"] is None and inv.get("bootstrap_internals"):
+            own[name] = _structure_from(inv["bootstrap_internals"])
+    out = {}
+    for name, v in bv.items():
+        st = dict(own[name])
+        fam = name.split("_")[0]
+        sibs = [k for k in own if k != name and own[k]["stc"] and own[k]["cts"]]
+        sibs.sort(key=lambda k: k.split("_")[0] != fam)
+        for part in ("cts", "stc"):
+            if st[part] is None:
+                for k in sibs:
+                    if k.split("_")[0] == fam or part == "stc":
+                        st[part] = own[k][part]
+                        st["twice_last"] = st["twice_last"] or own[k]["twice_last"]
+                        break
+        if st["cts"] is None or st["stc"] is None or not v.get("modraise_level"):
+            continue
+        st["modraise"] = int(v["modraise_level"])
+        st["paired"] = bool(v.get("paired", False))
+        st["to_ephemeral"] = True
+        out[name] = st
+    return out
+
+
+def _variant(variants, name):
+    if name in variants:
+        return variants[name]
+    cands = [k for k in variants if name.startswith(k)]
+    return variants[max(cands, key=len)] if cands else None
+
+
+# ---------------------------------------------------------------- emitters
 
 
 class _Stats(dict):
@@ -134,191 +305,385 @@ class _Stats(dict):
         self[key] = self.get(key, 0) + n
 
 
-def _fused(tr, g, lv, kind, n, deps, pt):
-    """One fused elementwise kernel per GPU of group g doing n ops on 2 polys."""
+def _is_plaintext(op):
+    if "plaintext" in (op.get("kind"), op.get("operand")):
+        return True
+    return str(op.get("note", "")).startswith(("periodic_pt", "full_pt"))
+
+
+def _has_level(op):
+    return any(k in op for k in ("level", "by_level", "levels"))
+
+
+def mac_pairs(body, P, default=DEFAULT_LEVEL):
+    """Pair plaintext multiplies with their accumulation adds (same step, level).
+
+    A matmul accumulates chains of products: c_pt products and c_add adds at one
+    level give c_pt - c_add chains when c_pt / 2 <= c_add < c_pt. Returns
+    {(id(pt op), level): add count} and the set of absorbed (id(add op), level).
+    """
+    pairs, absorbed = {}, set()
+    adds = [a for a in body if a["op"] == "add" and _has_level(a)]
+    for o in body:
+        if o["op"] != "pt_mult" or not _is_plaintext(o):
+            continue
+        for lv, c in level_groups(o, P, default):
+            for a in adds:
+                if (id(a), lv) in absorbed:
+                    continue
+                ca = dict(level_groups(a, P, default)).get(lv)
+                if ca and c / 2 <= ca < c:
+                    pairs[(id(o), lv)] = ca
+                    absorbed.add((id(a), lv))
+                    break
+    return pairs, absorbed
+
+
+def _fused(tr, g, lv, kind, n, deps, opts, pt=False, n_add=None):
+    """Fused elementwise work on group g: n ops of ``kind`` in as few kernels as the
+    fusion rule allows. Every op reads and writes its own ciphertexts (2 polys).
+
+    - pt_mult with ``n_add`` accumulation adds: n - n_add multiply-accumulate chains,
+      one kernel each (mac_fusion "chain"; "entry": one kernel for all). Each product
+      reads its ciphertext (2 polys) and its plaintext (pt_limb_fraction of a limb
+      per limb); the chain writes 2 polys. As bsgs()'s pt_mac.
+    - pt_mult alone: n independent products, rd (2 + f) and wr 2 limbs-per-limb each.
+    - scalar pt_mult: rd 2, wr 2 each; add: rd 4, wr 2 each. One kernel per entry.
+    """
     layout = tr.layout(lv, len(g))
+    f = opts["pt_limb_fraction"] if pt else 0.0
+    mac = n_add is not None
+    chains = max(1, n - n_add) if mac and opts["mac_fusion"] == "chain" else 1
+    per = n / chains  # ops per kernel
+    if mac:
+        rd_op, wr_k, name = 2 + f, 2, "pt_mac"
+    elif kind == "pt_mult":
+        rd_op, wr_k, name = 2 + f, 2 * per, f"fused_{kind}"
+    else:
+        rd_op, wr_k, name = 4, 2 * per, f"fused_{kind}"
     ready = {}
     a = tr.arch
-    for r, gpu in enumerate(g):
-        own = max(1, len(layout.limbs_of(r)))
+    with tr.repeat(chains):
+        for r, gpu in enumerate(g):
+            own = max(1, len(layout.limbs_of(r)))
 
-        def fn(own=own):
-            for _ in range(2):
-                (poly.mult if kind == "pt_mult" else poly.add)(tr.ctx(own), a)
+            def fn(own=own):
+                for _ in range(2):
+                    if kind == "pt_mult":
+                        poly.mult(tr.ctx(own), a)
+                    if kind == "add" or mac:
+                        poly.add(tr.ctx(own), a)
 
-        rd = 4 * own + (n * own * PT_LIMB_FRACTION if pt else 0)
-        ready[r] = (
-            tr.compute(
-                gpu,
-                f"fused_{kind}",
-                own,
-                (f"fused_{kind}", own),
-                fn,
-                rd=int(rd),
-                wr=2 * own,
-                deps=deps,
-                op_scale=n,
-            ),
-        )
+            ready[r] = (
+                tr.compute(
+                    gpu,
+                    name,
+                    own,
+                    (name, own, mac),
+                    fn,
+                    rd=int(round(per * rd_op * own)),
+                    wr=int(round(wr_k * own)),
+                    deps=deps,
+                    op_scale=per,
+                ),
+            )
     return MgCiphertext(lv, g, ready)
 
 
-def _receive(tr, op, lv, deps, P):
-    """Cross-partition move: AllGather of ct0 + ct1 over all P GPUs."""
-    group = tuple(range(P))
-    f = op.get("from_partition_size", "P")
-    f = P if f in ("P", None) else (_eval(f, P) or 1)
-    f = max(1, min(int(f), P))
-    if f >= P:
-        rank_limbs = tr.layout(lv, P).rank_limbs()
+def _move(tr, group, from_size, lv, deps, polys=2):
+    """Cross-partition move over ``group``: one AllGather of ct0 + ct1; a source
+    partition of ``from_size`` < len(group) GPUs holds the limbs, the others pad."""
+    n = len(group)
+    if n == 1:
+        return deps
+    lv = max(lv, 1)
+    if from_size >= n:
+        rank_limbs = tr.layout(lv, n).rank_limbs()
     else:
-        lay = tr.layout(lv, f)
-        rank_limbs = tuple(lay.rank_limbs()[r] if r < f else () for r in range(P))
+        lay = tr.layout(lv, from_size)
+        rank_limbs = tuple(
+            lay.rank_limbs()[r] if r < from_size else () for r in range(n)
+        )
     return tr.comm(
-        Collective.ALLGATHER, group, [rank_limbs] * 2, Origin.CROSS_PARTITION, deps=deps
+        Collective.ALLGATHER,
+        group,
+        [rank_limbs] * polys,
+        Origin.CROSS_PARTITION,
+        deps=deps,
     )
 
 
-def _emit(tr, op, g, ct_ready, n, lv, stats):
-    """Emit n copies of op on group g starting from ct_ready; return new ready."""
-    kind = op["op"]
-    ct = MgCiphertext(lv, g, dict(ct_ready))
+def _ks2(op):
+    return "2" in str(op.get("variant", "")) or op.get("ks") == "ks2"
+
+
+def _ct(lv, g, cur):
+    return MgCiphertext(lv, g, {r: cur[gpu] for r, gpu in enumerate(g)})
+
+
+def _store(cur, ct):
+    for r, gpu in enumerate(ct.group):
+        cur[gpu] = tuple(ct.deps(r))
+
+
+class _Ctx:
+    def __init__(self, tr, inv, opts, stats):
+        self.tr, self.opts, self.stats = tr, opts, stats
+        self.P = tr.cp.P
+        self.variants = bootstrap_variants(inv)
+
+
+def _bootstrap_op(c, op, g_arith, g_boot, cur, n, lv):
+    tr, stats = c.tr, c.stats
     variant = str(op.get("variant", ""))
-    ks2 = "2" in variant and kind in ("rotate", "relinearize")
-    deps = tuple(i for v in ct_ready.values() for i in v)
-    if kind in ("pt_mult", "add"):
-        return _fused(tr, g, lv, kind, n, deps, op.get("kind") == "plaintext").ready
+    st = _variant(c.variants, variant)
+    if st is not None and c.opts["b35_pruned"] and not st["paired"]:
+        st = dict(st, twice_last=False)
+    stats.add("bootstraps", n)
+    stats.add(f"bootstraps_{variant or 'default'}", n)
     with tr.repeat(n):
-        if kind == "bootstrap":
-            stats.add("bootstraps", n)
+        deps = tuple(i for gpu in g_arith for i in cur[gpu])
+        if len(g_boot) > len(g_arith):  # into the bootstrap partition and back
+            deps = _move(tr, g_boot, len(g_arith), 2, deps)
+        ct = MgCiphertext(3, g_boot, {r: deps for r in range(len(g_boot))})
+        if st is not None:
+            out = bootstrap(tr, ct=ct, refresh_level=lv, structure=st)
+        else:
             out = bootstrap(
                 tr,
-                ct=MgCiphertext(max(lv, 3), g, dict(ct_ready)),
+                ct=ct,
                 refresh_level=lv,
                 cts_stages=3 if variant.startswith("b33") else None,
             )
-        elif kind == "ct_mult":
-            t = tensor(tr, ct, MgCiphertext(lv, g, dict(ct_ready)))
+        if len(g_boot) > len(g_arith):
+            outs = 2 if st is not None and st["twice_last"] else 1
+            deps = tuple(i for r in range(len(g_boot)) for i in out.deps(r))
+            for _ in range(outs):
+                deps = _move(tr, g_boot, len(g_boot), out.level, deps)
+            for gpu in g_boot:
+                cur[gpu] = deps
+        else:
+            _store(cur, out)
+
+
+def _emit(c, op, g, cur, n, lv, n_add=None):
+    """Emit n copies of op on group g (arithmetic); updates cur {gpu: deps}."""
+    tr, stats, opts = c.tr, c.stats, c.opts
+    kind = op["op"]
+    ct = _ct(lv, g, cur)
+    if kind in ("pt_mult", "add"):
+        deps = tuple(i for gpu in g for i in cur[gpu])
+        _store(cur, _fused(tr, g, lv, kind, n, deps, opts, _is_plaintext(op), n_add))
+        return
+    if kind in ("rotate", "conjugate"):
+        _emit_rotations(c, op, g, cur, n, lv)
+        return
+    with tr.repeat(n):
+        if kind == "ct_mult":
+            t = tensor(tr, ct, _ct(lv, g, cur))
             out = relinearize(tr, t) if op.get("relin", True) is True else t
         elif kind == "relinearize":
-            out = relinearize(tr, MgCiphertext(lv, g, dict(ct_ready), polys=3), ks2)
+            out = relinearize(tr, MgCiphertext(lv, g, ct.ready, polys=3), _ks2(op))
         elif kind == "rescale":
             d = int(op.get("levels_dropped", 1))
-            out = rescale(tr, MgCiphertext(max(lv, d + 1), g, dict(ct_ready)), drop=d)
-        elif kind in ("rotate", "conjugate"):
-            stats.add("rotations", n)
-            out = bcast_ks(tr, ct, kind=ROTATION, digit_size_one=ks2)[-1]
+            out = rescale(tr, MgCiphertext(max(lv, d + 1), g, ct.ready), drop=d)
         elif kind == "bsgs":
-            b = int(op.get("baby", 1))
-            gs = int(op.get("giant", 1))
+            b, gs = int(op.get("baby", 1)), int(op.get("giant", 1))
+            zb = op.get(
+                "baby_nonzero", op.get("rotations_input_hoisted_per_call", b - 1)
+            )
+            zg = op.get(
+                "giant_nonzero", op.get("rotations_output_aggregated_per_call", gs - 1)
+            )
+            zb, zg = int(zb), max(1, int(zg))
+            stats.add("rotations", n * (zb + zg))
             out = bsgs(
                 tr,
                 ct,
-                tuple(range(b)),
-                tuple(range(1, gs + 1)),
+                (0,) * (b - zb) + tuple(range(1, zb + 1)),
+                (0,) * max(0, gs - zg) + tuple(range(1, zg + 1)),
                 int(op.get("rescale_levels", 0)),
+                pt_fraction=opts["pt_limb_fraction"],
             )
         else:
             raise ValueError(f"unknown op {kind!r}")
-    return out.ready
+    _store(cur, out)
 
 
-def _emit_rotations(tr, op, g, ready, n, lv, stats):
-    """Rotations by hoisting style; n is this group's rotation count."""
-    style = op.get("hoisting", "none")
-    ks2 = "2" in str(op.get("variant", ""))
-    if style == "input_hoisted":
-        h = max(1, _int(op.get("hoisted_group"), 15))
-        k = max(1, round(n / h))
-        stats.add("rotations", k * h)
+def _group_size(op, P, default):
+    """Rotations per hoisted / aggregated call: count / calls when the inventory
+    gives the number of calls (calls, groups, groups_by_P), else the stated group."""
+    by = op.get("groups_by_P") or {}
+    calls = by.get(str(P)) or op.get("calls") or op.get("groups")
+    calls = _eval(calls, P) if calls is not None else None
+    if calls:
+        return max(1.0, count_of(op, P) / calls)
+    return max(1, _int(op.get("hoisted_group", op.get("aggregated_group")), default))
+
+
+def _emit_rotations(c, op, g, cur, n, lv):
+    tr, stats, P = c.tr, c.stats, c.P
+    style = (
+        op.get("hoisting") or op.get("keyswitch_structure") or op.get("kind") or "none"
+    )
+    ks2 = _ks2(op)
+    key = "rotations" if op["op"] == "rotate" else "conjugates"
+    ct = _ct(lv, g, cur)
+    if op["op"] == "conjugate" or style not in HOISTED + AGGREGATED:
+        stats.add(key, n)
+        with tr.repeat(n):
+            out = bcast_ks(tr, ct, kind=ROTATION, digit_size_one=ks2)[-1]
+    else:
+        hf = _group_size(op, P, 15 if style in HOISTED else DEFAULT_GIANT)
+        k = max(1, round(n / hf))
+        h = max(1, round(n / k))
+        stats.add(key, k * h)
         with tr.repeat(k):
-            out = bcast_ks(
-                tr, MgCiphertext(lv, g, dict(ready)), rotations=h, digit_size_one=ks2
-            )[-1]
-        return out.ready
-    if style == "output_aggregated":
-        h = max(1, _int(op.get("hoisted_group"), DEFAULT_GIANT))
-        k = max(1, round(n / h))
-        stats.add("rotations", k * h)
-        with tr.repeat(k):
-            out = agg_ks(tr, MgCiphertext(lv, g, dict(ready)), giant_steps=h)
-        return out.ready
-    return _emit(tr, {**op, "op": "rotate"}, g, ready, n, lv, stats)
+            if style in HOISTED:
+                out = bcast_ks(tr, ct, rotations=h, digit_size_one=ks2)[-1]
+            else:
+                out = agg_ks(tr, ct, giant_steps=h)
+    _store(cur, out)
 
 
-def build(tr, inv: dict, steps=None, default_level=DEFAULT_LEVEL):
-    """Append one block of `inv` to tr; returns {"bootstraps": .., "rotations": ..}."""
-    P = tr.cp.P
+def _receive_span(op, P):
+    f = _size(op.get("from_partition_size", "P"), P)
+    t = _size(op.get("to_partition_size", "P"), P)
+    return f, max(f, t)
+
+
+def _global_receive(c, op, cur, scale):
+    """A move whose larger partition is all P GPUs: a barrier on every GPU."""
+    tr, P = c.tr, c.P
+    if P == 1:
+        return
+    f, _ = _receive_span(op, P)
+    deps = tuple(i for v in cur.values() for i in v)
+    for lv, cnt in level_groups(op, P, scale=scale):
+        with tr.repeat(cnt):
+            deps = _move(tr, tuple(range(P)), f, lv, deps)
+    for gpu in range(P):
+        cur[gpu] = deps
+
+
+def _local_receive(c, op, g, cur, n, lv):
+    """A move inside a stream, over the aligned block of its larger partition."""
+    tr, P = c.tr, c.P
+    f, m = _receive_span(op, P)
+    start = (g[0] // m) * m
+    block = tuple(range(start, min(P, start + m)))
+    deps = tuple(i for gpu in block for i in cur.get(gpu, ()))
+    with tr.repeat(n):
+        deps = _move(tr, block, f, lv, deps)
+    for gpu in block:
+        cur[gpu] = deps
+
+
+# ---------------------------------------------------------------- build
+
+
+def build(tr, inv: dict, steps=None, default_level=DEFAULT_LEVEL, **options):
+    """Append one block of `inv` to tr; returns op statistics (bootstraps, rotations,
+    conjugates, per-variant bootstrap counts). ``options`` override OPTIONS."""
+    unknown = set(options) - set(OPTIONS)
+    if unknown:
+        raise ValueError(f"unknown inventory options {sorted(unknown)}")
+    opts = {**OPTIONS, **options}
     stats = _Stats()
-    ready = {gpu: () for gpu in range(P)}
+    c = _Ctx(tr, inv, opts, stats)
+    P = c.P
+    cur = {gpu: () for gpu in range(P)}
     for step in inv["steps"]:
         if steps is not None and step["name"] not in steps:
             continue
+        scale = float((step.get("count_scale_by_P") or {}).get(str(P), 1.0))
         m = step.get("mapping", {})
         phases = m.get("phases") or [dict(m, phase=None)]
         names = [ph.get("phase") for ph in phases]
         with tr.scope(step["name"]):
             for ph in phases:
-                pname = ph.get("phase")
                 ops = [
-                    o for o in step.get("ops", []) if o.get("phase", names[0]) == pname
+                    o
+                    for o in step.get("ops", [])
+                    if o.get("phase", names[0]) == ph.get("phase")
+                    and "modeled_in" not in o
+                    and applies(o, P)
+                    and o["op"] != "modswitch"
                 ]
                 if not ops:
                     continue
-                first_body = next(
+
+                def is_global(o):
+                    return o["op"] == "receive" and _receive_span(o, P)[1] >= P
+
+                first = next(
                     (i for i, o in enumerate(ops) if o["op"] != "receive"), len(ops)
                 )
-                pre = [o for o in ops[:first_body]]
-                body = [o for o in ops[first_body:] if o["op"] != "receive"]
-                post = [o for o in ops[first_body:] if o["op"] == "receive"]
-                # leading receives: collectives over all GPUs
+                pre = [o for o in ops[:first] if is_global(o)]
+                rest = [o for o in ops if o not in pre]
+                body = [o for o in rest if not is_global(o)]
+                post = [o for o in rest if is_global(o)]
                 for o in pre:
-                    ready = _all_receive(tr, o, ready, P, default_level)
-                # streams
+                    _global_receive(c, o, cur, scale)
+                pairs, absorbed = mac_pairs(body, P, default_level)
                 plan = groups_for(ph, P)
+                _, n_arith, n_boot = roles(ph, P)
                 total = sum(n for _, n in plan)
-                after, first = {}, 0
+                k0 = 0
                 for g, n_streams in plan:
-                    deps = tuple(i for gpu in g for i in ready.get(gpu, ()))
-                    cur = {r: deps for r in range(len(g))}
+                    ga, gb = g[:n_arith], g[:n_boot]
+                    base = tuple(i for gpu in g for i in cur[gpu])
+                    for gpu in g:
+                        cur[gpu] = base
                     for o in body:
-                        if o["op"] == "modswitch":
-                            continue
-                        for lv, cnt in level_groups(o, P, default_level):
-                            n = split(cnt, n_streams, total, first)
+                        for lv, cnt in level_groups(o, P, default_level, scale):
+                            if (id(o), lv) in absorbed:
+                                continue
+                            n = split(cnt, n_streams, total, k0)
                             if n <= 0:
                                 continue
-                            if o["op"] in ("rotate", "conjugate"):
-                                cur = _emit_rotations(tr, o, g, cur, n, lv, stats)
+                            if o["op"] == "receive":
+                                _local_receive(c, o, g, cur, n, lv)
+                            elif o["op"] == "bootstrap":
+                                _bootstrap_op(c, o, ga, gb, cur, n, lv)
                             else:
-                                cur = _emit(tr, o, g, cur, n, lv, stats)
-                    for r, gpu in enumerate(g):
-                        after[gpu] = cur[r]
-                    first += n_streams
-                for gpu in range(P):
-                    if gpu in after:
-                        ready[gpu] = after[gpu]
+                                ca = pairs.get((id(o), lv))
+                                na = None
+                                if ca is not None:
+                                    na = split(
+                                        int(round(ca * scale)), n_streams, total, k0
+                                    )
+                                _emit(c, o, ga, cur, n, lv, na)
+                    k0 += n_streams
                 for o in post:
-                    ready = _all_receive(tr, o, ready, P, default_level)
+                    _global_receive(c, o, cur, scale)
     return dict(stats)
-
-
-def _all_receive(tr, op, ready, P, default_level):
-    if P == 1:
-        return ready
-    deps = tuple(i for v in ready.values() for i in v)
-    for lv, cnt in level_groups(op, P, default_level):
-        with tr.repeat(cnt):
-            ids = _receive(tr, op, max(lv, 1), deps, P)
-        deps = ids
-    return {gpu: deps for gpu in range(P)}
 
 
 def block_builder(name: str, steps=None):
     """A suite builder for one block of inventory `name`."""
 
-    def fn(tr, **_):
-        return build(tr, load(name), steps)
+    def fn(tr, **options):
+        return build(tr, load(name), steps, **options)
 
     fn.__name__ = f"block_{name}"
+    return fn
+
+
+def model_builder(name: str, blocks: int, tail: str = None):
+    """A suite builder for a whole model: ``blocks`` repeats of one block (Trace.repeat;
+    blocks are identical, see tests/test_transformer.py) plus the inventory's
+    ``tail`` step (e.g. BERT's pooler) once."""
+
+    def fn(tr, **options):
+        inv = load(name)
+        with tr.repeat(blocks):
+            st = build(tr, inv, **options)
+        out = {k: v * blocks for k, v in st.items()}
+        if tail:
+            for k, v in build(tr, {**inv, "steps": [inv[tail]]}, **options).items():
+                out[k] = out.get(k, 0) + v
+        return out
+
+    fn.__name__ = f"model_{name}"
     return fn
