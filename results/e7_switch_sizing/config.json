@@ -1,6 +1,6 @@
 {
   "experiment": "e7_switch_sizing",
-  "git": "628bf4cd2a898b9ed93789a74f4b8a3f346c1bbe",
+  "git": "7576a56a42460b44e0e5476bca96814290cf9fc4",
   "calibration": {
     "gpu_preset": "<gpu>_cerium",
     "kernel_fixed_us": 4.274,
