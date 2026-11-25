@@ -1,6 +1,6 @@
 {
   "experiment": "e11_p4",
-  "git": "c8198ace1022739c567234b8d9bc0284f21372f1",
+  "git": "ce6139b46a472d1a16f7e68b164974d9548bd328",
   "calibration": {
     "gpu_preset": "<gpu>_cerium",
     "kernel_fixed_us": 4.631,

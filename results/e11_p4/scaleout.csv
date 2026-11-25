@@ -2,16 +2,16 @@ app,servers,fabric,P,variant,time_us,rel_flat_ring,algorithms
 bootstrap,2,b200x16,16,flat ring,14242.632589298148,1.0,ring:60
 bootstrap,2,b200x16,16,best (hierarchical / HD),7629.709359764285,0.5356951611247218,halving_doubling:38 hierarchical:22
 bootstrap,2,b200x16,16,best + P4 ToR,7629.709359764285,0.5356951611247218,halving_doubling:38 hierarchical:22
-bootstrap,2,b200x16,16,best + P4 both levels,6864.550944690859,0.4819720583011355,hierarchical:22 switch_multicast:38
+bootstrap,2,b200x16,16,best + P4 both levels,6127.054944073341,0.43019118169748927,switch_multicast:51 switch_reduce:2
 bootstrap,4,b200x16_4srv,16,flat ring,17011.71959781361,1.0,ring:60
 bootstrap,4,b200x16_4srv,16,best (hierarchical / HD),8712.082250914185,0.5121223754495626,hierarchical:60
 bootstrap,4,b200x16_4srv,16,best + P4 ToR,8511.806090914188,0.5003495409134386,hierarchical:60
-bootstrap,4,b200x16_4srv,16,best + P4 both levels,8333.67599393442,0.48987851851293646,hierarchical:60
+bootstrap,4,b200x16_4srv,16,best + P4 both levels,7309.772187852782,0.42969037585079006,switch_multicast:51 switch_reduce:2
 bootstrap,8,b200x16_8srv,16,flat ring,17011.71959781361,1.0,ring:60
 bootstrap,8,b200x16_8srv,16,best (hierarchical / HD),11318.828033213984,0.6653547260835823,hierarchical:60
 bootstrap,8,b200x16_8srv,16,best + P4 ToR,10575.507713213987,0.6216601239167602,hierarchical:60
-bootstrap,8,b200x16_8srv,16,best + P4 both levels,10575.507713213987,0.6216601239167602,hierarchical:60
+bootstrap,8,b200x16_8srv,16,best + P4 both levels,9242.469787852771,0.5433001487422022,switch_multicast:51 switch_reduce:2
 llama_matmul,2,b200x16,16,flat ring,101573.87353336075,1.0,ring:388
 llama_matmul,2,b200x16,16,best (hierarchical / HD),56449.699054191035,0.5557501854613311,halving_doubling:172 hierarchical:216
 llama_matmul,2,b200x16,16,best + P4 ToR,56449.699054191035,0.5557501854613311,halving_doubling:172 hierarchical:216
-llama_matmul,2,b200x16,16,best + P4 both levels,52267.72861362571,0.514578471760841,hierarchical:216 switch_multicast:148 switch_reduce:24
+llama_matmul,2,b200x16,16,best + P4 both levels,49300.968209660045,0.4853705632626851,switch_multicast:364
