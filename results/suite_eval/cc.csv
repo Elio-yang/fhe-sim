@@ -1,0 +1,40 @@
+app,label,tier,variant,time_us,slowdown
+linear_transform,LinTrans,kernel,CC on,877.1543758391032,1.0154523934083461
+linear_transform,LinTrans,kernel,NVLS kept,875.7060639212575,1.0137757309599928
+linear_transform,LinTrans,kernel,FHE exempt,863.8064980032708,1.0
+evalmod,EvalMod,kernel,CC on,2719.5486665511294,1.0154773798568462
+evalmod,EvalMod,kernel,NVLS kept,2715.4391341260116,1.0139428836108981
+evalmod,EvalMod,kernel,FHE exempt,2678.0987154381614,1.0
+bootstrap,Bootstrap,kernel,CC on,7771.82919489166,1.0362701787981274
+bootstrap,Bootstrap,kernel,NVLS kept,7609.811139105945,1.014667223377035
+bootstrap,Bootstrap,kernel,FHE exempt,7499.809754156466,1.0
+llama_matmul,Matmul (QKV),kernel,CC on,55974.24538189212,1.0413274786138054
+llama_matmul,Matmul (QKV),kernel,NVLS kept,54361.37792370995,1.0113221932882361
+llama_matmul,Matmul (QKV),kernel,FHE exempt,53752.77857490512,1.0
+llama_softmax,Softmax,kernel,CC on,307747.87276287144,1.0002211861684618
+llama_softmax,Softmax,kernel,NVLS kept,307747.87276287144,1.0002211861684618
+llama_softmax,Softmax,kernel,FHE exempt,307679.8182427613,1.0
+llama_rmsnorm,RMSNorm,kernel,CC on,122393.64255088253,1.0069647211159483
+llama_rmsnorm,RMSNorm,kernel,NVLS kept,122144.03041375056,1.0049110963457746
+llama_rmsnorm,RMSNorm,kernel,FHE exempt,121547.10089072661,1.0
+llama_silu,SiLU,kernel,CC on,206037.64488131966,1.0001927129408608
+llama_silu,SiLU,kernel,NVLS kept,206037.64488131966,1.0001927129408608
+llama_silu,SiLU,kernel,FHE exempt,205997.94641125549,1.0
+bert_gelu,GELU,kernel,CC on,33950.85542781883,1.0
+bert_gelu,GELU,kernel,NVLS kept,33950.85542781883,1.0
+bert_gelu,GELU,kernel,FHE exempt,33950.85542781883,1.0
+bert_layernorm,LayerNorm,kernel,CC on,65670.63674546592,1.0
+bert_layernorm,LayerNorm,kernel,NVLS kept,65670.63674546592,1.0
+bert_layernorm,LayerNorm,kernel,FHE exempt,65670.63674546592,1.0
+llama_block,Llama-3-8B,app,CC on,1152816.2978093568,1.0040157374190857
+llama_block,Llama-3-8B,app,NVLS kept,1150213.0013561163,1.0017484632547737
+llama_block,Llama-3-8B,app,FHE exempt,1148205.4063941035,1.0
+bert,BERT-base,app,CC on,8785024.832190461,1.001531693400064
+bert,BERT-base,app,NVLS kept,8781576.751819775,1.0011385969844477
+bert,BERT-base,app,FHE exempt,8771589.446527146,1.0
+resnet20,ResNet-20,app,CC on,344931.4113664036,1.0185413254386022
+resnet20,ResNet-20,app,NVLS kept,340952.82876399654,1.006793045451083
+resnet20,ResNet-20,app,FHE exempt,338652.3479721061,1.0
+helr,HELR,app,CC on,62331.88540784597,1.1414962808453757
+helr,HELR,app,NVLS kept,55448.589221927556,1.015441101465321
+helr,HELR,app,FHE exempt,54605.421369996824,1.0

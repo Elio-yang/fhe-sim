@@ -1,0 +1,84 @@
+{
+  "experiment": "suite_eval",
+  "git": "92f7b822b0480b2c1b34b3f50b6d5f09d8bdfde0",
+  "calibration": {
+    "gpu_preset": "<gpu>_cerium",
+    "kernel_fixed_us": 4.274,
+    "scale": 1.560775155506923,
+    "fit_on_ms": {
+      "1": 14.5,
+      "8": 7.5
+    }
+  },
+  "command": "python -m experiments.suite_eval",
+  "apps": [
+    "linear_transform",
+    "evalmod",
+    "bootstrap",
+    "llama_matmul",
+    "llama_softmax",
+    "llama_rmsnorm",
+    "llama_silu",
+    "bert_gelu",
+    "bert_layernorm",
+    "llama_block",
+    "bert",
+    "resnet20",
+    "helr"
+  ],
+  "gpus": [
+    1,
+    2,
+    4,
+    8
+  ],
+  "ladder": [
+    [
+      "ring",
+      {}
+    ],
+    [
+      "+F1",
+      {
+        "F1": true
+      }
+    ],
+    [
+      "+F2",
+      {
+        "F1": true,
+        "F2": true
+      }
+    ],
+    [
+      "+F4",
+      {
+        "F1": true,
+        "F2": true,
+        "F4": true
+      }
+    ]
+  ],
+  "cc": [
+    [
+      "CC on",
+      {
+        "cc_mode": true
+      }
+    ],
+    [
+      "NVLS kept",
+      {
+        "cc_mode": true,
+        "nvls_in_cc": true
+      }
+    ],
+    [
+      "FHE exempt",
+      {
+        "cc_mode": true,
+        "fhe_flows_exempt": true
+      }
+    ]
+  ]
+}

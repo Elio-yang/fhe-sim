@@ -1,0 +1,36 @@
+{
+  "experiment": "suite_eval",
+  "apps": [
+    "linear_transform",
+    "evalmod",
+    "bootstrap",
+    "llama_matmul",
+    "llama_softmax",
+    "llama_rmsnorm",
+    "llama_silu",
+    "bert_gelu",
+    "bert_layernorm",
+    "llama_block",
+    "bert",
+    "resnet20",
+    "helr"
+  ],
+  "speedup_p8": {
+    "linear_transform": 2.4078451218276533,
+    "evalmod": 2.190486826032534,
+    "bootstrap": 1.9333823757281325,
+    "llama_matmul": 5.144293950744976,
+    "llama_softmax": 7.804080443599427,
+    "llama_rmsnorm": 1.792638338565415,
+    "llama_silu": 6.937183105518412,
+    "bert_gelu": 5.9905584116818025,
+    "bert_layernorm": 0.9844461085945471,
+    "llama_block": 5.658401556996096,
+    "bert": 3.314912076066266,
+    "resnet20": 1.515578943824385,
+    "helr": 0.9946584981641375
+  },
+  "full_model_s_p8": {
+    "llama_block": 36.742573004611316
+  }
+}
