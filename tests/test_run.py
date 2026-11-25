@@ -109,3 +109,30 @@ def test_shipped_configs_build(path):
     cfg = run.load_config(path)
     cp, net, gpu, sched = run.build(cfg)
     assert cp.P == cfg["system"]["gpus"]
+
+
+def _ladder(tmp_path, policy, name):
+    cfg = run.load_config(None, [])
+    cfg = run.deep_merge(cfg, run.load_baseline("cerium_as_implemented"))
+    cfg["workload"] = {"type": "mixed"}
+    cfg["system"]["switch"]["policy"] = policy
+    cfg["run"]["sweep"] = {f"system.switch.F{i}": [False, True] for i in (1, 2, 3, 4)}
+    cfg["run"]["sweep_mode"] = "ladder"
+    out = sweep.run_sweep(cfg, tmp_path / name)
+    return list(csv.DictReader(open(out / "sweep.csv")))
+
+
+def test_available_policy_ladder_never_slower(tmp_path):
+    # switch.policy = available: a feature only adds a candidate, so each ladder step
+    # (baseline, +F1, +F2, +F3, +F4) is at most as slow as the one before.
+    rows = _ladder(tmp_path, "available", "avail")
+    t = [float(r["makespan_us"]) for r in rows]
+    assert all(b <= a + 1e-9 for a, b in zip(t, t[1:]))
+    assert {r["switch_policy"] for r in rows} == {"available"}
+
+
+def test_force_policy_can_be_slower(tmp_path):
+    # Forcing F1 puts the P/2 half-group AllGathers on NVLS, which NCCL's model
+    # rates slower than ring there (review of A5).
+    rows = _ladder(tmp_path, "force", "force")
+    assert float(rows[1]["makespan_us"]) > float(rows[0]["makespan_us"])

@@ -70,6 +70,7 @@ def headline(res) -> dict:
         "algorithms": " ".join(
             f"{k}:{v}" for k, v in sorted(s["collectives"]["by_algorithm"].items())
         ),
+        "switch_policy": s["switch_policy"],
         "warnings": len(s["warnings"]),
     }
 

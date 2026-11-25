@@ -181,3 +181,51 @@ def test_write_run(tmp_path):
     assert {"algorithm", "notes", "exposed_us", "bound"} <= set(header)
     cfg = json.loads((out / "config.json").read_text())
     assert cfg["workload"] == "mixed" and cfg["net"]["allgather"] == "nccl_like"
+
+
+def _one_comm(op, P=8):
+    tr = Trace(CeriumParams(P=P))
+    op(tr, tr.ciphertext(51))
+    return tr.comm_events[0]
+
+
+def test_staging_copy_sizes():
+    # Cerium copies only real limbs, per rank (evaluator.cpp: drm :1187/1194, ags
+    # :1294 then copy-out with mod, ard :1409): AG in = own, out = all real;
+    # RS in = all real (full partial sums), out = own; moved = 2 (in + out) limbs.
+    # B200: 8000 GB/s * 0.8 = 6.4e6 B/us, plus 2 launches of 0.5 us.
+    from simfhe.multigpu.lowering import agg_ks, bcast_ks, rescale
+    from simfhe.netsim.scheduler import _staging_us
+
+    gpu, L = GpuModel(), 262144
+    cases = {
+        "agg_rs": (lambda t, c: agg_ks(t, c), 102, 14, 10.50),
+        "bcast_ag": (lambda t, c: bcast_ks(t, c), 7, 51, 5.75),
+        "rescale_ag": (lambda t, c: rescale(t, c), 2, 2, 1.33),
+        "double_rescale_ag": (lambda t, c: rescale(t, c, drop=2), 2, 4, 1.49),
+    }
+    for name, (op, lin, lout, us) in cases.items():
+        t = _staging_us(_one_comm(op), gpu)
+        assert t == pytest.approx(2 * (lin + lout) * L / 6.4e6 + 1.0), name
+        assert round(t, 2) == us, name
+
+
+def test_zero_copy_gives_f3_an_effect():
+    # zero_copy: reductions pay a separate mod fix-up pass unless the switch reduces
+    # mod q (F3 with switch_reduce).
+    from simfhe.workloads.keyswitch_mg import keyswitch
+
+    tr = Trace(CeriumParams(P=8))
+    keyswitch(tr, scheme="agg", giant_steps=2)
+    zc = ScheduleConfig(zero_copy=True)
+    f2 = schedule(tr, NetConfig(switch=SwitchFeatures(F2=True)), config=zc)
+    f3 = schedule(tr, NetConfig(switch=SwitchFeatures(F3=True)), config=zc)
+    assert f3.makespan < f2.makespan
+    (rs,) = tr.comm_events
+    assert f2.staging_us[rs.id] > 0 and f3.staging_us[rs.id] == 0
+
+
+def test_hypothetical_gpu_count_is_flagged():
+    res = schedule(mixed_trace(16))
+    assert any("hypothetical: 16 GPUs" in w for w in metrics.summary(res)["warnings"])
+    assert not metrics.summary(schedule(mixed_trace(8)))["warnings"]

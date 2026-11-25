@@ -60,12 +60,22 @@ class SwitchFeatures:
     (ReduceScatter / AllReduce in the switch; needs P * q < 2^32, else the call falls
     back). F3: mod-aware reduction (no overflow limit). F4: padding elimination
     (only real limbs cross the links, for the switch algorithms).
+
+    policy "force" (default): an enabled feature always uses the switch algorithm.
+    policy "available": an enabled feature only adds the switch algorithm as a
+    candidate next to the default ones, and the lowest predicted time wins, so turning
+    a feature on never makes a collective slower.
     """
 
     F1: bool = False
     F2: bool = False
     F3: bool = False
     F4: bool = False
+    policy: str = "force"
+
+    def __post_init__(self):
+        if self.policy not in ("force", "available"):
+            raise ValueError("switch policy must be 'force' or 'available'")
 
 
 @dataclass(frozen=True)
@@ -225,17 +235,19 @@ def candidate_algorithms(event: CommEvent, net: NetConfig, cp: CeriumParams = No
             return cands
         return [Algorithm(default)]
 
-    if coll == Collective.ALLGATHER and feat.F1:
-        cands = [switch_alg]
-    elif coll != Collective.ALLGATHER and (feat.F2 or feat.F3):
-        if feat.F3 or fits:
+    wanted = feat.F1 if coll == Collective.ALLGATHER else (feat.F2 or feat.F3)
+    if wanted and (coll == Collective.ALLGATHER or feat.F3 or fits):
+        if feat.policy == "force":
             cands = [switch_alg]
         else:
-            notes.append(
-                f"F2 integer add would overflow (P={P}, P*q >= 2^32): fell back to "
-                f"{default}"
-            )
-            cands = [a for a in fallback() if a not in SWITCH_ALGS] or [Algorithm.RING]
+            cands = fallback()
+            cands += [switch_alg] if switch_alg not in cands else []
+    elif wanted:
+        notes.append(
+            f"F2 integer add would overflow (P={P}, P*q >= 2^32): fell back to "
+            f"{default}"
+        )
+        cands = [a for a in fallback() if a not in SWITCH_ALGS] or [Algorithm.RING]
     else:
         cands = fallback()
     if not net.security.switch_features_available():
@@ -324,8 +336,14 @@ def time_collective(
     timings = [_time_with(event, a, net, list(notes)) for a in cands]
     best = min(timings, key=lambda t: t.time_us)
     if len(timings) > 1:
+        default = {
+            Collective.ALLGATHER: net.allgather,
+            Collective.REDUCESCATTER: net.reducescatter,
+            Collective.ALLREDUCE: net.allreduce,
+        }[event.collective]
+        who = "nccl_like" if default == NCCL_LIKE else "switch policy available"
         best.notes.append(
-            "nccl_like chose "
+            f"{who} chose "
             + best.algorithm
             + " ("
             + ", ".join(f"{t.algorithm} {t.time_us:.1f} us" for t in timings)

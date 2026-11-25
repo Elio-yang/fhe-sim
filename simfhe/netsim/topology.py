@@ -30,10 +30,13 @@ class Fabric:
       (tuning/ring.cc, ringSimplePlateau).
     hop_latency_us, switch_latency_ns: per-hop and switch traversal latency, used by
       the alpha-beta latency model (our assumption, PLAN 7.5).
+    max_gpus: GPUs on the real system. More GPUs still run (limits are relaxed), with
+      a "hypothetical" warning in the run summary.
     """
 
     name: str = "b200x8"
     kind: str = SWITCH
+    max_gpus: int = 8  # GPUs on the real system; larger P runs as a what-if
     links_per_gpu: int = 18
     nccl_link_bw_GBps: float = 40.1
     link_bw_GBps: Optional[float] = None

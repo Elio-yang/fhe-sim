@@ -256,7 +256,8 @@ def summary(res) -> dict:
             "latency_bound": latency_bound,
         },
         "switch": switch_stats(res),
-        "warnings": list(getattr(res.trace, "warnings", [])),
+        "warnings": list(getattr(res.trace, "warnings", [])) + list(res.warnings),
+        "switch_policy": res.net.switch.policy,
         "notes": notes,
     }
 

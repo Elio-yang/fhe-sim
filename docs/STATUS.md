@@ -4,6 +4,37 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-24 19:50  A5 fixes  Staging sizes, switch policy, zero_copy  [done]
+- Implemented (A5 review fixes):
+  - Staging copy sizes follow what Cerium copies: real limbs only, per rank, with the
+    slowest rank setting the time (evaluator.cpp drm / ags / ard).
+    - AG: in = own limbs, out = all real limbs.
+    - RS: in = all real limbs, out = own limbs.
+    - AR: in = out = all real limbs.
+    - The mod fix-up is fused into the copy-out, so it costs no extra pass.
+    - Pinned at P = 8 on B200: agg RS 10.50 us, bcast AG 5.75, rescale AG 1.33,
+      double-rescale AG 1.49.
+  - `switch.policy`: "force" (default; the earlier behavior) or "available" (a feature
+    only adds the switch algorithm as a candidate, and the fastest wins).
+    - Recorded in summary.json and sweep.csv.
+    - Ladder on mixed, Cerium as implemented (base, +F1..+F4), in us:
+      - force: 1236.3, 1260.7, 1272.0, 1272.0, 1232.2;
+      - available: 1236.3, 1236.3, 1236.3, 1236.3, 1206.7 (never slower; tested).
+    - Forcing F1 is slower because NCCL's model rates NVLS above ring for the P/2
+      half-group AllGathers.
+  - `schedule.zero_copy` (what-if, overrides staging): reductions pay a separate mod
+    fix-up pass, which F3 removes. Without it, F3 = 0 by construction, because the
+    fix-up rides on the mandatory copy-out.
+  - Summary warning "hypothetical: N GPUs on one <preset> switch" when P exceeds the
+    preset's `max_gpus` (8).
+- Files:
+  - simfhe/netsim/{analytic,scheduler,topology}.py, simfhe/obs/{metrics,sweep}.py
+  - tests/test_obs_invariants.py, tests/test_run.py
+- Tests: pytest: 172 passed, 1 skipped.
+- Report-ready: no
+- Commit: A5 was d1bf749; this entry's hash goes in the next entry.
+- Open issues / next: A6 (bootstrap builder).
+
 ## 2026-11-24 19:30  A5  Config files, runner, sweeps, baselines  [done]
 - Implemented:
   - `simfhe/run.py`: `python -m simfhe.run <config.yaml> [--set key=value] [--out dir]`.
