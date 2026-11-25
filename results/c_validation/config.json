@@ -1,6 +1,6 @@
 {
   "experiment": "c_validation",
-  "git": "ec5de5782c11b327d6f0491320c4bdb82d1a2954",
+  "git": "c13f09e8703389402e05b28747ed02ad1f8e7b7e",
   "calibration": {
     "gpu_preset": "<gpu>_cerium",
     "kernel_fixed_us": 4.274,
@@ -17,6 +17,7 @@
     "pt_limb_fraction": 0.008403361344537815,
     "b35_pruned": false,
     "host_weights": null,
-    "host_pt_fraction": 0.008403361344537815
+    "host_pt_fraction": 0.008403361344537815,
+    "pipeline_chunks": 8
   }
 }
