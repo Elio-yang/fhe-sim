@@ -77,7 +77,7 @@ def timeline(res) -> dict:
         events.append(
             {"name": "process_name", "ph": "M", "pid": g, "args": {"name": f"GPU {g}"}}
         )
-        for tid, name in ((0, "compute"), (1, "comm")):
+        for tid, name in ((0, "compute"), (1, "comm"), (2, "host")):
             events.append(
                 {
                     "name": "thread_name",
@@ -110,7 +110,7 @@ def timeline(res) -> dict:
             pid, tid = link_pid, link_tids[name]
         else:
             gpu, stream = i.resource.split(".")
-            pid, tid = int(gpu[3:]), 0 if stream == "compute" else 1
+            pid, tid = int(gpu[3:]), {"compute": 0, "comm": 1}.get(stream, 2)
         events.append(
             {
                 "name": i.label,

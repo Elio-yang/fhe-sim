@@ -1,7 +1,7 @@
 """Event records of a multi-GPU FHE trace (PLAN Section 4.2).
 
-A workload becomes per-GPU ``ComputeEvent``s and group-wide ``CommEvent``s with
-dependencies. ``Packet`` is a stub for the packet-level model (Milestone D).
+A workload becomes per-GPU ``ComputeEvent``s, group-wide ``CommEvent``s and per-GPU
+``HostCopyEvent``s (host-to-GPU copies, e.g. streamed weights) with dependencies. ``Packet`` is a stub for the packet-level model (Milestone D).
 
 Chunk layout of a CommEvent. Every rank of the group puts one chunk of m limbs (N * m
 words) on the wire, as in Cerium (compiler/backend/cuda_kernel.cc:709-841):
@@ -70,6 +70,25 @@ class ComputeEvent:
     # Structured detail for later passes, e.g. the basis conversions inside a ModUp
     # or ModDown: {"bconv": [[in_limbs, out_limbs], ...], "op": "bcast_ks"}.
     meta: dict = field(default_factory=dict)
+
+    def to_dict(self):
+        d = dict(self.__dict__)
+        d["deps"] = list(self.deps)
+        return d
+
+
+@dataclass
+class HostCopyEvent:
+    """One host-to-GPU copy on a GPU's copy stream (cudaMemcpyAsync over the host
+    link), e.g. Llama's streamed plaintext weights (PLAN 2.6, C3)."""
+
+    id: int
+    gpu: int
+    nbytes: float  # bytes over the host link (all repeats: nbytes * count)
+    deps: Tuple[int, ...] = ()
+    scope: str = ""
+    count: int = 1
+    kind: str = "h2d"
 
     def to_dict(self):
         d = dict(self.__dict__)

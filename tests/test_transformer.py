@@ -7,7 +7,9 @@ from experiments.common import baseline, calibrated
 from simfhe import run
 from simfhe.multigpu.cerium_params import CeriumParams
 from simfhe.multigpu.lowering import Trace
+from simfhe.multigpu.gpu_model import GpuModel
 from simfhe.netsim.scheduler import schedule
+from simfhe.obs import metrics
 from simfhe.workloads import bootstrap_cerium, inventory, suite
 
 
@@ -116,3 +118,44 @@ def test_mapping_groups():
         {"stream_size": "max(1,P/4)", "num_streams": "min(4,P)"}, 8
     )
     assert [grp for grp, _ in g] == [(0, 1), (2, 3), (4, 5), (6, 7)]
+
+
+def _llama(P, **opts):
+    cp, net, gpu, sched = run.build(calibrated(baseline(**{"system.gpus": P})))
+    tr = Trace(cp)
+    inventory.build(tr, inventory.load("llama3_8b_block"), **opts)
+    return tr, schedule(tr, net, gpu, sched)
+
+
+def test_host_weights_bytes():
+    # 14,389,248 weight limbs per block (MAC chains: QKV 196608 x 13, O 131072 x 6,
+    # VW 458752 x (12 + 6), FFN-O 458752 x 6, SV masks 4096 x 9) x 256 KiB / 119.
+    want = 14_389_248 * 2**18 / 119
+    for P in (1, 8):
+        tr, _ = _llama(P)
+        assert sum(e.nbytes * e.count for e in tr.host_events) == pytest.approx(want)
+
+
+def test_host_prefetch_hidden_and_exposed_costs():
+    # Prefetched copies never delay the block (Cerium: 99% of host-to-GPU traffic
+    # hidden on 4 B200); copies that wait for their inputs do.
+    _, off = _llama(4, host_weights="off")
+    _, pre = _llama(4, host_weights="prefetch")
+    _, exp = _llama(4, host_weights="exposed")
+    assert pre.makespan == pytest.approx(off.makespan, rel=1e-9)
+    assert metrics.summary(pre)["host"]["hidden_fraction"] >= 0.99
+    assert exp.makespan > 1.05 * off.makespan
+    assert metrics.summary(exp)["host"]["exposed_us"] > 0
+
+
+def test_host_copy_time():
+    g = GpuModel()
+    # 64 GB/s x 0.85, shared by 2 GPUs behind one uplink when both stream.
+    assert g.host_copy_us(54.4e9, 1) == pytest.approx(10 + 1e6)
+    assert g.host_copy_us(54.4e9, 8) == pytest.approx(10 + 2e6)
+
+
+def test_bert_has_no_host_copies():
+    tr = Trace(CeriumParams(P=2))
+    suite.build_app(tr, "bert")
+    assert tr.host_events == []

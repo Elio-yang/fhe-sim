@@ -4,6 +4,63 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-24 23:45  C3  Host weight streaming (Llama)  [in progress]
+- Implemented:
+  - HostCopyEvent (simfhe/multigpu/events.py) and Trace.host_copy(). Each GPU has a
+    third in-order stream in the scheduler: the host copy stream.
+    - GpuModel.host_copy_us(): latency + bytes / (host_link_GBps x host_link_eff /
+      min(host_link_share, GPUs streaming)).
+    - Knobs, all our assumptions: PCIe Gen5 x16 64 GB/s (A100: 32), eff 0.85, 2
+      GPUs per switch uplink, 10 us per copy.
+  - Metrics:
+    - gpu_breakdown gains host and hidden_host; the breakdown still sums to the
+      makespan, since a stall waiting for a copy counts as wait.
+    - summary["host"]: bytes, busy_us, exposed_us (copy time on the critical
+      path), hidden_fraction = 1 - exposed / the busiest GPU's copy time, and
+      compute_overlap_fraction.
+    - The critical path names host time, and the Perfetto timeline has a host track.
+  - inventory: option host_weights (default: the inventory's simfhe_host_weights;
+    "prefetch" for Llama, "off" otherwise).
+    - The plaintexts of every multiply-accumulate chain entry are copied before
+      their kernels, each GPU its own limbs at host_pt_fraction (1/119). That is a
+      separate knob from pt_limb_fraction, the HBM read per product.
+    - "prefetch": copies depend only on the copy stream. "exposed": each copy waits
+      for its consumer's inputs.
+  - Fix: a MAC chain pairs a plaintext multiply only with the add entry right after
+    it. This drops a spurious pairing of RMSNorm's 16 weight multiplies with its
+    rotate-add tree; times change by under 0.01%.
+  - The Llama inventory records the P=2 check (fhe-sim review): no P=2-specific path.
+  - c_validation:
+    - validation.csv gains host_GB, host_hidden_fraction and host_compute_overlap;
+    - new sensitivity rows: host_weights exposed and off (Llama only; BERT's weights
+      are resident).
+- Files:
+  - simfhe/multigpu/{events,lowering,gpu_model}.py
+  - simfhe/netsim/scheduler.py
+  - simfhe/obs/{log,metrics,export}.py
+  - simfhe/workloads/inventory.py
+  - simfhe/workloads/inventories/llama3_8b_block.json
+  - experiments/c_validation.py
+  - tests/test_transformer.py
+- Tests: pytest: 283 passed, 1 skipped. Pinned:
+  - host bytes per Llama block = 14,389,248 limbs x 256 KiB / 119 = 31.7 GB, at
+    P = 1 and 8;
+  - prefetch: the makespan equals host-off and hidden_fraction >= 0.99 at P = 4;
+  - exposed is more than 5% slower;
+  - the copy-time formula; BERT has no host copies.
+- Experiments (scratch; results/c_validation regenerated at the next clean commit):
+  - Llama moves 31.7 GB per block over the host link (1014 GB for the prefill;
+    paper: 982 GB).
+  - Prefetched: 100% hidden at P = 1/2/4/8 (Cerium: 99% at P = 4); times are
+    unchanged.
+  - Exposed (no prefetch): +9.0 / +17.0 / +15.5 / +13.6%, which would give errors
+    of -6.0 / -12.7 / -2.3 / -1.6%. Cerium reports the transfer hidden, so prefetch
+    stays the default and exposed is an upper bound.
+- Report-ready: not yet (E8 suite figures next).
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: E8 suite figures over all apps, with cross-partition padding
+  labeled as inferred; then C2 mappings.
+
 ## 2026-11-24 23:19  C (part 3)  BERT-base and ResNet-20; bootstrap variants; MAC accounting  [in progress]
 - Implemented:
   - Inventories of BERT-base (one layer + the pooler) and ResNet-20 (the whole
@@ -65,7 +122,7 @@ first.
   - ResNet-20: 0.51 / 0.39 / 0.35 / 0.34 s. Only its bootstraps use more than one
     GPU, so the speedup is 1.5x. Prediction only.
 - Report-ready: not yet (C3 host link, then E8 suite figures).
-- Commit: this entry's hash goes in the next entry.
+- Commit: 028196d; results 14fb227.
 - Open issues / next: C3 host weight streaming (a sensitivity row for exposed vs
   hidden); then E8 suite figures; C2 mappings.
 

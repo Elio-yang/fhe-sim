@@ -38,6 +38,14 @@ class GpuModel:
     launch_per: str = "event"  # "event" (fused group) or "kernel" (every sub-kernel)
     comm_sm_fraction: float = 0.0  # SMs taken by NCCL kernels (reserved; not used yet)
     small_kernel_k: float = 0.0  # sensitivity knob; 0 = off
+    # Host link (C3; our assumptions): PCIe Gen5 x16 per GPU, 64 GB/s per direction,
+    # ``host_link_eff`` of it achieved by a pinned-memory copy, and
+    # ``host_link_share`` GPUs behind one PCIe switch uplink to the CPU (DGX-style
+    # boards pair GPUs on a switch), so concurrent copies split the uplink.
+    host_link_GBps: float = 64.0
+    host_link_eff: float = 0.85
+    host_link_share: int = 2
+    host_copy_latency_us: float = 10.0
     kernel_launch_us: Optional[float] = None  # deprecated alias of kernel_fixed_us
 
     def __post_init__(self):
@@ -67,6 +75,13 @@ class GpuModel:
         """Duration of ComputeEvent ``ev`` (all ``ev.count`` repeats), in us."""
         return self.fixed_us(ev) + self.work_us(ev)
 
+    def host_copy_us(self, nbytes: float, gpus: int = 1) -> float:
+        """One host-to-GPU copy of ``nbytes`` while ``gpus`` GPUs stream (each uplink
+        is shared by min(host_link_share, gpus) of them)."""
+        share = max(1, min(self.host_link_share, gpus))
+        bw = self.host_link_GBps * self.host_link_eff / share  # GB/s
+        return self.host_copy_latency_us + nbytes / (1e3 * bw)
+
     def bound(self, ev) -> str:
         mem_us = ev.dram_bytes / (1e3 * self.hbm_bw_GBps * self.hbm_bw_eff)
         ops_us = (ev.mults + ev.adds) / (self.mod_ops_per_s * self.ops_eff) * 1e6
@@ -76,7 +91,9 @@ class GpuModel:
 PRESETS = {
     "b200": GpuModel(),
     "h100": GpuModel(name="h100", hbm_bw_GBps=3350.0, mod_ops_per_s=2.7e12),
-    "a100": GpuModel(name="a100", hbm_bw_GBps=2039.0, mod_ops_per_s=1.4e12),
+    "a100": GpuModel(
+        name="a100", hbm_bw_GBps=2039.0, mod_ops_per_s=1.4e12, host_link_GBps=32.0
+    ),
 }
 
 # C0 calibration (experiments/c0_accuracy.py, results/c0_accuracy): kernel_fixed_us and

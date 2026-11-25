@@ -7,7 +7,8 @@ the pooler.
 
 Outputs (results/c_validation/):
 - validation.csv: app, P, model / published time, error, bootstraps, bytes (wire,
-  real, padding share), the bootstrap share of the 1-GPU time;
+  real, padding share), the bootstrap share of the busy time, host weight bytes and
+  the share of host copies hidden (Cerium: 99% on 4 GPUs for Llama);
 - sensitivity.csv: one assumption changed at a time (inventory OPTIONS);
 - variants.csv: each bootstrap variant's 1-GPU time next to bootstrap_32K;
 - fig_validation.pdf: model vs published time per app (published hollow).
@@ -38,10 +39,17 @@ from simfhe.workloads import bootstrap_cerium, inventory, suite
 
 GPUS = (1, 2, 4, 8)
 APPS = ("llama_block", "bert")
-SENSITIVITY = [
-    ("pt_limb_fraction", 1.0, "uncompressed plaintext reads"),
-    ("b35_pruned", True, "single-output bootstraps skip the 2nd StC output"),
-    ("mac_fusion", "entry", "one MAC kernel per op entry (not per chain)"),
+SENSITIVITY = [  # (knob, value, meaning, apps)
+    ("pt_limb_fraction", 1.0, "uncompressed plaintext reads", APPS),
+    ("b35_pruned", True, "single-output bootstraps skip the 2nd StC output", APPS),
+    ("mac_fusion", "entry", "one MAC kernel per op entry (not per chain)", APPS),
+    (
+        "host_weights",
+        "exposed",
+        "weight copies not prefetched (wait for inputs)",
+        ("llama_block",),
+    ),
+    ("host_weights", "off", "no host weight streaming", ("llama_block",)),
 ]
 PHASES = ("ModRaise", "CTS", "EvalMod", "STC")
 
@@ -92,6 +100,9 @@ def validation_rows():
                     "real_GB": b["real"] * app.repeat / 1e9,
                     "padding_share": b["padding"] / b["wire"] if b["wire"] else 0.0,
                     "bootstrap_share": bootstrap_share(tr, res),
+                    "host_GB": s["host"]["bytes"] * app.repeat / 1e9,
+                    "host_hidden_fraction": s["host"]["hidden_fraction"],
+                    "host_compute_overlap": s["host"]["compute_overlap_fraction"],
                 }
             )
     return rows
@@ -102,7 +113,9 @@ def sensitivity_rows(base):
     rows = []
     for name in APPS:
         app = suite.SUITE[name]
-        for knob, value, what in SENSITIVITY:
+        for knob, value, what, only in SENSITIVITY:
+            if name not in only:
+                continue
             for P in GPUS:
                 _, res, _ = run_app(name, P, **{knob: value})
                 t = res.makespan * app.repeat / 1e6

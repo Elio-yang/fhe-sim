@@ -13,6 +13,7 @@ from typing import Dict, Iterable, List, Tuple
 COMPUTE = "compute"
 COMM = "comm"
 LINK = "link"
+HOST = "host"
 
 
 @dataclass

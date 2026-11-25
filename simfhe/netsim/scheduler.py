@@ -1,6 +1,8 @@
 """List scheduler for a Trace: per-GPU compute and comm streams (PLAN 4.1, step 5).
 
-Each GPU has one compute stream and one comm stream. Events are issued in trace
+Each GPU has one compute stream, one comm stream and one host-copy stream (copies
+over the host link, GpuModel.host_copy_us; Cerium prefetches streamed weights on a
+separate stream). Events are issued in trace
 (program) order; each starts as soon as its dependencies are done and its stream is
 free (in-order streams, as-early-as-possible start). A collective occupies the comm
 stream of every GPU in its group and starts when all of them are free.
@@ -27,10 +29,10 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
 from simfhe.multigpu.cerium_params import CeriumParams
-from simfhe.multigpu.events import Collective, CommEvent, ComputeEvent
+from simfhe.multigpu.events import Collective, CommEvent, ComputeEvent, HostCopyEvent
 from simfhe.multigpu.gpu_model import GpuModel
 from simfhe.netsim.analytic import CollectiveTiming, NetConfig, time_collective
-from simfhe.obs.log import COMM, COMPUTE, LINK, Interval, IntervalLog
+from simfhe.obs.log import COMM, COMPUTE, HOST, LINK, Interval, IntervalLog
 
 
 @dataclass(frozen=True)
@@ -62,7 +64,7 @@ class ScheduleResult:
     def gpus(self) -> List[int]:
         out = set()
         for e in self.trace.events:
-            out |= {e.gpu} if isinstance(e, ComputeEvent) else set(e.group)
+            out |= set(e.group) if isinstance(e, CommEvent) else {e.gpu}
         return sorted(out)
 
     def event(self, eid: int):
@@ -143,6 +145,7 @@ def schedule(
             f"hypothetical: {len(res.gpus)} GPUs on one {net.fabric.name} switch "
             f"(the real system has {net.fabric.max_gpus})"
         )
+    host_gpus = len({e.gpu for e in trace.events if isinstance(e, HostCopyEvent)})
     free: Dict[tuple, float] = {}  # (gpu, stream) -> time the stream is free
     last: Dict[tuple, int] = {}  # (gpu, stream) -> last event id on it
 
@@ -168,6 +171,26 @@ def schedule(
                     ev.id,
                     ev.scope,
                     args={"limbs": ev.limbs, "bound": gpu.bound(ev)},
+                )
+            )
+            free[key], last[key] = start + dur, ev.id
+        elif isinstance(ev, HostCopyEvent):
+            key = (ev.gpu, HOST)
+            start = ready
+            if free.get(key, 0.0) > start:
+                start, pred = free[key], last[key]
+            dur = gpu.host_copy_us(ev.nbytes, host_gpus) * ev.count
+            res.log.add(
+                Interval(
+                    f"gpu{ev.gpu}.{HOST}",
+                    start,
+                    start + dur,
+                    ev.kind,
+                    HOST,
+                    ev.id,
+                    ev.scope,
+                    bytes=ev.nbytes * ev.count,
+                    real_bytes=ev.nbytes * ev.count,
                 )
             )
             free[key], last[key] = start + dur, ev.id

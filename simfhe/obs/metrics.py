@@ -11,8 +11,8 @@ hidden_comm (comm overlapped by compute) is reported separately.
 from collections import defaultdict
 from typing import Dict, List
 
-from simfhe.multigpu.events import ComputeEvent
-from simfhe.obs.log import COMM, COMPUTE, LINK, intersect_length, length
+from simfhe.multigpu.events import ComputeEvent, HostCopyEvent
+from simfhe.obs.log import COMM, COMPUTE, HOST, LINK, intersect_length, length
 
 
 def _spans(log, resource):
@@ -25,6 +25,7 @@ def gpu_breakdown(res) -> Dict[int, Dict[str, float]]:
     for g in res.gpus:
         comp = _spans(res.log, f"gpu{g}.{COMPUTE}")
         comm = _spans(res.log, f"gpu{g}.{COMM}")
+        host = _spans(res.log, f"gpu{g}.{HOST}")
         c, m = length(comp), length(comm)
         hidden = intersect_length(comp, comm)
         exposed = m - hidden
@@ -37,6 +38,9 @@ def gpu_breakdown(res) -> Dict[int, Dict[str, float]]:
             "imbalance": T - last,
             "hidden_comm": hidden,
             "comm": m,
+            # host copies run on their own stream; a stall waiting for one is "wait"
+            "host": length(host),
+            "hidden_host": intersect_length(comp, host),
         }
     return out
 
@@ -59,6 +63,8 @@ def critical_path_composition(res) -> Dict[str, float]:
         dur = res.end[eid] - res.start[eid]
         if isinstance(res.event(eid), ComputeEvent):
             comp["compute"] += dur
+        elif isinstance(res.event(eid), HostCopyEvent):
+            comp["host"] += dur
         else:
             t = res.timings[eid]
             n = res.event(eid).count
@@ -209,6 +215,8 @@ def scope_rows(res, depth: int = 1) -> List[dict]:
         a["start_us"], a["end_us"] = min(a["start_us"], s), max(a["end_us"], t)
         if isinstance(e, ComputeEvent):
             a["compute_us"] += t - s
+        elif isinstance(e, HostCopyEvent):
+            a["host_us"] = a.get("host_us", 0.0) + t - s
         else:
             a["comm_us"] += t - s
             a["wire_bytes"] += res.timings[e.id].wire_bytes * e.count
@@ -219,10 +227,33 @@ def scope_rows(res, depth: int = 1) -> List[dict]:
     return sorted(rows, key=lambda a: a["start_us"])
 
 
+def _host_summary(res, bd, cp_comp) -> dict:
+    """Host-to-GPU copies: bytes and busy time; ``exposed_us`` is the copy time on the
+    critical path (the delay copies add to the makespan), ``hidden_fraction`` = 1 -
+    exposed / the busiest GPU's copy time (Cerium's "share of host-to-GPU transfer
+    hidden"); ``compute_overlap_fraction`` is the copy time that overlaps compute on
+    the same GPU (copies may also run while the GPU waits on other GPUs)."""
+    host_us = sum(b["host"] for b in bd.values())
+    busiest = max((b["host"] for b in bd.values()), default=0.0)
+    overlap = sum(b["hidden_host"] for b in bd.values())
+    nbytes = sum(
+        e.nbytes * e.count for e in res.trace.events if isinstance(e, HostCopyEvent)
+    )
+    exposed = cp_comp.get("host", 0.0)
+    return {
+        "bytes": nbytes,
+        "busy_us": host_us,
+        "exposed_us": exposed,
+        "hidden_fraction": max(0.0, 1 - exposed / busiest) if busiest else 0.0,
+        "compute_overlap_fraction": overlap / host_us if host_us else 0.0,
+    }
+
+
 def summary(res) -> dict:
     """End-to-end metrics (metrics A, plus B/E totals)."""
     T = res.makespan
     bd = gpu_breakdown(res)
+    cp_comp = critical_path_composition(res)
     n = max(len(bd), 1)
     comm_total = sum(b["comm"] for b in bd.values())
     hidden = sum(b["hidden_comm"] for b in bd.values())
@@ -247,7 +278,8 @@ def summary(res) -> dict:
             for k in ("compute", "exposed_comm", "wait", "imbalance", "hidden_comm")
         },
         "comm_hidden_fraction": hidden / comm_total if comm_total else 0.0,
-        "critical_path_us": critical_path_composition(res),
+        "host": _host_summary(res, bd, cp_comp),
+        "critical_path_us": cp_comp,
         "bytes": {"wire": wire, "real": real, "padding": wire - real},
         "collectives": {
             "by_type": dict(by_type),

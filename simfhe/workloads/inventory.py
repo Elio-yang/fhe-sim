@@ -34,12 +34,15 @@ n = the group's share of the count; a stream's ops form an in-order chain):
 - bsgs (baby x giant, nonzero counts, rescale_levels; weights read at
   ``pt_limb_fraction``);
 - pt_mult and add: FUSED (see _fused). A plaintext multiply entry and the add entry
-  that accumulates it (same step and level, c_pt / 2 <= c_add < c_pt) form
+  right after it that accumulates it (same level, c_pt / 2 <= c_add < c_pt) form
   c_pt - c_add multiply-accumulate chains, one kernel each, as bsgs() does per giant
   step. Every product reads its own ciphertext; plaintext reads use
   ``pt_limb_fraction`` of a limb each (compressed periodic plaintexts; our assumption
   from Cerium's about 119x weight compression). Other pt_mult / add entries are one
   kernel per entry and stream doing all of their (independent) ops;
+- host weights (``host_weights``; Llama streams its plaintext weights from host
+  memory, PLAN 2.6): the plaintexts of every multiply-accumulate chain entry are
+  copied over the host link on each GPU's copy stream before their kernels;
 - receive: a cross-partition move (Cerium ReceiveInstruction, a Drm: one AllGather of
   ct0 + ct1 over the larger partition). A source partition smaller than the group
   holds all limbs on its ranks and the others pad. Moves whose larger partition spans
@@ -76,6 +79,14 @@ OPTIONS = {
     "mac_fusion": "chain",  # "chain" | "entry"
     "pt_limb_fraction": PT_LIMB_FRACTION,
     "b35_pruned": False,  # single-output bootstraps skip the second StC output
+    # Host weight streaming (C3): None = the inventory's simfhe_host_weights ("off"
+    # if absent); "off"; "prefetch" (copies on the host stream ahead of use, no
+    # compute dependency); "exposed" (each copy waits for its consumer's inputs).
+    "host_weights": None,
+    # Bytes per plaintext limb over the host link (the weights travel compressed,
+    # Cerium's 119x). Separate from pt_limb_fraction (what a MAC product reads from
+    # HBM), so the HBM sensitivity row does not also inflate the transfer.
+    "host_pt_fraction": PT_LIMB_FRACTION,
 }
 
 HOISTED = ("input_hoisted", "hoisted_input", "hoisted")
@@ -316,37 +327,56 @@ def _has_level(op):
 
 
 def mac_pairs(body, P, default=DEFAULT_LEVEL):
-    """Pair plaintext multiplies with their accumulation adds (same step, level).
+    """Pair plaintext multiplies with their accumulation adds.
 
-    A matmul accumulates chains of products: c_pt products and c_add adds at one
-    level give c_pt - c_add chains when c_pt / 2 <= c_add < c_pt. Returns
-    {(id(pt op), level): add count} and the set of absorbed (id(add op), level).
+    A matmul accumulates chains of products; its inventory lists the plaintext
+    multiply entry and, right after it, the add entry that accumulates it. c_pt
+    products and c_add adds at one level give c_pt - c_add chains when
+    c_pt / 2 <= c_add < c_pt. Returns {(id(pt op), level): add count} and the set
+    of absorbed (id(add op), level).
     """
     pairs, absorbed = {}, set()
-    adds = [a for a in body if a["op"] == "add" and _has_level(a)]
-    for o in body:
+    for i, o in enumerate(body[:-1]):
+        a = body[i + 1]
         if o["op"] != "pt_mult" or not _is_plaintext(o):
             continue
+        if a["op"] != "add" or not _has_level(a):
+            continue
+        adds = dict(level_groups(a, P, default))
         for lv, c in level_groups(o, P, default):
-            for a in adds:
-                if (id(a), lv) in absorbed:
-                    continue
-                ca = dict(level_groups(a, P, default)).get(lv)
-                if ca and c / 2 <= ca < c:
-                    pairs[(id(o), lv)] = ca
-                    absorbed.add((id(a), lv))
-                    break
+            ca = adds.get(lv)
+            if ca and c / 2 <= ca < c and (id(a), lv) not in absorbed:
+                pairs[(id(o), lv)] = ca
+                absorbed.add((id(a), lv))
     return pairs, absorbed
 
 
-def _fused(tr, g, lv, kind, n, deps, opts, pt=False, n_add=None):
+def _weight_copies(tr, g, lv, n, deps, opts, mode):
+    """Host-to-GPU copies of the plaintexts of n products on group g (each GPU its
+    own limbs, compressed to host_pt_fraction). Returns {rank: copy id}."""
+    if mode in (None, "off"):
+        return {}
+    if mode not in ("prefetch", "exposed"):
+        raise ValueError(f"host_weights must be off, prefetch or exposed, not {mode!r}")
+    layout = tr.layout(lv, len(g))
+    f = opts["host_pt_fraction"]
+    out = {}
+    for r, gpu in enumerate(g):
+        nbytes = n * len(layout.limbs_of(r)) * tr.cp.limb_bytes * f
+        out[r] = tr.host_copy(gpu, nbytes, () if mode == "prefetch" else deps)
+    return out
+
+
+def _fused(tr, g, lv, kind, n, deps, opts, pt=False, n_add=None, host=None):
     """Fused elementwise work on group g: n ops of ``kind`` in as few kernels as the
     fusion rule allows. Every op reads and writes its own ciphertexts (2 polys).
 
     - pt_mult with ``n_add`` accumulation adds: n - n_add multiply-accumulate chains,
       one kernel each (mac_fusion "chain"; "entry": one kernel for all). Each product
       reads its ciphertext (2 polys) and its plaintext (pt_limb_fraction of a limb
-      per limb); the chain writes 2 polys. As bsgs()'s pt_mac.
+      per limb); the chain writes 2 polys. As bsgs()'s pt_mac. These plaintexts are
+      the weights: with ``host`` (a host_weights mode) they are copied from the host
+      first (_weight_copies).
     - pt_mult alone: n independent products, rd (2 + f) and wr 2 limbs-per-limb each.
     - scalar pt_mult: rd 2, wr 2 each; add: rd 4, wr 2 each. One kernel per entry.
     """
@@ -361,6 +391,7 @@ def _fused(tr, g, lv, kind, n, deps, opts, pt=False, n_add=None):
         rd_op, wr_k, name = 2 + f, 2 * per, f"fused_{kind}"
     else:
         rd_op, wr_k, name = 4, 2 * per, f"fused_{kind}"
+    copies = _weight_copies(tr, g, lv, n, deps, opts, host) if mac else {}
     ready = {}
     a = tr.arch
     with tr.repeat(chains):
@@ -383,7 +414,7 @@ def _fused(tr, g, lv, kind, n, deps, opts, pt=False, n_add=None):
                     fn,
                     rd=int(round(per * rd_op * own)),
                     wr=int(round(wr_k * own)),
-                    deps=deps,
+                    deps=tuple(deps) + ((copies[r],) if r in copies else ()),
                     op_scale=per,
                 ),
             )
@@ -431,6 +462,7 @@ class _Ctx:
         self.tr, self.opts, self.stats = tr, opts, stats
         self.P = tr.cp.P
         self.variants = bootstrap_variants(inv)
+        self.host = opts["host_weights"] or inv.get("simfhe_host_weights", "off")
 
 
 def _bootstrap_op(c, op, g_arith, g_boot, cur, n, lv):
@@ -473,7 +505,8 @@ def _emit(c, op, g, cur, n, lv, n_add=None):
     ct = _ct(lv, g, cur)
     if kind in ("pt_mult", "add"):
         deps = tuple(i for gpu in g for i in cur[gpu])
-        _store(cur, _fused(tr, g, lv, kind, n, deps, opts, _is_plaintext(op), n_add))
+        pt = _is_plaintext(op)
+        _store(cur, _fused(tr, g, lv, kind, n, deps, opts, pt, n_add, c.host))
         return
     if kind in ("rotate", "conjugate"):
         _emit_rotations(c, op, g, cur, n, lv)

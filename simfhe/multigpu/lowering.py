@@ -41,7 +41,13 @@ from simfhe.multigpu.cerium_params import (
     digit_split,
     special_limbs,
 )
-from simfhe.multigpu.events import Collective, CommEvent, ComputeEvent, Origin
+from simfhe.multigpu.events import (
+    Collective,
+    CommEvent,
+    ComputeEvent,
+    HostCopyEvent,
+    Origin,
+)
 from simfhe.multigpu.limbs import LimbLayout, apply_cap, cerium_limit_warnings
 from simfhe.perf_counter import PerfCounter
 
@@ -124,6 +130,10 @@ class Trace:
     def comm_events(self) -> List[CommEvent]:
         return [e for e in self.events if isinstance(e, CommEvent)]
 
+    @property
+    def host_events(self) -> List[HostCopyEvent]:
+        return [e for e in self.events if isinstance(e, HostCopyEvent)]
+
     @contextmanager
     def repeat(self, n: int):
         """Everything appended inside stands for ``n`` identical back-to-back
@@ -195,6 +205,18 @@ class Trace:
             scope=self.scope_path,
             kernels=kernels,
             meta=dict(meta or {}),
+        )
+        self.events.append(ev)
+        return ev.id
+
+    def host_copy(self, gpu: int, nbytes: float, deps: Sequence[int] = ()) -> int:
+        """Append one host-to-GPU copy of ``nbytes`` to ``gpu``'s copy stream."""
+        ev = HostCopyEvent(
+            id=self.new_id(),
+            gpu=gpu,
+            nbytes=float(nbytes),
+            deps=tuple(deps),
+            scope=self.scope_path,
         )
         self.events.append(ev)
         return ev.id

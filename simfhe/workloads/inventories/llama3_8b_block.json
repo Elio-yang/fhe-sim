@@ -2697,5 +2697,8 @@
   "Rescale/modswitch by_level breakdowns in softmax/SiLU were derived by hand-tracing levels through sign_new_short / sign_new2 (start levels 15 and 20). Per-step totals were cross-checked against the per-call formulas.",
   "Levels are .level() limb counts, excluding key-switching special primes. The keyswitch digit configuration per level (keyswitch_digits.cc get_keyswitch_dnum_*_28bit) is not reproduced here."
  ],
- "license_note": "Derived from Cerium (Apache-2.0) at 6b48704 by reading its source; counts and line references only."
+ "license_note": "Derived from Cerium (Apache-2.0) at 6b48704 by reading its source; counts and line references only.",
+ "simfhe_host_weights": "prefetch",
+ "simfhe_host_weights_note": "simfhe (2026-11-24): Cerium streams Llama's plaintext weights from host memory during program.run() on a separate stream, prefetched (paper Sections 6.5.4-6.5.6; 982 GB for the prefill after its 119x compression; 99% of host-to-GPU traffic hidden on 4 B200). The interpreter copies the plaintexts of every multiply-accumulate chain entry.",
+ "simfhe_p2_check": "simfhe (2026-11-24, at the peer review's request): no P=2-specific code path found. llama_cerium.py has no branch on the GPU count; the *_parallel_function builders assert gpus in [2,4,8] (L835, L928, L975, L1371, L1445) and differ only through the stream-size expressions (KV streams max(1,P/4)=1 x min(4,P)=2 at P=2; RMSNorm phase A runs 4 serial streams per GPU)."
 }
