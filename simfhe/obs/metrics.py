@@ -11,8 +11,16 @@ hidden_comm (comm overlapped by compute) is reported separately.
 from collections import defaultdict
 from typing import Dict, List
 
-from simfhe.multigpu.events import ComputeEvent, HostCopyEvent
-from simfhe.obs.log import COMM, COMPUTE, HOST, LINK, intersect_length, length
+from simfhe.multigpu.events import ComputeEvent, HostCopyEvent, SwitchOpEvent
+from simfhe.obs.log import (
+    COMM,
+    COMPUTE,
+    HOST,
+    LINK,
+    SWITCH_COMPUTE,
+    intersect_length,
+    length,
+)
 
 
 def _spans(log, resource):
@@ -65,6 +73,8 @@ def critical_path_composition(res) -> Dict[str, float]:
             comp["compute"] += dur
         elif isinstance(res.event(eid), HostCopyEvent):
             comp["host"] += dur
+        elif isinstance(res.event(eid), SwitchOpEvent):
+            comp["switch_bconv"] += dur
         else:
             t = res.timings[eid]
             n = res.event(eid).count
@@ -217,6 +227,9 @@ def scope_rows(res, depth: int = 1) -> List[dict]:
             a["compute_us"] += t - s
         elif isinstance(e, HostCopyEvent):
             a["host_us"] = a.get("host_us", 0.0) + t - s
+        elif isinstance(e, SwitchOpEvent):
+            a["comm_us"] += t - s
+            a["switch_bconv"] = a.get("switch_bconv", 0) + e.count
         else:
             a["comm_us"] += t - s
             a["wire_bytes"] += res.timings[e.id].wire_bytes * e.count
@@ -225,6 +238,29 @@ def scope_rows(res, depth: int = 1) -> List[dict]:
     for a in rows:
         a["span_us"] = a["end_us"] - a["start_us"]
     return sorted(rows, key=lambda a: a["start_us"])
+
+
+def switch_compute_stats(res) -> dict:
+    """F5: switch BConvs, MACs, busy time of the engine, bytes up / down, the peak
+    SRAM a BConv needs (times the lanes), and GPU-equivalents of the MAC rate."""
+    from simfhe.netsim.switch_compute import gpu_equivalent_rate
+
+    evs = [e for e in res.trace.events if isinstance(e, SwitchOpEvent)]
+    sc = res.net.switch_compute
+    lanes = sorted({i.resource for i in res.log.intervals if i.kind == SWITCH_COMPUTE})
+    busy = sum(length(_spans(res.log, lane)) for lane in lanes)
+    t = res.switch_timings
+    return {
+        "events": sum(e.count for e in evs),
+        "macs": sum(e.macs * e.count for e in evs),
+        "busy_us": busy,
+        "up_bytes": sum(t[e.id].up_bytes * e.count for e in evs),
+        "down_bytes": sum(t[e.id].down_bytes * e.count for e in evs),
+        "sram_peak_bytes": max((t[e.id].sram_bytes for e in evs), default=0.0)
+        * sc.lanes,
+        "sram_bytes_knob": sc.sram_bytes,
+        "mac_rate_gpu_equivalents": sc.mac_rate_per_s / gpu_equivalent_rate(res.gpu),
+    }
 
 
 def _host_summary(res, bd, cp_comp) -> dict:
@@ -279,6 +315,7 @@ def summary(res) -> dict:
         },
         "comm_hidden_fraction": hidden / comm_total if comm_total else 0.0,
         "host": _host_summary(res, bd, cp_comp),
+        "switch_compute": switch_compute_stats(res),
         "critical_path_us": cp_comp,
         "bytes": {"wire": wire, "real": real, "padding": wire - real},
         "collectives": {

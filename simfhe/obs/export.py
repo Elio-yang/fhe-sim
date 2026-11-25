@@ -90,6 +90,14 @@ def timeline(res) -> dict:
     events.append(
         {"name": "process_name", "ph": "M", "pid": link_pid, "args": {"name": "links"}}
     )
+    events.append(
+        {
+            "name": "process_name",
+            "ph": "M",
+            "pid": link_pid + 1,
+            "args": {"name": "switch compute (F5)"},
+        }
+    )
     for i in res.log.intervals:
         args = {"event_id": i.event_id, "scope": i.scope, **i.args}
         if i.bytes:
@@ -108,6 +116,8 @@ def timeline(res) -> dict:
                     }
                 )
             pid, tid = link_pid, link_tids[name]
+        elif i.kind == "switch_compute":
+            pid, tid = link_pid + 1, int(i.resource.rsplit("lane", 1)[1])
         else:
             gpu, stream = i.resource.split(".")
             pid, tid = int(gpu[3:]), {"compute": 0, "comm": 1}.get(stream, 2)

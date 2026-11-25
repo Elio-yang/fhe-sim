@@ -96,6 +96,33 @@ class HostCopyEvent:
         return d
 
 
+@dataclass
+class SwitchOpEvent:
+    """One basis conversion computed in the switch (F5, Milestone G1): every GPU of
+    ``group`` sends ``up_limbs[r]`` limbs, the switch does ``macs`` modular MACs, and
+    every GPU receives ``down_limbs[r]`` limbs (all for one repeat; x count)."""
+
+    id: int
+    group: Tuple[int, ...]
+    kind: str  # "bconv_modup" | "bconv_moddown"
+    up_limbs: Tuple[int, ...]
+    down_limbs: Tuple[int, ...]
+    macs: float
+    in_limbs: int  # input limbs streamed through the engine (SRAM)
+    limb_bytes: int
+    N: int
+    word_bytes: int
+    deps: Tuple[int, ...] = ()
+    scope: str = ""
+    count: int = 1
+
+    def to_dict(self):
+        d = dict(self.__dict__)
+        d["deps"] = list(self.deps)
+        d["group"] = list(self.group)
+        return d
+
+
 Slots = Tuple[Optional[int], ...]
 
 

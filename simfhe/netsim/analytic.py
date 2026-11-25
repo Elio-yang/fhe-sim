@@ -32,6 +32,7 @@ from simfhe.multigpu.cerium_params import CeriumParams
 from simfhe.multigpu.events import Collective, CommEvent
 from simfhe.netsim.collectives import Algorithm, Volume, volume
 from simfhe.netsim.security import SecurityConfig
+from simfhe.netsim.switch_compute import SwitchCompute
 from simfhe.netsim.topology import Fabric
 
 NCCL = "nccl"
@@ -71,6 +72,10 @@ class SwitchFeatures:
     F2: bool = False
     F3: bool = False
     F4: bool = False
+    # F5: in-switch basis conversion (Milestone G1). A structural choice: the
+    # broadcast key switch is lowered differently (run.build sets
+    # CeriumParams.switch_bconv), so the policy does not apply to it.
+    F5: bool = False
     policy: str = "force"
 
     def __post_init__(self):
@@ -85,6 +90,7 @@ class NetConfig:
     fabric: Fabric = field(default_factory=Fabric)
     security: SecurityConfig = field(default_factory=SecurityConfig)
     switch: SwitchFeatures = field(default_factory=SwitchFeatures)
+    switch_compute: SwitchCompute = field(default_factory=SwitchCompute)
     latency_model: str = NCCL
     protocol: str = "simple"
     # Algorithm used when no switch feature applies (or one falls back): ring,
@@ -319,6 +325,24 @@ def _nccl_model(alg, coll, P, S, steps, plain: Volume, net: NetConfig, notes):
     if proto == "ll":
         link_bw = min(link_bw, NCCL_LL_MAX_BW[fab.blackwell_nvlink])
     return lat, link_bw
+
+
+def switch_step(net: NetConfig, P: int):
+    """(latency_us, link GB/s) of one switch step (GPU -> switch or switch -> GPU),
+    as switch_multicast / switch_reduce use under the chosen latency model: NVLS
+    latency and NVLS link efficiency (nccl), or one alpha-beta step. CC and the
+    sensitivity knobs apply as for collectives."""
+    fab = net.fabric
+    if net.latency_model == NCCL:
+        lat = NCCL_HW_LAT_NVLINK["nvls"]["simple"]
+        bw = fab.bus_bw_GBps * fab.nvls_efficiency
+    else:
+        lat, bw = _alpha_beta_model(1, net)
+    lat = lat * net.latency_scale + net.collective_overhead_us
+    if net.security.link_encrypted() and P > 1:
+        bw *= net.security.cc_bw_factor
+        lat += net.security.crypto_latency_us
+    return lat, bw
 
 
 def _alpha_beta_model(steps, net: NetConfig):

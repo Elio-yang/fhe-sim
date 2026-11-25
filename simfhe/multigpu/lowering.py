@@ -47,6 +47,7 @@ from simfhe.multigpu.events import (
     ComputeEvent,
     HostCopyEvent,
     Origin,
+    SwitchOpEvent,
 )
 from simfhe.multigpu.limbs import LimbLayout, apply_cap, cerium_limit_warnings
 from simfhe.perf_counter import PerfCounter
@@ -208,6 +209,38 @@ class Trace:
         )
         self.events.append(ev)
         return ev.id
+
+    def switch_op(
+        self,
+        group: Sequence[int],
+        kind: str,
+        up_limbs: Sequence[int],
+        down_limbs: Sequence[int],
+        macs: float,
+        in_limbs: int,
+        deps: Sequence[int] = (),
+    ) -> int:
+        """Append one basis conversion computed in the switch (F5)."""
+        ev = SwitchOpEvent(
+            id=self.new_id(),
+            group=tuple(group),
+            kind=kind,
+            up_limbs=tuple(int(x) for x in up_limbs),
+            down_limbs=tuple(int(x) for x in down_limbs),
+            macs=float(macs),
+            in_limbs=int(in_limbs),
+            limb_bytes=self.cp.limb_bytes,
+            N=self.cp.N,
+            word_bytes=self.cp.word_bytes,
+            deps=tuple(deps),
+            scope=self.scope_path,
+        )
+        self.events.append(ev)
+        return ev.id
+
+    @property
+    def switch_events(self) -> List[SwitchOpEvent]:
+        return [e for e in self.events if isinstance(e, SwitchOpEvent)]
 
     def host_copy(self, gpu: int, nbytes: float, deps: Sequence[int] = ()) -> int:
         """Append one host-to-GPU copy of ``nbytes`` to ``gpu``'s copy stream."""
@@ -454,6 +487,8 @@ def bcast_ks(
     else:
         K = special_limbs(BROADCAST, L, cp.P, P)
         digits = digit_split(BROADCAST, L, cp.P, P)
+    if cp.switch_bconv and P > 1 and not digit_size_one:
+        return _bcast_ks_f5(tr, ct, kind, rotations, K, digits)
     layout = tr.layout(L, P)
     own = [set(layout.limbs_of(r)) for r in range(P)]
     # Relinearization folds in ct0 and ct1, a rotation only ct0 (compiler_keyswitch.cc
@@ -502,6 +537,125 @@ def bcast_ks(
                 deps = (_key_mult(tr, g, len(digits), ext, False, deps),)
                 deps = (_pmul(tr, g, ext, pmul_polys, deps),)
                 ready[r] = (_mod_down(tr, g, K, len(own[r]), 2, deps),)
+            outs.append(MgCiphertext(L, ct.group, ready))
+    return outs
+
+
+def _f5_local(tr, gpu, name, limbs, ntt=0, intt=0, mults=0, adds=0, deps=()):
+    """A GPU kernel group of the F5 key switch: NTTs, INTTs and elementwise ops, each
+    over ``limbs`` limbs (counts are polynomials)."""
+    a = tr.arch
+
+    def fn():
+        for _ in range(intt):
+            poly.intt(tr.ctx(limbs), a)
+        for _ in range(ntt):
+            poly.ntt(tr.ctx(limbs), a)
+        for _ in range(mults):
+            poly.mult(tr.ctx(limbs), a)
+        for _ in range(adds):
+            poly.add(tr.ctx(limbs), a)
+
+    n = max(ntt, intt, mults, adds, 1)
+    return tr.compute(
+        gpu,
+        name,
+        limbs,
+        (name, limbs, ntt, intt, mults, adds),
+        fn,
+        rd=n * limbs,
+        wr=n * limbs,
+        deps=deps,
+        kernels=1,
+    )
+
+
+def _bcast_ks_f5(tr: Trace, ct: MgCiphertext, kind, rotations, K, digits):
+    """Broadcast key switch with both basis conversions in the switch (F5, G1.1).
+
+    1. GPU: INTT its own limbs and multiply by qhat^-1.
+    2-4. UP its own limbs; the switch does ModUp, sum over digits d of
+       alpha_d * (L + K - alpha_d) * N MACs; DOWN to each GPU, per digit, its own
+       limbs not in d plus its share of the K special limbs (split round-robin, not
+       replicated).
+    5. GPU: NTT; key multiply and Pmu over own + special share; INTT the special
+       share of both polynomials and multiply by qhat^-1.
+    6-8. UP the special shares; the switch does ModDown, 2 * K * L * N MACs; DOWN
+       each GPU's own limbs of both polynomials.
+    9. GPU: NTT, subtract, multiply by P^-1.
+    A hoisted group shares one ModUp; ModDown runs per rotation, as in Cerium.
+    """
+    cp, L, P = tr.cp, ct.level, ct.P
+    N = cp.N
+    layout = tr.layout(L, P)
+    own = [set(layout.limbs_of(r)) for r in range(P)]
+    kshare = [len(range(r, K, P)) for r in range(P)]
+    pmul_polys = 2 if kind == RELIN else 1
+    hoisted = rotations > 1
+    with tr.scope("bcast_ks_f5"):
+        pre = []
+        for r, g in enumerate(ct.group):
+            deps = ct.deps(r)
+            if kind == ROTATION and not hoisted:
+                deps = (_automorph(tr, g, len(own[r]), 2, 0, deps),)
+            pre.append(
+                _f5_local(tr, g, "f5_pre", len(own[r]), intt=1, mults=1, deps=deps)
+            )
+        down = [sum(len(own[r] - set(d)) + kshare[r] for d in digits) for r in range(P)]
+        up_id = tr.switch_op(
+            ct.group,
+            "bconv_modup",
+            [len(o) for o in own],
+            down,
+            sum(len(d) * (L + K - len(d)) for d in digits) * N,
+            L,
+            deps=pre,
+        )
+        raised = [
+            _f5_local(tr, g, "f5_ntt_up", max(1, down[r]), ntt=1, deps=(up_id,))
+            for r, g in enumerate(ct.group)
+        ]
+        outs = []
+        for _ in range(rotations):
+            mid = []
+            for r, g in enumerate(ct.group):
+                ext = len(own[r]) + kshare[r]
+                deps = (raised[r],)
+                if hoisted:
+                    deps = (_automorph(tr, g, ext, len(digits), 0, deps),)
+                deps = (_key_mult(tr, g, len(digits), ext, False, deps),)
+                deps = (_pmul(tr, g, ext, pmul_polys, deps),)
+                if kshare[r]:
+                    deps = (
+                        _f5_local(
+                            tr, g, "f5_pre_down", kshare[r], intt=2, mults=2, deps=deps
+                        ),
+                    )
+                mid.extend(deps)
+            dn = tr.switch_op(
+                ct.group,
+                "bconv_moddown",
+                [2 * k for k in kshare],
+                [2 * len(o) for o in own],
+                2 * K * L * N,
+                2 * K,
+                deps=mid,
+            )
+            ready = {
+                r: (
+                    _f5_local(
+                        tr,
+                        g,
+                        "f5_post",
+                        len(own[r]),
+                        ntt=2,
+                        mults=2,
+                        adds=2,
+                        deps=(dn,),
+                    ),
+                )
+                for r, g in enumerate(ct.group)
+            }
             outs.append(MgCiphertext(L, ct.group, ready))
     return outs
 

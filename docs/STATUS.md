@@ -4,6 +4,107 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 01:30  G1 (part 1)  F5 in-switch basis conversion: engine, lowering, scheduler  [in progress]
+- Implemented, per fhe-sim's G1 spec:
+  - simfhe/netsim/switch_compute.py: SwitchCompute knobs (system.switch_compute):
+    - mac_rate_per_s (1e12, a placeholder that E9 sweeps), lanes 1, op_latency_us
+      1.0, streaming on, block_coeffs 1024, sram_bytes;
+    - gpu_equivalent_rate(): 1 GPU-equivalent = the calibrated GPU's modular op
+      rate / 2 MACs/s (1 B200 = 3.12e12);
+    - time_switch_op(): one step's latency each way (switch_step: NVLS latency
+      under nccl, one alpha-beta step otherwise; CC applies), plus bytes over the
+      link, plus op latency + MACs / lane rate. Streaming takes the max of up,
+      compute and down; store-and-forward takes their sum;
+    - SRAM need: in_limbs x block (streaming) or in_limbs x N words.
+  - SwitchOpEvent and Trace.switch_op().
+  - SwitchFeatures.F5, a structural choice: run.build sets CeriumParams.switch_bconv,
+    and bcast_ks lowers through _bcast_ks_f5:
+    - GPU INTT + qhat^-1; UP own limbs; switch ModUp; DOWN per digit (own limbs not
+      in the digit + the GPU's round-robin share of the K special limbs);
+    - GPU NTT, key multiply and Pmu over own + share; INTT of the share + qhat^-1;
+    - UP the shares; switch ModDown; DOWN own limbs; GPU NTT, subtract, P^-1;
+    - a hoisted group shares one ModUp.
+    - Not applied: the aggregation key switch (its BConvs are already local),
+      keyswitch2 (one-limb digits), P = 1.
+  - Scheduler: a switch op occupies its group's comm streams (serialized with the
+    collectives) and one engine lane. Lanes serve requests by arrival time: an op may
+    fill an idle gap, found by bisect over each lane's busy intervals.
+  - Metrics: summary["switch_compute"] (events, MACs, busy_us, up / down bytes,
+    sram_peak_bytes, the MAC rate in GPU-equivalents); critical-path "switch_bconv";
+    a Perfetto track per lane.
+- Files:
+  - simfhe/netsim/{switch_compute,analytic,scheduler}.py
+  - simfhe/multigpu/{events,lowering,cerium_params}.py
+  - simfhe/obs/{log,metrics,export}.py
+  - simfhe/run.py
+  - tests/test_switch_bconv.py
+- Tests: pytest: 315 passed, 1 skipped. Pinned:
+  - MAC hand checks at L = 51, P = 8: ModUp 171,245,568; ModDown 86,900,736; total
+    258,146,304;
+  - bytes conserved (ModUp up = L limbs; down = sum of (L - alpha_d) + 4K; ModDown
+    up 2K, down 2L);
+  - total ops (GPU + 2 x MACs) at P = 8 equal the 1-GPU ops to 1%; without F5 they
+    are 2.33x;
+  - a hoisted group has 1 ModUp and r ModDowns;
+  - F5 off, or P = 1, leaves the lowering unchanged;
+  - the timing formulas (streaming and store-and-forward) and the SRAM need;
+  - lanes contend (1 lane serializes, 2 overlap);
+  - the config path.
+  - First look: one key switch at P = 8 takes 409.7 us with F5 at 1e12 MAC/s
+    (0.32 GPU-equivalents) vs 161.9 us as implemented. E9 sweeps the rate for the
+    break-even.
+- Report-ready: no (E9 next).
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: E9 (a)-(d), the bytes table, and the suite sweep (bootstrap-level
+  kernels, HELR, ResNet-20).
+
+## 2026-11-25 01:29  C2  GPU mappings (cerium / limb_only / task_only); summary figure polish  [done; results follow]
+- Implemented:
+  - inventory option mapping, rules in inventory.remap:
+    - limb_only: one stream over all P GPUs, every op limb-split, bootstraps on all
+      GPUs; no ciphertext moves.
+    - task_only: single-GPU streams. Cerium's stream count is kept; a phase Cerium
+      limb-splits over all GPUs gets min(P, its widest op count) streams. Every
+      ciphertext move (each multicast delivery) is point-to-point (op "p2p"): it
+      keeps Cerium's dependencies (an input waits for the phase's inputs, an output
+      for its stream) and costs a 2-GPU AllGather.
+  - Fix: dependency tuples are deduplicated (_uniq), and a group's state is dropped
+    from the phase barrier only when its last chunk's output moves cover it.
+    - Without this, ResNet-20 task_only grew its tuples exponentially: a 91 GB
+      process, killed.
+    - Cerium-mapping times are unchanged: c_validation values reproduce exactly.
+  - experiments/c2_mappings.py: mappings.csv and fig_mappings.pdf (speedup and
+    wire GiB at P = 8, apps as rows). P = 16 is not compared, since Cerium's
+    transformer programs assert gpus in [2, 4, 8].
+  - suite_eval polish (fhe-sim): a "light = NVLS" legend entry in the switch panel;
+    model dots drawn over the Cerium circles in the speedup panel.
+- Files:
+  - simfhe/workloads/inventory.py
+  - experiments/{c2_mappings,suite_eval}.py
+  - tests/test_transformer.py
+- Tests: pytest: 315 passed, 1 skipped. Pinned:
+  - every mapping keeps 184 bootstraps;
+  - limb_only moves ciphertexts only inside bootstraps, and its widest group is P;
+  - task_only collectives span 2 GPUs;
+  - all mappings agree at P = 1.
+- Experiments (scratch; results/c2_mappings at the next clean commit). Speedup and
+  wire GiB per run at P = 8:
+  - Llama: cerium 5.66x, 1795 GiB; limb_only 1.07x, 17500 GiB, 43% exposed comm;
+    task_only 5.65x, 324 GiB.
+  - BERT: cerium 3.31x, 226 GiB; limb_only 1.14x, 2704 GiB; task_only 2.93x,
+    9.4 GiB. Cerium wins here with 2-GPU bootstraps and the limb-split O projection.
+  - ResNet-20: cerium 1.52x; limb_only 1.24x; task_only 0.99x (only its bootstraps
+    can use more GPUs).
+  - Reading:
+    - limb-splitting everything is hopeless for transformers (a key switch per
+      rotation becomes an AllGather);
+    - Cerium's streams are what scales;
+    - Llama's task_only bytes show that Cerium's P-partition moves are mostly the
+      inferred padding (E4 caveat).
+- Report-ready: yes (READY FOR REPORT: C2, results/c2_mappings).
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: A9 index (docs/RESULTS.md), then G1 / E9.
+
 ## 2026-11-25 00:30  E8  Suite-wide evaluation (T2 kernels + T3 apps), summary figure*  [done; results follow]
 - Implemented: experiments/suite_eval.py, rewritten for the full suite.
   - 13 workloads, as rows in one fixed order in every figure:
@@ -43,7 +144,7 @@ first.
   - Breakdown: exposed comm is largest for HELR (39%), EvalMod (44%) and bootstrap
     (30%). Idle dominates BERT (53%), ResNet-20 (47%) and RMSNorm (72%).
 - Report-ready: yes (READY FOR REPORT: E8, results/suite_eval).
-- Commit: this entry's hash goes in the next entry.
+- Commit: 92f7b82; results 638991c.
 - Open issues / next: C2 mappings (cerium / limb_only / task_only); A9 hand-off.
 
 ## 2026-11-25 00:09  C3 (follow-up)  GPU-to-GPU hiding: per-stream receives, pipelining; T2 kernels  [in progress]

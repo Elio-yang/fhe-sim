@@ -14,6 +14,7 @@ COMPUTE = "compute"
 COMM = "comm"
 LINK = "link"
 HOST = "host"
+SWITCH_COMPUTE = "switch_compute"
 
 
 @dataclass

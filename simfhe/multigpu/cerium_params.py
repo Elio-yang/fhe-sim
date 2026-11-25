@@ -79,6 +79,10 @@ class CeriumParams:
     double_angle: int = 3
     evalmod_streams: int = 2
 
+    # F5 (Milestone G1): lower broadcast key switches with their BConvs in the switch.
+    # Set by run.build from system.switch.F5.
+    switch_bconv: bool = False
+
     def __post_init__(self):
         if self.P < 1:
             raise ValueError(f"P must be at least 1, got {self.P}")

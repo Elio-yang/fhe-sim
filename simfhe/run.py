@@ -33,6 +33,7 @@ run:
 
 import argparse
 import copy
+from dataclasses import replace
 from pathlib import Path
 
 import yaml
@@ -44,6 +45,7 @@ from simfhe.multigpu.lowering import Trace
 from simfhe.netsim.analytic import NetConfig, SwitchFeatures
 from simfhe.netsim.scheduler import ScheduleConfig, schedule
 from simfhe.netsim.security import SecurityConfig
+from simfhe.netsim.switch_compute import SwitchCompute
 from simfhe.netsim.topology import fabric
 from simfhe.obs import export, metrics
 from simfhe.workloads import bootstrap_cerium, keyswitch_mg, suite
@@ -168,10 +170,13 @@ def build(cfg: dict):
         fabric=fabric(sysc.get("topology", "b200x8"), **sysc.get("fabric", {})),
         security=SecurityConfig(**sysc.get("security", {})),
         switch=SwitchFeatures(**sysc.get("switch", {})),
+        switch_compute=SwitchCompute(**sysc.get("switch_compute", {})),
         **{k: ca[k] for k in ("allgather", "reducescatter", "allreduce") if k in ca},
         **sysc.get("net", {}),
     )
     sched = ScheduleConfig(**sysc.get("schedule", {}))
+    if net.switch.F5:
+        cp = replace(cp, switch_bconv=True)
     return cp, net, gpu, sched
 
 

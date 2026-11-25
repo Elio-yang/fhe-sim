@@ -21,18 +21,39 @@ Knobs (ScheduleConfig):
   registration and no staging. Reductions then pay a separate mod fix-up pass over
   their own limbs, which an F3 (mod-aware) switch reduction removes.
 
+A switch basis conversion (F5, SwitchOpEvent) occupies the comm stream of every GPU
+in its group (serialized with the collectives) and one lane of the switch compute
+engine (net.switch_compute.lanes) for its whole duration
+(switch_compute.time_switch_op).
+
 Every event also records its binding predecessor (the dependency or stream
 predecessor that set its start), from which the critical path is read.
 """
 
+from bisect import bisect_right, insort
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
 from simfhe.multigpu.cerium_params import CeriumParams
-from simfhe.multigpu.events import Collective, CommEvent, ComputeEvent, HostCopyEvent
+from simfhe.multigpu.events import (
+    Collective,
+    CommEvent,
+    ComputeEvent,
+    HostCopyEvent,
+    SwitchOpEvent,
+)
 from simfhe.multigpu.gpu_model import GpuModel
 from simfhe.netsim.analytic import CollectiveTiming, NetConfig, time_collective
-from simfhe.obs.log import COMM, COMPUTE, HOST, LINK, Interval, IntervalLog
+from simfhe.netsim.switch_compute import time_switch_op
+from simfhe.obs.log import (
+    COMM,
+    COMPUTE,
+    HOST,
+    LINK,
+    SWITCH_COMPUTE,
+    Interval,
+    IntervalLog,
+)
 
 
 @dataclass(frozen=True)
@@ -54,6 +75,7 @@ class ScheduleResult:
     pred: Dict[int, Optional[int]] = field(default_factory=dict)
     timings: Dict[int, CollectiveTiming] = field(default_factory=dict)
     staging_us: Dict[int, float] = field(default_factory=dict)
+    switch_timings: Dict[int, object] = field(default_factory=dict)
     warnings: List[str] = field(default_factory=list)
 
     @property
@@ -64,7 +86,7 @@ class ScheduleResult:
     def gpus(self) -> List[int]:
         out = set()
         for e in self.trace.events:
-            out |= set(e.group) if isinstance(e, CommEvent) else {e.gpu}
+            out |= set(e.group) if hasattr(e, "group") else {e.gpu}
         return sorted(out)
 
     def event(self, eid: int):
@@ -72,6 +94,34 @@ class ScheduleResult:
 
     def __post_init__(self):
         self._by_id = {e.id: e for e in self.trace.events}
+
+
+def _lane_slot(busy, ready, dur):
+    """Earliest start >= ready of a gap of length dur in a lane's sorted busy
+    intervals, and the event that ends right before it (or None)."""
+    t, blocker = ready, None
+    # lanes hold non-overlapping intervals, so ends are sorted too: skip to the last
+    # interval starting at or before ready
+    i = max(0, bisect_right(busy, (ready, float("inf"), float("inf"))) - 1)
+    for s, e, eid in busy[i:]:
+        if e <= t:
+            continue
+        if s >= t + dur:
+            break
+        t, blocker = e, eid
+    return t, blocker
+
+
+def _pick_lane(lanes, ready, dur):
+    """(lane, start, blocking event): the lane where the switch op can start first.
+    A lane serves requests by arrival time, so a later-issued op may use an idle gap
+    (unlike the in-order GPU streams)."""
+    best = None
+    for k, busy in enumerate(lanes):
+        t, blocker = _lane_slot(busy, ready, dur)
+        if best is None or t < best[1]:
+            best = (k, t, blocker)
+    return best
 
 
 def _hbm_us(nbytes: float, gpu: GpuModel) -> float:
@@ -146,6 +196,8 @@ def schedule(
             f"(the real system has {net.fabric.max_gpus})"
         )
     host_gpus = len({e.gpu for e in trace.events if isinstance(e, HostCopyEvent)})
+    # busy intervals per switch lane, sorted: (start, end, event id)
+    lanes: List[List[tuple]] = [[] for _ in range(net.switch_compute.lanes)]
     free: Dict[tuple, float] = {}  # (gpu, stream) -> time the stream is free
     last: Dict[tuple, int] = {}  # (gpu, stream) -> last event id on it
 
@@ -174,6 +226,54 @@ def schedule(
                 )
             )
             free[key], last[key] = start + dur, ev.id
+        elif isinstance(ev, SwitchOpEvent):
+            timing = time_switch_op(ev, net, net.switch_compute)
+            res.switch_timings[ev.id] = timing
+            start = ready
+            if config.serialize_collectives:
+                for g in ev.group:
+                    key = (g, COMM)
+                    if free.get(key, 0.0) > start:
+                        start, pred = free[key], last[key]
+            dur = timing.time_us * ev.count
+            lane, at, blocker = _pick_lane(lanes, start, dur)
+            if at > start:
+                start, pred = at, blocker
+            n = len(ev.group)
+            for r, g in enumerate(ev.group):
+                res.log.add(
+                    Interval(
+                        f"gpu{g}.{COMM}",
+                        start,
+                        start + dur,
+                        ev.kind,
+                        COMM,
+                        ev.id,
+                        ev.scope,
+                        bytes=(ev.up_limbs[r] + ev.down_limbs[r])
+                        * ev.limb_bytes
+                        * ev.count,
+                        real_bytes=(ev.up_limbs[r] + ev.down_limbs[r])
+                        * ev.limb_bytes
+                        * ev.count,
+                        args={"switch_lane": lane, "macs": ev.macs},
+                    )
+                )
+                key = (g, COMM)
+                free[key], last[key] = max(free.get(key, 0.0), start + dur), ev.id
+            res.log.add(
+                Interval(
+                    f"switch.lane{lane}",
+                    start,
+                    start + dur,
+                    ev.kind,
+                    SWITCH_COMPUTE,
+                    ev.id,
+                    ev.scope,
+                    args={"macs": ev.macs * ev.count, "gpus": n},
+                )
+            )
+            insort(lanes[lane], (start, start + dur, ev.id))
         elif isinstance(ev, HostCopyEvent):
             key = (ev.gpu, HOST)
             start = ready
