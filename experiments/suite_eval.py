@@ -36,6 +36,7 @@ SimplePIR) into results/suite_extra, labeled by kind ("ext." = extrapolation,
 """
 
 import argparse
+import os
 
 from experiments.common import (
     BAR,
@@ -44,6 +45,8 @@ from experiments.common import (
     COLL_LABEL,
     NAVY,
     OCHRE,
+    RESULTS,
+    TALK_FONT,
     TEAL,
     TEXT,
     baseline,
@@ -380,7 +383,7 @@ def panel_cc(ax, cc, names):
         hl.append(label)
     ax.axvline(1.0, color=TEXT, linewidth=0.6)
     hi = max(num(r, "slowdown") for r in cc)
-    ax.set_xlim(0.995, max(1.01, hi + 0.005))
+    ax.set_xlim(0.995, max(1.01, hi + max(0.005, 0.08 * (hi - 0.995))))
     return handles, hl
 
 
@@ -473,16 +476,18 @@ def plot_summary(scaling, traffic, switch, cc, breakdown, out):
         "cc": lambda ax: panel_cc(ax, cc, names),
         "breakdown": lambda ax: panel_breakdown(ax, breakdown),
     }
-    legend_top_in = 0.42  # three legend rows at 6.5 pt
-    height = _height(len(names)) + legend_top_in
+    talk = os.environ.get("SIMFHE_TALK") == "1"  # slide mode (experiments/talk.py)
+    kt = TALK_FONT if talk else 1.0
+    legend_top_in = 0.42 * kt  # three legend rows at 6.5 pt
+    height = 7.0 * kt * 9 / 16 if talk else _height(len(names)) + legend_top_in
     plt, fig, _ = fig_col(height)
     fig.clf()
-    fig.set_size_inches(7.0, height)
+    fig.set_size_inches(7.0 * kt, height)
     axes = fig.subplots(1, len(order), sharey=True)
     fig.subplots_adjust(
-        left=0.105,
+        left=0.105 + (0.03 if len(names) > 13 else 0.0),
         right=0.99,
-        bottom=0.42 / height,
+        bottom=0.42 * kt / height,
         top=1 - legend_top_in / height,
         wspace=0.2,
     )
@@ -498,6 +503,10 @@ def plot_summary(scaling, traffic, switch, cc, breakdown, out):
         handles, hl = draw[key](ax)
         if key in ("traffic", "breakdown"):
             ax.set_xticks([0, 50, 100])
+        elif talk and key in ("switch", "cc"):  # slide fonts: fewer ticks
+            from matplotlib.ticker import MaxNLocator
+
+            ax.xaxis.set_major_locator(MaxNLocator(nbins=3))
         ax.set_xlabel(SUMMARY_XLABELS[key])
         if key == "traffic":  # two columns, rows read AG RS / AR pad / pad (inf.)
             handles = [handles[i] for i in (0, 2, 4, 1, 3)]
@@ -524,14 +533,37 @@ def main(argv=None):
     ap.add_argument("--out", default=None)
     ap.add_argument("--apps", default=None, help="comma-separated suite names")
     ap.add_argument(
+        "--combined",
+        action="store_true",
+        help="results/suite_eval + results/suite_extra into results/suite_all "
+        "(the paper's 21-workload figure; plots only)",
+    )
+    ap.add_argument(
         "--extra",
         action="store_true",
         help="the workloads beyond Cerium's (suite.EXTRA) into results/suite_extra",
     )
     ap.add_argument("--plot-only", action="store_true")
     args = ap.parse_args(argv)
-    out = out_dir("suite_extra" if args.extra else "suite_eval", args.out)
     files = ("scaling", "traffic", "switch", "cc", "breakdown")
+    if args.combined:
+        out = out_dir("suite_all", args.out)
+        if not args.plot_only:  # Cerium's rows first, then the extra ones
+            for f in files:
+                rows = read_csv(RESULTS / "suite_eval" / f"{f}.csv")
+                rows += read_csv(RESULTS / "suite_extra" / f"{f}.csv")
+                write_csv(out / f"{f}.csv", rows)
+            write_meta(
+                out,
+                "suite_all",
+                {"sources": ["results/suite_eval", "results/suite_extra"]},
+                {"apps": [r["app"] for r in read_csv(out / "traffic.csv")]},
+                argv,
+            )
+        plot_all(*(read_csv(out / f"{f}.csv") for f in files), out)
+        print(f"wrote {out}")
+        return
+    out = out_dir("suite_extra" if args.extra else "suite_eval", args.out)
     if args.plot_only:
         plot_all(*(read_csv(out / f"{f}.csv") for f in files), out)
         return

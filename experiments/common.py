@@ -278,13 +278,67 @@ def plt_style():
             "hatch.linewidth": 0.6,
         }
     )
+    if os.environ.get("SIMFHE_TALK") == "1":
+        _talk_mode(plt)
     return plt
+
+
+# Slide mode (experiments/talk.py): SIMFHE_TALK=1 scales every font by TALK_FONT
+# (the papers' 6.5-8 pt become 13-16 pt) and lines / markers by TALK_LINE, and
+# save_fig makes the figure 16:9 at TALK_FONT times its width.
+TALK_FONT = 2.2
+TALK_LINE = 1.6
+
+
+def _talk_mode(plt):
+    import matplotlib.legend as mlegend
+    import matplotlib.lines as mlines
+    import matplotlib.patches as mpatches
+    import matplotlib.text as mtext
+
+    rc = plt.rcParams
+    for k in ("font.size", "legend.fontsize"):
+        rc[k] = rc[k] * TALK_FONT
+    rc["hatch.linewidth"] = rc["hatch.linewidth"] * TALK_LINE
+    rc["grid.linewidth"] = rc["grid.linewidth"] * TALK_LINE
+    if getattr(mtext.Text, "_simfhe_talk", False):
+        return
+
+    def scaled(orig, k):
+        def f(self, v, *a, **kw):
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                v = v * k
+            return orig(self, v, *a, **kw)
+
+        return f
+
+    # explicit sizes (fontsize=7, rc-derived tick / axis label sizes) go through
+    # set_fontsize; default-sized text uses the scaled rc font.size
+    mtext.Text.set_fontsize = scaled(mtext.Text.set_fontsize, TALK_FONT)
+    mlines.Line2D.set_linewidth = scaled(mlines.Line2D.set_linewidth, TALK_LINE)
+    mlines.Line2D.set_markersize = scaled(mlines.Line2D.set_markersize, TALK_LINE)
+    mpatches.Patch.set_linewidth = scaled(mpatches.Patch.set_linewidth, TALK_LINE)
+    init = mlegend.Legend.__init__
+
+    def legend_init(self, *a, **kw):
+        fs = kw.get("fontsize")
+        if isinstance(fs, (int, float)):
+            kw["fontsize"] = fs * TALK_FONT
+        return init(self, *a, **kw)
+
+    mlegend.Legend.__init__ = legend_init
+    mtext.Text._simfhe_talk = True
 
 
 def save_fig(fig, path, rect=None):
     """Compact layout, then a vector PDF only (no PNG). ``rect`` reserves figure
     space (e.g. a figure-level legend row on top: rect=(0, 0, 1, 0.88))."""
+    import os
+
     kw = {"rect": rect} if rect is not None else {}
+    if os.environ.get("SIMFHE_TALK") == "1":  # a 16:9 slide figure
+        w = fig.get_size_inches()[0] * TALK_FONT
+        fig.set_size_inches(w, w * 9 / 16)
     fig.tight_layout(pad=0.1, w_pad=0.6, h_pad=0.3, **kw)
     fig.savefig(str(path) if str(path).endswith(".pdf") else f"{path}.pdf")
 

@@ -192,7 +192,7 @@ def plot(out, rows):
     handles.append(ax.plot([], [], "o", color=TEXT, alpha=0.35, markersize=4)[0])
     hl.append("light = nccl")
     ax.axvline(1.0, color=TEXT, lw=0.6)
-    ax.set_xlabel("Bootstrap, P = 8: time vs as implemented")
+    ax.set_xlabel("Bootstrap, P = 8: time vs as implemented", loc="right")
     fig.legend(
         handles,
         hl,

@@ -15,6 +15,7 @@ Cerium's staging copies it rides on the copy-out, so the CSV also has zero_copy 
 """
 
 import argparse
+import os
 
 from experiments.common import (
     BAR,
@@ -130,10 +131,13 @@ def plot_figs(rows, refs, out):
         ("alpha_beta", "available", "ideal switch", TEAL, "^", "-"),
     ]
     lows = []
+    talk = os.environ.get("SIMFHE_TALK") == "1"  # slides: end values in the legend
     for model, policy, label, color, marker, ls in lines:
         vals = _series(rows, model, policy)
         rel = [v / vals[0] for v in vals]
         lows += rel
+        if talk:
+            label = f"{label} ({rel[-1]:.3f})"
         ax.plot(
             x,
             rel,
@@ -144,14 +148,15 @@ def plot_figs(rows, refs, out):
             linestyle=ls,
             label=label,
         )
-        ax.annotate(
-            f"{rel[-1]:.3f}",
-            (x[-1], rel[-1]),
-            textcoords="offset points",
-            xytext=(4, -2),
-            fontsize=7,
-            color=TEXT2,
-        )
+        if not talk:
+            ax.annotate(
+                f"{rel[-1]:.3f}",
+                (x[-1], rel[-1]),
+                textcoords="offset points",
+                xytext=(4, -2),
+                fontsize=7,
+                color=TEXT2,
+            )
     for k, ref in enumerate(refs):
         model = ref["model"]
         base = _series(rows, model, "available")[0]

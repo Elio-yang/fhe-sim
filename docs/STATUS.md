@@ -4,6 +4,49 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 07:34  T  Talk material (Dec 3) and the 21-workload figure  [done]
+- Implemented:
+  - Slide mode in experiments/common.py, turned on by SIMFHE_TALK=1:
+    - every font scaled by TALK_FONT = 2.2 (6.5-8 pt become 14-18 pt), via
+      rcParams, Text.set_fontsize and Legend fontsize;
+    - lines, markers and bar edges scaled by 1.6;
+    - save_fig makes the figure 16:9 at 2.2x its width.
+    The paper figures are unchanged when it is off.
+  - suite_eval's two-column summary follows slide mode: 16:9, scaled margins,
+    3 ticks on the switch / CC panels.
+  - e5's slide version puts the end values in the legend (the end labels
+    collided at slide size).
+  - experiments/talk.py:
+    - redraws each figure from a scratch copy of its committed CSVs
+      (--plot-only) into results/talk/<name>.pdf: fig_suite_summary,
+      fig_suite_all, fig_validation, fig_e9_ks, fig_e4_fabrics,
+      fig_e10_bootstrap, fig_switch_ladder, fig_breakdown, fig_ks_speedup;
+    - speaker_table.csv / .tex: Observations 1-17 (fhe-sim's list) with every
+      number computed from its source CSV;
+    - the headline wording from the paper.
+  - suite_eval --combined (fhe-sim's request): results/suite_eval +
+    results/suite_extra into results/suite_all (the paper's 21-workload figure,
+    plots only).
+  - The CC panel's x-limit gets 8% headroom (SimplePIR's 1.297 now ends at about
+    1.32).
+  - fig_e10_bootstrap: the x label overflowed the right edge in the paper version
+    too; it is now right-aligned to the axes (loc="right").
+- Files:
+  - experiments/common.py
+  - experiments/talk.py
+  - experiments/suite_eval.py
+  - experiments/e5_switch_ladder.py
+  - experiments/e10_switch_whatifs.py
+  - tests/test_talk.py
+  - docs/RESULTS.md
+- Tests: pytest: 398 passed, 2 skipped. The new speaker-table test skips until
+  results/suite_all exists.
+- Report-ready: suite_all and talk are ready (results in the next commit:
+  suite_all and talk generated at this commit; suite_eval, suite_extra and e10
+  figures redrawn with --plot-only, CSVs unchanged).
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: fhe-sim checks the speaker table against the paper.
+
 ## 2026-11-25 07:02  X  Extra workloads beyond Cerium's benchmarks (suite_extra)  [done]
 - Implemented (user request: "more apps, like GEMM, GEMV, SimplePIR, more diverse
   workloads"):
