@@ -1,6 +1,6 @@
 {
   "experiment": "c_validation",
-  "git": "028196d8c961e00b7a79657c79b6a0894cf9211b",
+  "git": "ec5de5782c11b327d6f0491320c4bdb82d1a2954",
   "calibration": {
     "gpu_preset": "<gpu>_cerium",
     "kernel_fixed_us": 4.274,
@@ -15,6 +15,8 @@
   "inventory_options": {
     "mac_fusion": "chain",
     "pt_limb_fraction": 0.008403361344537815,
-    "b35_pruned": false
+    "b35_pruned": false,
+    "host_weights": null,
+    "host_pt_fraction": 0.008403361344537815
   }
 }
