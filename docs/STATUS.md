@@ -4,6 +4,68 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 16:57  P4 (branch p4-switch)  A P4-programmable switch, first order (research prototype)  [done]
+- Implemented (user, via fhe-sim: "assume the switch can support P4 ... research
+  prototype, we dont need exact behaviours"; branch p4-switch off 351551c, never
+  merged to master):
+  - simfhe/netsim/p4.py: P4Switch (config system.p4), with assumptions A1-A6 as
+    fields:
+    - where: scaleup / scaleout / both;
+    - call_latency_us 3;
+    - packets of 256 B payload + 64 B header; 4 KiB MTU for multicast;
+    - agg_rate_fraction 1;
+    - modadd_passes 2 (F3);
+    - 16 MiB of registers, slot loop 1.3 us, skew_us 0;
+    - mac_rate_per_s None (pure RMT) or a rate (P4 + extern).
+  - analytic: on a P4 scale-up switch, switch_multicast / switch_reduce cost one
+    call:
+    - latency call_latency_us (no NVLS 25 us, no plateau, under either latency
+      model);
+    - reductions at line x 256/320 x agg_rate_fraction (/2 with F3), capped by
+      16 MiB / (loop + skew);
+    - multicast at line x 4096/4160;
+    - F4 as before;
+    - P4 offers the switch algorithms without NVLS.
+  - Switch ops (F5-F7) cost one P4 call. F7's adds cost no pipeline time.
+    F5 / F6 MACs run at mac_rate_per_s (extern). On pure RMT, run.build turns
+    F5 / F6 off with a warning.
+  - topo_time: on a P4 ToR (scale-out), each hierarchical stage takes the faster
+    of its ring and one P4 call (call latency + NIC hop). An AllReduce's
+    inter-server RS + AG may merge into one in-network AllReduce on the shard
+    (SHARP-like). With "both", the NVLink stages are P4 calls too.
+  - Presets b200x16_4srv / b200x16_8srv: 16 GPUs as 4 x 4 and 8 x 2 servers,
+    what-ifs. Cerium has key-switch digit tables only up to 16 GPUs, so more
+    GPUs are not possible.
+  - configs/baseline_p4_rmt.yaml and baseline_p4_extern.yaml (10 B200-eq =
+    3.2e13 MACs/s).
+  - experiments/e11_p4_switch.py -> results/e11_p4, parts (a)-(f) plus an L2
+    packet check, with --talk slides.
+  - docs/p4/fhe_agg.p4: a P4_16 sketch for the talk (not compiled; p4c is not
+    installed).
+- Files:
+  - simfhe/netsim/p4.py
+  - simfhe/netsim/analytic.py
+  - simfhe/netsim/switch_compute.py
+  - simfhe/netsim/topo_time.py
+  - simfhe/netsim/topology.py
+  - simfhe/run.py
+  - configs/baseline_p4_*.yaml
+  - experiments/e11_p4_switch.py
+  - tests/test_p4.py
+  - tests/test_e11.py
+  - docs/p4/fhe_agg.p4
+- Tests: pytest: 410 passed, 1 skipped. New:
+  - P4 bandwidths and window cap;
+  - one 3 us call per switch collective;
+  - RMT without a multiplier (F5 off, warning) vs extern;
+  - F7 adds in the pipeline;
+  - the scale-out stage choice and the all-P4 latency (3 + 8 + 3 us);
+  - P4 off changes nothing (bootstrap 7.500 ms);
+  - the latency bound explains 80-90% of the P4 gain up to 10 us.
+- Report-ready: ready for review on the branch (results in the next commit).
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: fhe-sim review.
+
 ## 2026-11-25 07:34  T  Talk material (Dec 3) and the 21-workload figure  [done]
 - Implemented:
   - Slide mode in experiments/common.py, turned on by SIMFHE_TALK=1:
