@@ -1,0 +1,23 @@
+{
+  "experiment": "e1_keyswitch",
+  "git": "df57b7e7bdc011833f156e28e525bdcc7a50da7a",
+  "calibration_scale": 1.2808855844953608,
+  "calibration_target_ms": 14.5,
+  "command": "python -m experiments.e1_keyswitch",
+  "baseline": "cerium_as_implemented",
+  "schemes": {
+    "bcast": {
+      "scheme": "bcast"
+    },
+    "agg_g8": {
+      "scheme": "agg",
+      "giant_steps": 8
+    }
+  },
+  "gpus": [
+    1,
+    2,
+    4,
+    8
+  ]
+}

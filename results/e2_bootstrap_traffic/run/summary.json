@@ -1,0 +1,146 @@
+{
+  "makespan_us": 5839.083104140065,
+  "gpus": 8,
+  "events": {
+    "compute": 4160,
+    "comm": 69
+  },
+  "breakdown_mean_us": {
+    "compute": 3798.683716068024,
+    "exposed_comm": 1951.924687051131,
+    "wait": 87.94706607194883,
+    "imbalance": 0.5276349489606673,
+    "hidden_comm": 0.0
+  },
+  "comm_hidden_fraction": 0.0,
+  "critical_path_us": {
+    "compute": 3887.158417088934,
+    "comm_latency": 1214.759277343751,
+    "comm_bandwidth": 591.7315880041065,
+    "comm_staging": 145.43382170327683
+  },
+  "bytes": {
+    "wire": 2162163712,
+    "real": 1916534784,
+    "padding": 245628928
+  },
+  "collectives": {
+    "by_type": {
+      "allgather": 60,
+      "reducescatter": 8,
+      "allreduce": 1
+    },
+    "by_algorithm": {
+      "switch_multicast": 9,
+      "ring": 55,
+      "switch_reduce": 5
+    },
+    "by_origin": {
+      "modraise": 1,
+      "bcast_ks": 30,
+      "agg_ks": 7,
+      "rescale": 28,
+      "cross_partition": 3
+    },
+    "latency_bound": 62
+  },
+  "switch": {
+    "bytes_in": 2162163712.0,
+    "bytes_out": 2376073216.0,
+    "real_bytes_in": 1916534784.0,
+    "replicated": 478150656.0,
+    "calls_switch_multicast": 9.0,
+    "calls_ring": 55.0,
+    "absorbed": 264241152.0,
+    "calls_switch_reduce": 5.0
+  },
+  "warnings": [
+    "collective 1485 (allgather, m=12, P=8): Cerium debug assert fails (96 >= 64)"
+  ],
+  "switch_policy": "force",
+  "notes": [
+    "nccl_like chose ring (ring 27.8 us, switch_multicast 30.6 us)",
+    "nccl_like chose ring (ring 32.1 us, switch_multicast 41.8 us)",
+    "nccl_like chose ring (ring 33.2 us, switch_multicast 44.5 us)",
+    "nccl_like chose ring (ring 34.3 us, switch_multicast 47.3 us)",
+    "nccl_like chose ring (ring 35.4 us, switch_multicast 50.1 us)",
+    "nccl_like chose ring (ring 36.5 us, switch_multicast 52.9 us)",
+    "nccl_like chose ring (ring 37.6 us, switch_multicast 55.7 us)",
+    "nccl_like chose ring (ring 75.6 us, switch_multicast 82.4 us)",
+    "nccl_like chose ring (ring 75.6 us, switch_reduce 82.4 us)",
+    "nccl_like chose ring (ring 80.7 us, switch_reduce 92.0 us)",
+    "nccl_like chose switch_multicast (ring 50.2 us, switch_multicast 34.6 us)",
+    "nccl_like chose switch_multicast (ring 52.7 us, switch_multicast 39.4 us)",
+    "nccl_like chose switch_multicast (ring 60.3 us, switch_multicast 53.7 us)",
+    "nccl_like chose switch_multicast (ring 62.9 us, switch_multicast 58.5 us)",
+    "nccl_like chose switch_reduce (ring 52.7 us, switch_reduce 39.4 us)",
+    "nccl_like chose switch_reduce (ring 60.3 us, switch_reduce 53.7 us)",
+    "nccl_like chose switch_reduce (ring 92.4 us, switch_reduce 35.1 us)"
+  ],
+  "breakdown_per_gpu_us": {
+    "0": {
+      "compute": 3876.7500507997356,
+      "exposed_comm": 1951.9246870511315,
+      "wait": 10.408366289198057,
+      "imbalance": 0.0,
+      "hidden_comm": 0.0,
+      "comm": 1951.9246870511315
+    },
+    "1": {
+      "compute": 3854.723690021293,
+      "exposed_comm": 1951.9246870511315,
+      "wait": 32.43472706764078,
+      "imbalance": 0.0,
+      "hidden_comm": 0.0,
+      "comm": 1951.9246870511315
+    },
+    "2": {
+      "compute": 3819.52244445668,
+      "exposed_comm": 1951.9246870511315,
+      "wait": 66.93245936697258,
+      "imbalance": 0.7035132652808898,
+      "hidden_comm": 0.0,
+      "comm": 1951.9246870511315
+    },
+    "3": {
+      "compute": 3802.0922119247934,
+      "exposed_comm": 1951.9246870511315,
+      "wait": 84.36269189886025,
+      "imbalance": 0.7035132652808898,
+      "hidden_comm": 0.0,
+      "comm": 1951.9246870511315
+    },
+    "4": {
+      "compute": 3823.0516567942054,
+      "exposed_comm": 1951.9246870511315,
+      "wait": 63.4032470294469,
+      "imbalance": 0.7035132652808898,
+      "hidden_comm": 0.0,
+      "comm": 1951.9246870511315
+    },
+    "5": {
+      "compute": 3784.9851935673555,
+      "exposed_comm": 1951.9246870511315,
+      "wait": 101.46971025629773,
+      "imbalance": 0.7035132652808898,
+      "hidden_comm": 0.0,
+      "comm": 1951.9246870511315
+    },
+    "6": {
+      "compute": 3725.070300526787,
+      "exposed_comm": 1951.9246870511315,
+      "wait": 161.38460329686586,
+      "imbalance": 0.7035132652808898,
+      "hidden_comm": 0.0,
+      "comm": 1951.9246870511315
+    },
+    "7": {
+      "compute": 3703.274180453345,
+      "exposed_comm": 1951.9246870511315,
+      "wait": 183.18072337030844,
+      "imbalance": 0.7035132652808898,
+      "hidden_comm": 0.0,
+      "comm": 1951.9246870511315
+    }
+  }
+}

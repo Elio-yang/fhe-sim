@@ -1,0 +1,24 @@
+{
+  "experiment": "e5_switch_ladder",
+  "git": "df57b7e7bdc011833f156e28e525bdcc7a50da7a",
+  "calibration_scale": 1.2808855844953608,
+  "calibration_target_ms": 14.5,
+  "command": "python -m experiments.e5_switch_ladder",
+  "baseline": "cerium_as_implemented",
+  "P": 8,
+  "steps": [
+    "baseline",
+    "+F1",
+    "+F2",
+    "+F3",
+    "+F4"
+  ],
+  "models": [
+    "nccl",
+    "alpha_beta"
+  ],
+  "policies": [
+    "force",
+    "available"
+  ]
+}

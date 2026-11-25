@@ -1,0 +1,38 @@
+{
+  "experiment": "e3_bootstrap_scaling",
+  "calibration_scale": 1.2808855844953608,
+  "b200_predicted_ms": {
+    "1": 14.50000000000001,
+    "2": 8.891361656452741,
+    "4": 6.685933397779525,
+    "8": 5.839083104140065
+  },
+  "b200_published_ms": {
+    "1": 14.5,
+    "2": 9.9,
+    "4": 8.2,
+    "8": 7.5
+  },
+  "b200_speedup_p8": 2.4832665919276136,
+  "published_speedup_p8": 1.9333333333333333,
+  "ladder_ms": {
+    "1 stream": 7.581166661817074,
+    "+2 EvalMod streams": 5.851910009928896,
+    "+AR merge (impl.)": 5.839083104140065,
+    "+AR merge (all)": 5.756190138361074
+  },
+  "ladder_wire_MiB": {
+    "1 stream": 1362.0,
+    "+2 EvalMod streams": 2066.0,
+    "+AR merge (impl.)": 2062.0,
+    "+AR merge (all)": 2026.0
+  },
+  "events_per_gpu_p8": 521,
+  "cerium_kernels_per_bootstrap": 472,
+  "small_kernel_k_to_match_p8": 9.927734375,
+  "notes": [
+    "Calibrated on the 1-GPU B200 bootstrap only; P > 1 are predictions.",
+    "Cerium's 58% hidden comm is for Llama blocks; a bootstrap is a chain per GPU, so hidden comm is ~0 here.",
+    "H100/A100 rows reuse the B200 scale (preset op rates are rough guesses)."
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "experiment": "e2_bootstrap_traffic",
+  "P": 8,
+  "collectives": 69,
+  "by_type": {
+    "allgather": 60,
+    "reducescatter": 8,
+    "allreduce": 1
+  },
+  "payload_MiB": 507.5,
+  "padding_fraction_of_payload": 0.12857142857142856,
+  "wire_MiB_as_implemented": 2062.0,
+  "wire_MiB_ring": 2551.0,
+  "ring_crossover_MiB": {
+    "allgather": 35.208050177148884,
+    "allreduce": 30.838622915580345
+  },
+  "calls_below_crossover": 69,
+  "latency_bound_calls_as_implemented": 62,
+  "makespan_ms": 5.839083104140065
+}

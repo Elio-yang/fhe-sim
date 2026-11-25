@@ -1,0 +1,118 @@
+{
+  "cerium_params": {
+    "logN": 16,
+    "prime_bits": 28,
+    "word_bytes": 4,
+    "num_primes": 64,
+    "L": 51,
+    "P": 8,
+    "limb_placement": "round_robin",
+    "max_limbs_per_collective": 63,
+    "cap_policy": "split",
+    "collective_fusion": true,
+    "cts_stages": 4,
+    "stc_stages": 3,
+    "evalmod_degree": 30,
+    "double_angle": 3,
+    "evalmod_streams": 2
+  },
+  "net": {
+    "fabric": {
+      "name": "b200x8",
+      "kind": "switch",
+      "max_gpus": 8,
+      "links_per_gpu": 18,
+      "nccl_link_bw_GBps": 40.1,
+      "link_bw_GBps": null,
+      "nominal_link_bw_GBps": 900.0,
+      "nvls_efficiency": 0.74,
+      "nvls": true,
+      "blackwell_nvlink": true,
+      "hop_latency_us": 1.0,
+      "switch_latency_ns": 300.0
+    },
+    "security": {
+      "cc_mode": false,
+      "cc_bw_factor": 0.8432432432432433,
+      "crypto_latency_us": 0.0,
+      "nvls_in_cc": false,
+      "fhe_flows_exempt": false
+    },
+    "switch": {
+      "F1": false,
+      "F2": false,
+      "F3": false,
+      "F4": false,
+      "policy": "force"
+    },
+    "latency_model": "nccl",
+    "protocol": "simple",
+    "allgather": "nccl_like",
+    "reducescatter": "nccl_like",
+    "allreduce": "nccl_like",
+    "nccl_channels": 16,
+    "nvls_channels": 16,
+    "nvls_ctas": null,
+    "collective_sync_us": 2.0,
+    "link_efficiency": 1.0
+  },
+  "gpu": {
+    "name": "b200",
+    "hbm_bw_GBps": 8000.0,
+    "mod_ops_per_s": 4000000000000.0,
+    "hbm_bw_eff": 1.0247084675962888,
+    "ops_eff": 1.2808855844953608,
+    "kernel_launch_us": 0.5,
+    "launch_per": "event",
+    "comm_sm_fraction": 0.0,
+    "small_kernel_k": 0.0
+  },
+  "schedule": {
+    "serialize_collectives": true,
+    "staging_copies": true,
+    "zero_copy": false
+  },
+  "git": "df57b7e7bdc011833f156e28e525bdcc7a50da7a",
+  "input": {
+    "workload": {
+      "type": "keyswitch"
+    },
+    "system": {
+      "gpus": 8,
+      "gpu": {
+        "preset": "b200",
+        "ops_eff": 1.2808855844953608,
+        "hbm_bw_eff": 1.0247084675962888
+      },
+      "topology": "b200x8",
+      "fabric": {},
+      "collective_algorithm": {
+        "allgather": "nccl_like",
+        "reducescatter": "nccl_like",
+        "allreduce": "nccl_like"
+      },
+      "switch": {
+        "F1": false,
+        "F2": false,
+        "F3": false,
+        "F4": false
+      },
+      "security": {},
+      "net": {
+        "latency_model": "nccl",
+        "protocol": "simple"
+      },
+      "cerium": {},
+      "schedule": {
+        "serialize_collectives": true,
+        "staging_copies": true
+      }
+    },
+    "run": {
+      "fidelity": "L1",
+      "out": "data/run",
+      "dump_trace": false,
+      "sweep": {}
+    }
+  }
+}

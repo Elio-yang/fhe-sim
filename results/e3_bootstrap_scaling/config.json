@@ -1,0 +1,44 @@
+{
+  "experiment": "e3_bootstrap_scaling",
+  "git": "df57b7e7bdc011833f156e28e525bdcc7a50da7a",
+  "calibration_scale": 1.2808855844953608,
+  "calibration_target_ms": 14.5,
+  "command": "python -m experiments.e3_bootstrap_scaling",
+  "baseline": "cerium_as_implemented",
+  "gpus": [
+    1,
+    2,
+    4,
+    8
+  ],
+  "ladder": [
+    [
+      "1 stream",
+      {
+        "evalmod_streams": 1,
+        "allreduce_merge": "off"
+      }
+    ],
+    [
+      "+2 EvalMod streams",
+      {
+        "evalmod_streams": 2,
+        "allreduce_merge": "off"
+      }
+    ],
+    [
+      "+AR merge (impl.)",
+      {
+        "evalmod_streams": 2,
+        "allreduce_merge": "cross_partition"
+      }
+    ],
+    [
+      "+AR merge (all)",
+      {
+        "evalmod_streams": 2,
+        "allreduce_merge": "all"
+      }
+    ]
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "experiment": "e6_cc",
+  "git": "df57b7e7bdc011833f156e28e525bdcc7a50da7a",
+  "calibration_scale": 1.2808855844953608,
+  "calibration_target_ms": 14.5,
+  "command": "python -m experiments.e6_cc",
+  "baseline": "cerium_as_implemented",
+  "variants": [
+    [
+      "CC off",
+      {}
+    ],
+    [
+      "CC on",
+      {
+        "cc_mode": true
+      }
+    ],
+    [
+      "CC on, NVLS kept (what-if)",
+      {
+        "cc_mode": true,
+        "nvls_in_cc": true
+      }
+    ],
+    [
+      "CC on, FHE flows exempt (what-if)",
+      {
+        "cc_mode": true,
+        "fhe_flows_exempt": true
+      }
+    ]
+  ]
+}

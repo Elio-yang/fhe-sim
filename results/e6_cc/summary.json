@@ -1,0 +1,33 @@
+{
+  "experiment": "e6_cc",
+  "CC off": {
+    "bootstrap_ms_p8": 5.839083104140065,
+    "bootstrap_slowdown": 1.0,
+    "allreduce_busbw_ratio": 1.0,
+    "allreduce_ring_busbw_ratio": 1.0
+  },
+  "CC on": {
+    "bootstrap_ms_p8": 6.111102544875264,
+    "bootstrap_slowdown": 1.0465859854850037,
+    "allreduce_busbw_ratio": 0.6109636221599547,
+    "allreduce_ring_busbw_ratio": 0.8516378377060242
+  },
+  "CC on, NVLS kept (what-if)": {
+    "bootstrap_ms_p8": 5.949084489089547,
+    "bootstrap_slowdown": 1.0188388113317806,
+    "allreduce_busbw_ratio": 0.8510531001854633,
+    "allreduce_ring_busbw_ratio": 0.8516378377060242
+  },
+  "CC on, FHE flows exempt (what-if)": {
+    "bootstrap_ms_p8": 5.839083104140065,
+    "bootstrap_slowdown": 1.0,
+    "allreduce_busbw_ratio": 1.0,
+    "allreduce_ring_busbw_ratio": 1.0
+  },
+  "notes": [
+    "cc_bw_factor = 156/185 from the published 4-GPU B200 all-reduce; crypto_latency_us = 0 (swept elsewhere).",
+    "Absolute busBW is NCCL's model value; only the ratio is calibrated.",
+    "busBW in GB/s; bootstrap on the calibrated Cerium-as-implemented baseline.",
+    "With CC off, NCCL's choice for the large AllReduce is NVLS; CC removes NVLS, so the NCCL-choice ratio mixes the algorithm change with encryption. The ring column isolates encryption (156/185)."
+  ]
+}

@@ -4,6 +4,51 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-24 20:40  A7  Results: E1, E2, E3, E5, E6  [done; E4 is Milestone B]
+- Implemented: results/ generated at df57b7e (clean); calibration scale 1.281 (1-GPU
+  B200 bootstrap = 14.5 ms).
+- Files: results/{e1_keyswitch,e2_bootstrap_traffic,e3_bootstrap_scaling,
+  e5_switch_ladder,e6_cc}/ (config.json, summary.json, CSVs, PDF, command.txt;
+  e2 also has run/ with the Perfetto timeline; e6 has cc_table.tex)
+- Tests: pytest: 193 passed, 1 skipped.
+- Key numbers:
+  - E1: bcast per-GPU 3.32x and total ops 2.33x at P = 8; agg (g = 8) 4.53x and
+    1.73x.
+  - E2 (P = 8):
+    - 69 collectives (60 AG, 8 RS, 1 AR) with 507.5 MiB of payload, 12.9% of it
+      zero padding.
+    - On the wire: 2062 MiB as implemented, 2551 MiB with ring only.
+    - All 69 calls are below the ring latency-bandwidth crossover (35 MiB AG/RS,
+      31 MiB AR).
+  - E3 (B200): predicted 14.5 / 8.89 / 6.69 / 5.84 ms vs published 14.5 / 9.9 /
+    8.2 / 7.5, i.e. 2.48x vs 1.93x at P = 8.
+    - Ladder at P = 8 (ms): 1 stream 7.58; +2 EvalMod streams 5.85; +AR merge as
+      implemented 5.84; +AR merge everywhere 5.76.
+    - Bytes on the wire: 1362 MiB with 1 stream, 2066 / 2062 / 2026 MiB after.
+    - A small-kernel k of 9.9 limbs would match 1.93x (diagnostic only).
+    - Events per GPU: 521 at P = 8, against Cerium's 472 kernels.
+  - E5 (P = 8, ring-only baseline; base, +F1, +F2, +F3, +F4, in ms):
+    - NCCL model, available: 6.02, 5.93, 5.84, 5.84, 5.79;
+    - NCCL model, force: 6.02, 6.14, 6.08, 6.08, 5.98;
+    - alpha_beta (both policies): 5.08, 4.83, 4.68, 4.68, 4.63;
+    - NCCL's own choice: 5.84 (nccl) and 4.68 (alpha_beta).
+    - F1 cuts per-GPU sent bytes from 319 to 179 MiB; F2 cuts received bytes from
+      319 to 208 MiB.
+  - E6: CC on slows the P = 8 bootstrap 1.047x, 1.019x if NVLS is kept, and 1.000x
+    with FHE flows exempt. The ring AllReduce busBW ratio under CC is 0.852 (target
+    156/185 = 0.843).
+- Report-ready: yes:
+  - Fig Q1 -> results/e2_bootstrap_traffic/
+  - Fig Q2 -> results/e3_bootstrap_scaling/
+  - Fig Q3 -> results/e5_switch_ladder/
+  - E6 table -> results/e6_cc/
+  - E1 -> results/e1_keyswitch/
+- Commit: scripts c294629, figure style df57b7e; this entry's hash goes in the next
+  entry.
+- Open issues / next:
+  - A8 (stretch): BERT layer and Llama block bootstrap counts (83 and 184).
+  - The in-switch BConv spec is pending from fhe-sim.
+
 ## 2026-11-24 20:22  A7  Experiments and figures: E1, E2, E3, E5, E6  [in progress]
 - Implemented:
   - experiments/common.py: named baselines; one-factor calibration (ops_eff and

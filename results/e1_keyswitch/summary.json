@@ -1,0 +1,55 @@
+{
+  "experiment": "e1_keyswitch",
+  "bcast_P1": {
+    "per_gpu_speedup": 1.0,
+    "total_ops_growth": 1.0,
+    "time_speedup": 1.0,
+    "makespan_us": 273.92935403494414
+  },
+  "bcast_P2": {
+    "per_gpu_speedup": 1.6606861543847367,
+    "total_ops_growth": 1.1897233201581028,
+    "time_speedup": 1.4203214743645105,
+    "makespan_us": 192.86433316619915
+  },
+  "bcast_P4": {
+    "per_gpu_speedup": 2.5256222547584186,
+    "total_ops_growth": 1.5691699604743081,
+    "time_speedup": 1.7740609076206144,
+    "makespan_us": 154.40808872923114
+  },
+  "bcast_P8": {
+    "per_gpu_speedup": 3.3248642018573684,
+    "total_ops_growth": 2.3280632411067197,
+    "time_speedup": 1.8648924892887306,
+    "makespan_us": 146.88747775450622
+  },
+  "agg_g8_P1": {
+    "per_gpu_speedup": 1.0,
+    "total_ops_growth": 1.0,
+    "time_speedup": 1.0,
+    "makespan_us": 1631.2239783380817
+  },
+  "agg_g8_P2": {
+    "per_gpu_speedup": 1.882936507936508,
+    "total_ops_growth": 1.0563155724561322,
+    "time_speedup": 1.7291125000596068,
+    "makespan_us": 943.3879971845957
+  },
+  "agg_g8_P4": {
+    "per_gpu_speedup": 3.4048295011387393,
+    "total_ops_growth": 1.1689467173683967,
+    "time_speedup": 2.743848752650784,
+    "makespan_us": 594.5021484009221
+  },
+  "agg_g8_P8": {
+    "per_gpu_speedup": 4.526732755402547,
+    "total_ops_growth": 1.7336051679113025,
+    "time_speedup": 3.233021177085312,
+    "makespan_us": 504.5509722917096
+  },
+  "notes": [
+    "Ops from SimFHE primitives at each GPU's limb counts (simfhe/multigpu/lowering.py).",
+    "The K special limbs (broadcast) and the full-basis ModDown (aggregation) are computed on every GPU, so per-GPU work falls slower than 1/P."
+  ]
+}
