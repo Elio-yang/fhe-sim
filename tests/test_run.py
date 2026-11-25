@@ -142,3 +142,29 @@ def test_gpu_preset_dict():
     cfg = run.load_config(None, ["system.gpu={preset: h100, ops_eff: 0.5}"])
     _, _, gpu, _ = run.build(cfg)
     assert gpu.name == "h100" and gpu.ops_eff == 0.5
+
+
+def test_dotted_keys_below_a_preset_string(tmp_path):
+    # gpu: b200_cerium (a string) becomes {preset: b200_cerium} when a deeper key is set,
+    # both through --set and in a sweep.
+    cfg = run.load_config(None, ["system.gpu.kernel_fixed_us=2.0"])
+    assert cfg["system"]["gpu"] == {"preset": "b200_cerium", "kernel_fixed_us": 2.0}
+    _, _, gpu, _ = run.build(cfg)
+    assert gpu.kernel_fixed_us == 2.0 and gpu.name == "b200_cerium"
+    assert (
+        run.get_dotted(run.load_config(None, []), "system.gpu.preset") == "b200_cerium"
+    )
+    cfg = run.load_config(None, [])
+    cfg["workload"] = {"type": "rescale"}
+    cfg["run"]["sweep"] = {"system.gpu.kernel_fixed_us": [1.0, 2.0]}
+    rows = list(
+        csv.DictReader(open(sweep.run_sweep(cfg, tmp_path / "s") / "sweep.csv"))
+    )
+    assert len(rows) == 2 and float(rows[0]["makespan_us"]) < float(
+        rows[1]["makespan_us"]
+    )
+    cfg["run"]["sweep_mode"] = "one_at_a_time"
+    rows = list(
+        csv.DictReader(open(sweep.run_sweep(cfg, tmp_path / "o") / "sweep.csv"))
+    )
+    assert len(rows) == 3

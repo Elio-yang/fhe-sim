@@ -1,0 +1,88 @@
+"""The application suite: every experiment loops over these workloads.
+
+Tiers:
+- "op": single CKKS operations (the T1 table);
+- "kernel": FHE kernels (linear transform, EvalMod, bootstrap, transformer kernels);
+- "app": applications (HELR training, ResNet-20, BERT-base, Llama3-8B).
+
+``published_ms`` holds Cerium's measured times on B200 where they exist (Table 1);
+they are validation points, never fitted (only the 1- and 8-GPU bootstrap is). A full
+model that repeats one structurally identical block is simulated once and scaled by
+``repeat`` (see the C milestone notes in docs/STATUS.md).
+"""
+
+from dataclasses import dataclass, field
+from typing import Callable, Dict, Optional
+
+from simfhe.workloads import bootstrap_cerium, fhe_ops, helr_mg
+
+
+def evalmod_op(tr, level=42, streams=None):
+    """EvalMod alone (Cerium's 2 streams of P/2 GPUs), from the CTS output level."""
+    cp = tr.cp
+    s = cp.evalmod_streams if streams is None else streams
+    with tr.scope("EvalMod"):
+        return bootstrap_cerium.evalmod(tr, tr.ciphertext(level), s, merge_next=False)
+
+
+@dataclass(frozen=True)
+class App:
+    name: str
+    tier: str  # "op", "kernel" or "app"
+    label: str  # short label for figures
+    builder: Callable
+    kwargs: Dict = field(default_factory=dict)
+    published_ms: Optional[Dict[int, float]] = None  # Cerium B200, P -> ms
+    repeat: int = 1  # the full model is `repeat` copies of this trace
+    note: str = ""
+
+
+SUITE: Dict[str, App] = {}
+
+
+def register(app: App):
+    SUITE[app.name] = app
+    return app
+
+
+for _a in (
+    App("pt_mult", "op", "PtMult", fhe_ops.pt_mult),
+    App("ct_add", "op", "Add", fhe_ops.ct_add),
+    App("hmult", "op", "HMult", fhe_ops.hmult),
+    App("hrot", "op", "HRot", fhe_ops.hrot),
+    App(
+        "hoisted_rot8", "op", "HRot x8 (hoisted)", fhe_ops.hoisted_rot, {"rotations": 8}
+    ),
+    App("giant_steps8", "op", "Giant steps x8", fhe_ops.giant_steps, {"giant": 8}),
+    App("rescale", "op", "Rescale", fhe_ops.rescale_op, {"drop": 1}),
+    App("double_rescale", "op", "DoubleRescale", fhe_ops.rescale_op, {"drop": 2}),
+    App("modraise", "op", "ModRaise", fhe_ops.modraise_op),
+    App("linear_transform", "kernel", "LinTrans", fhe_ops.linear_transform),
+    App("evalmod", "kernel", "EvalMod", evalmod_op),
+    App(
+        "bootstrap",
+        "kernel",
+        "Bootstrap",
+        bootstrap_cerium.bootstrap,
+        published_ms={1: 14.5, 2: 9.9, 4: 8.2, 8: 7.5},
+        note="Cerium Table 1; P = 1 and 8 are the calibration points",
+    ),
+    App(
+        "helr",
+        "app",
+        "HELR",
+        helr_mg.helr,
+        note="1 bootstrap + 3 iterations, 1024 x 196; prediction only",
+    ),
+):
+    register(_a)
+
+
+def apps(tier: Optional[str] = None):
+    return [a for a in SUITE.values() if tier is None or a.tier == tier]
+
+
+def build_app(tr, app: str, **overrides):
+    """Workload entry point for the runner: workload: {type: suite, app: <name>}."""
+    a = SUITE[app]
+    return a.builder(tr, **{**a.kwargs, **overrides})

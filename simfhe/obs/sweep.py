@@ -40,6 +40,8 @@ def _points(sweep: dict, mode: str, base: dict):
 def _has(cfg, key):
     node = cfg
     for p in key.split("."):
+        if isinstance(node, str):
+            node = {"preset": node}
         if not isinstance(node, dict) or p not in node:
             return False
         node = node[p]

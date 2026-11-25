@@ -4,6 +4,43 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-24 22:20  C (part 1)  App suite, T1 operations table, HELR  [in progress]
+- Implemented:
+  - simfhe/workloads/suite.py: the app suite (tiers op / kernel / app) with
+    published times where they exist. Runner workload type "suite" (app: <name>).
+    - ops: PtMult, Add, HMult, HRot, HRot x8 (hoisted), giant steps x8, Rescale,
+      DoubleRescale, ModRaise;
+    - kernels: linear transform (a CTS stage), EvalMod, bootstrap;
+    - apps: HELR.
+    - Still to come: the transformer kernels, BERT, Llama, ResNet-20 and GPT-2.
+  - simfhe/workloads/fhe_ops.py: the T1 operations on the lowering.
+  - simfhe/workloads/helr_mg.py: HELR ported from SimFHE's logistic_regression. One
+    bootstrap, then 3 iterations over 1024 x 196 (8 data ciphertexts), each consuming
+    5 levels (18 -> 3).
+  - experiments/t1_ops_table.py writes ops.csv and ops_table.tex (P = 1 and 8).
+  - Review fix: set_dotted / get_dotted / the sweep promote a string GPU preset to
+    {preset: ...}, so system.gpu.kernel_fixed_us works with --set and in sweeps.
+- Files:
+  - simfhe/workloads/{suite,fhe_ops,helr_mg}.py, simfhe/run.py, simfhe/obs/sweep.py
+  - experiments/t1_ops_table.py
+  - tests/test_suite.py, tests/test_run.py
+- Tests: pytest: 252 passed, 1 skipped.
+- Experiments, T1 at P = 1 -> 8 (us, speedup):
+  - PtMult 12.3 -> 5.4 (2.29x)
+  - HMult 299 -> 221 (1.35x)
+  - HRot 248 -> 162 (1.53x)
+  - HRot x8 1121 -> 483 (2.32x)
+  - giant steps x8 1470 -> 568 (2.59x)
+  - Rescale 38 -> 57 (0.67x)
+  - ModRaise 40 -> 57 (0.70x)
+  - LinTrans 2080 -> 864 (2.41x)
+  - HELR at P = 8: 54.6 ms.
+- Report-ready: T1 table (results/t1_ops/), with the next commit.
+- Commit: C0 fix 0f45726, E3 results 6020e36; this entry's hash goes in the next
+  entry.
+- Open issues / next: the BERT and Llama builders (op inventories from Cerium's code
+  are being extracted), then the transformer kernels, ResNet-20 and GPT-2.
+
 ## 2026-11-24 21:50  C0 fix  One source of truth for the calibration  [done]
 - Implemented (C0 review):
   - The calibration lives in GPU presets b200_cerium, h100_cerium and a100_cerium
@@ -18,7 +55,7 @@ first.
   - E3 sensitivity row "kernel_fixed_us 2.0 (same throughput)".
 - Files: simfhe/multigpu/gpu_model.py, simfhe/run.py, configs/baseline_*.yaml,
   experiments/{common,c0_accuracy,e3_bootstrap_scaling}.py, tests/test_c0_accuracy.py
-- Tests: pytest: 201 passed, 1 skipped.
+- Tests: pytest: 200 passed, 1 skipped.
 - Commit: results 41fe7ac were the previous results; this entry's hash goes in the
   next entry.
 - Open issues / next: Milestone C with the app suite.

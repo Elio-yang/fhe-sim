@@ -10,7 +10,7 @@ names a file in configs/ (``configs/baseline_<name>.yaml``) whose keys come firs
 Order of precedence: defaults < baseline < the file < --set overrides < sweep point.
 
 workload:
-  type: keyswitch | rescale | modraise | mixed | bootstrap
+  type: keyswitch | rescale | modraise | mixed | bootstrap | suite (app: <name>)
   ...                                             builder parameters
 system:
   gpus: 8                                         P
@@ -46,7 +46,7 @@ from simfhe.netsim.scheduler import ScheduleConfig, schedule
 from simfhe.netsim.security import SecurityConfig
 from simfhe.netsim.topology import fabric
 from simfhe.obs import export, metrics
-from simfhe.workloads import bootstrap_cerium, keyswitch_mg
+from simfhe.workloads import bootstrap_cerium, keyswitch_mg, suite
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "configs"
 
@@ -56,6 +56,7 @@ WORKLOADS = {
     "modraise": keyswitch_mg.modraise_op,
     "mixed": keyswitch_mg.mixed,
     "bootstrap": bootstrap_cerium.bootstrap,
+    "suite": suite.build_app,  # workload: {type: suite, app: <name in suite.SUITE>}
 }
 
 DEFAULTS = {
@@ -94,17 +95,28 @@ def deep_merge(base: dict, over: dict) -> dict:
 
 
 def set_dotted(cfg: dict, key: str, value):
-    """cfg["a"]["b"]["c"] = value for key "a.b.c" (creating dicts as needed)."""
+    """cfg["a"]["b"]["c"] = value for key "a.b.c" (creating dicts as needed). A string
+    on the way (e.g. gpu: b200_cerium) becomes {preset: <string>} so deeper keys such
+    as system.gpu.kernel_fixed_us can be set."""
     node = cfg
     parts = key.split(".")
     for p in parts[:-1]:
-        node = node.setdefault(p, {})
+        child = node.get(p)
+        if isinstance(child, str):
+            child = {"preset": child}
+        elif not isinstance(child, dict):
+            child = {}
+        node[p] = child
+        node = child
     node[parts[-1]] = value
 
 
 def get_dotted(cfg: dict, key: str):
+    """cfg["a"]["b"]["c"]; a string node answers ".preset" (see set_dotted)."""
     node = cfg
     for p in key.split("."):
+        if isinstance(node, str):
+            node = {"preset": node}
         node = node[p]
     return node
 
