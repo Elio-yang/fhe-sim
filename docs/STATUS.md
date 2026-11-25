@@ -4,7 +4,7 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
-## 2026-11-25 03:52  D (fix)  Credits return over the link; E7 regenerated  [done; results follow]
+## 2026-11-25 03:45  D (fix)  Credits return over the link; E7 regenerated  [done; results follow]
 - Implemented (fhe-sim review of D): in packet.py credits now travel back to the
   senders.
   - The switch keeps the true output-queue occupancy (down_bytes_q).
@@ -24,8 +24,8 @@ first.
     spread skew and 0.68 MiB per us for one late rank (CSV slopes), i.e. about link
     rate x skew.
   - MTU: only the 64 KiB point moves (2 MiB P = 4 multicast: 1.087x).
-- Report-ready: yes, once generated (READY FOR REPORT: E7).
-- Commit: this entry's hash goes in the next entry.
+- Report-ready: yes (READY FOR REPORT: E7).
+- Commit: 7576a56; results ac99a7b.
 - Open issues / next: Milestone E.
 
 ## 2026-11-25 03:38  D  L2 packet model (one collective, one switch); E7 switch sizing  [done; results follow]
