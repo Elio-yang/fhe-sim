@@ -4,6 +4,63 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-24 19:15  A4  Scheduler and observability core  [done]
+- Implemented:
+  - `multigpu/gpu_model.py`: roofline time per ComputeEvent (PLAN 4.4), computed as
+    kernels * launch_us + max(HBM / (bw * eff), ops / (rate * eff)).
+    - Presets: b200, h100 and a100. HBM bandwidths are nominal; the op rates are our
+      guesses, to be calibrated in E3 through `ops_eff` and `hbm_bw_eff`.
+  - `netsim/scheduler.py`: list scheduler with in-order compute and comm streams per
+    GPU and as-early-as-possible starts.
+    - A collective starts once its whole group is free.
+    - Knob `serialize_collectives` (default on, Cerium's prev_nccl false deps).
+    - Knob `staging_copies` (default off).
+    - Each event records its binding predecessor, for the critical path.
+  - `obs/log.py`: the interval log (gpuN.compute, gpuN.comm, link:...), with an
+    interval-algebra helper.
+  - `obs/metrics.py`:
+    - per-GPU breakdown (compute + exposed comm + wait + imbalance = makespan, plus
+      hidden comm);
+    - critical-path composition (compute, comm latency, comm bandwidth, staging);
+    - per-kernel, per-collective (start, end, exposed time, algorithm, notes),
+      per-link (bytes by collective type, busy time, utilization) and per-scope rows;
+    - traffic matrix, switch stats (in, out, replicated, absorbed), summary.
+  - `obs/export.py`: run directory with config.json (resolved knobs + git hash),
+    summary.json, intervals.csv, kernels.csv, collectives.csv, links.csv, scopes.csv,
+    traffic_matrix.csv and timeline.json (Chrome trace for ui.perfetto.dev).
+  - From the A3 review:
+    - algorithm `nccl_like` per collective type: the lower predicted time of ring and
+      NVLS. It drops NVLS when the fabric lacks it, when the reduction would overflow,
+      or under CC. Notes list every candidate's time.
+    - Knob `nvls_ctas`: NVLS's CTA-limited case (bandwidth * ctas / channels, +5 us
+      for ReduceScatter); not triggered by default.
+    - NetConfig rejects unknown algorithm names.
+- Files:
+  - simfhe/multigpu/gpu_model.py
+  - simfhe/netsim/{scheduler,analytic,topology}.py
+  - simfhe/obs/{__init__,log,metrics,export}.py
+  - tests/test_obs_invariants.py, tests/test_analytic.py
+  - docs/PLAN.md (4.9 layout)
+- Tests: pytest: 149 passed, 1 skipped. The PLAN 7.6 invariants run on a mixed trace
+  (ModRaise, hoisted bcast, agg g=4, double rescale, two half-group streams) under
+  four network configs:
+  - the breakdown sums to the makespan;
+  - dependencies and streams are respected;
+  - the critical path spans the makespan;
+  - bytes are conserved (switch in + replicated - absorbed = out; links = wire bytes);
+  - link busy time stays within wall time.
+  The scheduling knobs are covered too.
+- Experiments: none (sample run only). With nccl_like at P = 8, the mixed trace puts
+  5 of its 10 collectives on NVLS and runs in 1347 vs 1403 us (ring).
+- Report-ready: no
+- Commit: A3 was 236d242; this entry's hash goes in the next entry.
+- Open issues / next:
+  - `comm_sm_fraction` is reserved but not applied yet.
+  - Link contention between concurrent collectives needs L1.5 (B2).
+  - Next step: A5 (config files, runner, sweeps). The named baseline "Cerium as
+    implemented" will use nccl_like (NVLS available); ring-only is a separate
+    baseline.
+
 ## 2026-11-24 19:01  A3  Analytic network model L1  [done]
 - Implemented:
   - `netsim/topology.py`: a switch `Fabric` with presets b200x8 and h100x8. Per-link

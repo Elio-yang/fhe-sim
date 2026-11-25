@@ -198,3 +198,52 @@ def test_busbw_and_payload():
     assert seen == {"ciphertext": 14 * LIMB, "zero_pad": 98 * LIMB, "plaintext": 0}
     row = t.to_row()
     assert row["padding_bytes"] == 98 * LIMB and row["bound"] == "latency"
+
+
+def test_nccl_like_picks_the_faster_of_ring_and_nvls():
+    # NCCL's tuner takes the lowest predicted time (src/tuning/tuning.cc). At P = 8
+    # on B200: bcast AG and rescale AG go to NVLS, the agg RS stays on ring, and a
+    # 51-limb AllReduce goes to NVLS (ring 62.9 / NVLS 58.5, ring 80.7 / NVLS 92.0,
+    # ring 50.2 / NVLS 34.6, ring 110.8 / NVLS 48.4 us).
+    nl = NetConfig(
+        allgather="nccl_like", reducescatter="nccl_like", allreduce="nccl_like"
+    )
+    picks = {
+        "bcast": time_collective(bcast_ag(), nl),
+        "agg": time_collective(agg_rs(), nl),
+        "rescale": time_collective(rescale_ag(), nl),
+        "ar": time_collective(allreduce(limbs=51), nl),
+    }
+    assert {k: t.algorithm for k, t in picks.items()} == {
+        "bcast": "switch_multicast",
+        "agg": "ring",
+        "rescale": "switch_multicast",
+        "ar": "switch_reduce",
+    }
+    assert [round(picks[k].time_us, 1) for k in picks] == [58.5, 80.7, 34.6, 48.4]
+    assert "nccl_like chose ring" in picks["agg"].notes[-1]
+    # Under CC, NVLS is unavailable: nccl_like is ring-only.
+    cc = NetConfig(allgather="nccl_like", security=SecurityConfig(cc_mode=True))
+    assert time_collective(bcast_ag(), cc).algorithm == "ring"
+    # A fabric without NVLS is ring-only too.
+    no = NetConfig(allgather="nccl_like", fabric=fabric("b200x8", nvls=False))
+    assert time_collective(bcast_ag(), no).algorithm == "ring"
+
+
+def test_nvls_cta_limited():
+    # nvls.cc:56-62,114: on Blackwell, fewer NVLS CTAs than channels scales AG/RS
+    # bandwidth by ctas / channels, and a CTA-limited ReduceScatter adds 5 us.
+    S = 8 * 14 * LIMB
+    net = NetConfig(switch=SwitchFeatures(F2=True), nvls_ctas=12)
+    t = time_collective(agg_rs(), net)
+    bw = B200_BUS * 0.74 * 15 / 16 * 7 / 8 * 12 / 16
+    assert t.latency_us == 30.0
+    assert t.time_us == pytest.approx(30 + S / (1000 * bw))
+    # Not triggered at the default (no CTA limit) or for AllReduce.
+    ar = time_collective(allreduce(), net)
+    assert ar.latency_us == 25.0
+
+
+def test_unknown_algorithm_rejected():
+    with pytest.raises(ValueError):
+        NetConfig(allgather="tree")

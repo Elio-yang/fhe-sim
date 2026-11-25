@@ -77,19 +77,27 @@ class NetConfig:
     switch: SwitchFeatures = field(default_factory=SwitchFeatures)
     latency_model: str = NCCL
     protocol: str = "simple"
-    # Algorithm used when no switch feature applies (or one falls back).
+    # Algorithm used when no switch feature applies (or one falls back): ring,
+    # direct, switch_multicast / switch_reduce, or nccl_like (fastest of ring and
+    # NVLS, as NCCL's tuner picks).
     allgather: str = "ring"
     reducescatter: str = "ring"
     allreduce: str = "ring"
     # NCCL details: ring channels for the plateau rule, NVLS channels for its
-    # (nCh - 1) / nCh bandwidth factor. Our guesses for 8 x B200; knobs.
+    # (nCh - 1) / nCh bandwidth factor, and NVLS CTAs (None: one per channel; NCCL
+    # launches 24 on Blackwell). Our guesses for 8 x B200; knobs.
     nccl_channels: int = 16
     nvls_channels: int = 16
+    nvls_ctas: Optional[int] = None
     # alpha_beta model only (our assumptions).
     collective_sync_us: float = 2.0
     link_efficiency: float = 1.0
 
     def __post_init__(self):
+        for coll in ("allgather", "reducescatter", "allreduce"):
+            alg = getattr(self, coll)
+            if alg != "nccl_like" and alg not in {a.value for a in Algorithm}:
+                raise ValueError(f"unknown {coll} algorithm {alg!r}")
         if self.latency_model not in LATENCY_MODELS:
             raise ValueError(f"latency_model must be one of {LATENCY_MODELS}")
         if self.protocol not in PROTOCOLS:
@@ -180,36 +188,71 @@ class CollectiveTiming:
         }
 
 
-def select_algorithm(event: CommEvent, net: NetConfig, cp: CeriumParams = None):
-    """(algorithm, eliminate_padding, notes) for ``event`` under ``net``."""
+NCCL_LIKE = "nccl_like"
+SWITCH_ALGS = (Algorithm.SWITCH_MULTICAST, Algorithm.SWITCH_REDUCE)
+
+
+def candidate_algorithms(event: CommEvent, net: NetConfig, cp: CeriumParams = None):
+    """(candidate algorithms, notes) for ``event``; time_collective picks the fastest.
+
+    - Switch features force the switch algorithm: F1 for AllGather, F2/F3 for
+      ReduceScatter and AllReduce (F2 only while P * q < 2^32).
+    - "nccl_like" (per collective type) offers ring and, when the fabric has NVLS and
+      the reduction cannot overflow, the NVLS (switch) algorithm: the lowest predicted
+      time wins, as in NCCL's tuner (src/tuning/tuning.cc).
+    - Under CC, switch algorithms are dropped unless nvls_in_cc or fhe_flows_exempt.
+    """
     cp = cp or CeriumParams()
     coll, P, notes = event.collective, event.P, []
-    sw_ok = net.security.switch_features_available()
     feat = net.switch
     default = {
         Collective.ALLGATHER: net.allgather,
         Collective.REDUCESCATTER: net.reducescatter,
         Collective.ALLREDUCE: net.allreduce,
     }[coll]
-    alg = Algorithm(default)
+    switch_alg = (
+        Algorithm.SWITCH_MULTICAST
+        if coll == Collective.ALLGATHER
+        else Algorithm.SWITCH_REDUCE
+    )
+    fits = coll == Collective.ALLGATHER or cp.int_add_fits(P)
+
+    def fallback():
+        if default == NCCL_LIKE:
+            cands = [Algorithm.RING]
+            if net.fabric.nvls and fits:
+                cands.append(switch_alg)
+            return cands
+        return [Algorithm(default)]
 
     if coll == Collective.ALLGATHER and feat.F1:
-        alg = Algorithm.SWITCH_MULTICAST
+        cands = [switch_alg]
     elif coll != Collective.ALLGATHER and (feat.F2 or feat.F3):
-        if feat.F3 or cp.int_add_fits(P):
-            alg = Algorithm.SWITCH_REDUCE
+        if feat.F3 or fits:
+            cands = [switch_alg]
         else:
             notes.append(
                 f"F2 integer add would overflow (P={P}, P*q >= 2^32): fell back to "
                 f"{default}"
             )
-    if alg in (Algorithm.SWITCH_MULTICAST, Algorithm.SWITCH_REDUCE) and not sw_ok:
-        notes.append(f"switch features unavailable under CC: fell back to {default}")
-        alg = Algorithm(default)
-        if alg in (Algorithm.SWITCH_MULTICAST, Algorithm.SWITCH_REDUCE):
-            alg = Algorithm.RING
-    is_switch = alg in (Algorithm.SWITCH_MULTICAST, Algorithm.SWITCH_REDUCE)
-    return alg, bool(feat.F4 and is_switch), notes
+            cands = [a for a in fallback() if a not in SWITCH_ALGS] or [Algorithm.RING]
+    else:
+        cands = fallback()
+    if not net.security.switch_features_available():
+        kept = [a for a in cands if a not in SWITCH_ALGS]
+        if len(kept) < len(cands):
+            notes.append(
+                "switch features unavailable under CC: fell back to "
+                + "/".join(a.value for a in kept or [Algorithm.RING])
+            )
+        cands = kept or [Algorithm.RING]
+    return cands, notes
+
+
+def select_algorithm(event: CommEvent, net: NetConfig, cp: CeriumParams = None):
+    """(algorithm, eliminate_padding, notes) actually used for ``event``."""
+    t = time_collective(event, net, cp)
+    return Algorithm(t.algorithm), t.eliminate_padding, t.notes
 
 
 def _ring_plateau(net: NetConfig, coll: Collective, P: int, S: int, steps: int):
@@ -240,6 +283,14 @@ def _nccl_model(alg, coll, P, S, steps, plain: Volume, net: NetConfig, notes):
             nvls_bw = 2 * bus * fab.nvls_efficiency * ch * P / (2 * (P - 1))
         else:
             nvls_bw = bus * fab.nvls_efficiency * ch * (P - 1) / P
+            # nvls.cc:56-62,114: on Blackwell, AllGather / ReduceScatter bandwidth
+            # follows the NVLS CTAs when there are fewer CTAs than channels, and a
+            # CTA-limited ReduceScatter costs 5 us more.
+            ctas = net.nvls_ctas
+            if fab.blackwell_nvlink and ctas is not None and ctas < net.nvls_channels:
+                nvls_bw *= ctas / net.nvls_channels
+                if coll == Collective.REDUCESCATTER:
+                    lat += 5.0
         t_bw = S / (1e3 * nvls_bw)  # NCCL's bandwidth time for the padded call
         max_link = max(max(plain.send), max(plain.recv))
         return lat, max_link / (1e3 * t_bw)
@@ -263,9 +314,28 @@ def _alpha_beta_model(steps, net: NetConfig):
 def time_collective(
     event: CommEvent, net: Optional[NetConfig] = None, cp: CeriumParams = None
 ) -> CollectiveTiming:
-    """L1 timing of one collective call (see the module docstring)."""
+    """L1 timing of one collective call (see the module docstring).
+
+    With several candidate algorithms ("nccl_like") the fastest one is used, and a
+    note records every candidate's predicted time.
+    """
     net = net or NetConfig()
-    alg, f4, notes = select_algorithm(event, net, cp)
+    cands, notes = candidate_algorithms(event, net, cp)
+    timings = [_time_with(event, a, net, list(notes)) for a in cands]
+    best = min(timings, key=lambda t: t.time_us)
+    if len(timings) > 1:
+        best.notes.append(
+            "nccl_like chose "
+            + best.algorithm
+            + " ("
+            + ", ".join(f"{t.algorithm} {t.time_us:.1f} us" for t in timings)
+            + ")"
+        )
+    return best
+
+
+def _time_with(event: CommEvent, alg: Algorithm, net: NetConfig, notes):
+    f4 = bool(net.switch.F4 and alg in SWITCH_ALGS)
     vol = volume(event, alg, eliminate_padding=f4)
     P, S, coll = event.P, event.buffer_bytes, event.collective
     steps = vol.steps
@@ -290,7 +360,7 @@ def time_collective(
         collective=coll.value,
         origin=event.origin.value,
         algorithm=alg.value,
-        protocol="simple" if alg.value.startswith("switch") else net.protocol,
+        protocol="simple" if alg in SWITCH_ALGS else net.protocol,
         P=P,
         steps=steps,
         chunk_limbs=event.chunk_limbs,

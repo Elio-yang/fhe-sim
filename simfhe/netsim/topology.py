@@ -24,7 +24,8 @@ class Fabric:
     link_bw_GBps: per-GPU, per-direction bandwidth override (None: use the product
       above). nominal_link_bw_GBps is the marketing number, kept for reference.
     nvls_efficiency: NCCL's NVLS efficiency factor (Hopper 0.85, Blackwell 0.74,
-      model.h nvlsEfficiency).
+      model.h nvlsEfficiency). nvls: whether the switch offers NVLS at all (NVSwitch
+      on H100 and B200 does).
     blackwell_nvlink: enables NCCL's Blackwell ring "plateau" latency factor
       (tuning/ring.cc, ringSimplePlateau).
     hop_latency_us, switch_latency_ns: per-hop and switch traversal latency, used by
@@ -38,6 +39,7 @@ class Fabric:
     link_bw_GBps: Optional[float] = None
     nominal_link_bw_GBps: float = 900.0
     nvls_efficiency: float = 0.74
+    nvls: bool = True  # the switch supports NVLS (multicast and uint32 sum)
     blackwell_nvlink: bool = True
     hop_latency_us: float = 1.0
     switch_latency_ns: float = 300.0

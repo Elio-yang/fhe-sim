@@ -365,10 +365,12 @@ simfhe/
     limbs.py           # ownership i % P, chunk size m, padding, prime ids
     events.py          # ComputeEvent, CommEvent, Packet; JSON/CSV writers
     lowering.py        # bcast_ks, agg_ks, rescale, double_rescale, modraise, AllReduce merge
+    gpu_model.py       # roofline time per ComputeEvent (Section 4.4), GPU presets
   netsim/
     topology.py        # building blocks and presets (Section 5.1)
     collectives.py     # algorithms (Section 5.2); produces transfers and steps
-    analytic.py        # L1 alpha-beta timing + list scheduler (compute stream, comm stream)
+    analytic.py        # L1 timing per collective: NCCL model or alpha-beta, nccl_like choice
+    scheduler.py       # list scheduler (compute stream, comm stream per GPU)
     chunked.py         # L1.5 congestion-aware chunk model
     packet.py          # L2 discrete-event packet model (Milestone B)
     switch.py          # forward, multicast, reduce (int add / mod-aware), buffer accounting
