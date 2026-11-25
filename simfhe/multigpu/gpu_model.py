@@ -79,6 +79,24 @@ PRESETS = {
     "a100": GpuModel(name="a100", hbm_bw_GBps=2039.0, mod_ops_per_s=1.4e12),
 }
 
+# C0 calibration (experiments/c0_accuracy.py, results/c0_accuracy): kernel_fixed_us and
+# one scale on ops_eff and hbm_bw_eff, fitted on the 1- and 8-GPU Cerium B200 bootstrap
+# (14.5 and 7.5 ms, Cerium Table 1); P = 2 and 4 held out. The "<gpu>_cerium" presets
+# are what every baseline config and experiment uses; tests/test_c0_accuracy.py checks
+# that a fresh fit reproduces these numbers.
+CERIUM_KERNEL_FIXED_US = 4.274
+CERIUM_SCALE = 1.560775155506923
+for _name in ("b200", "h100", "a100"):
+    _base = PRESETS[_name]
+    PRESETS[f"{_name}_cerium"] = replace(
+        _base,
+        name=f"{_name}_cerium",
+        kernel_fixed_us=CERIUM_KERNEL_FIXED_US,
+        launch_per="event",
+        ops_eff=_base.ops_eff * CERIUM_SCALE,
+        hbm_bw_eff=_base.hbm_bw_eff * CERIUM_SCALE,
+    )
+
 
 def gpu_model(name: str = "b200", **overrides) -> GpuModel:
     if name not in PRESETS:

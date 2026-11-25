@@ -130,7 +130,9 @@ def scaling_rows():
             r["published_speedup"] = sub[0]["published_ms"] / r["published_ms"]
     # The pre-C0 model (roofline only: 0.5 us per kernel, scale refitted on P = 1).
     pre, _ = predict(
-        lambda P: with_gpu(baseline(**{"system.gpus": P}), kernel_fixed_us=0.5)
+        lambda P: with_gpu(
+            baseline(**{"system.gpus": P, "system.gpu": "b200"}), kernel_fixed_us=0.5
+        )
     )
     for r in rows:
         if r["gpu"] == "b200":
@@ -171,11 +173,18 @@ def sensitivity_rows(P=8):
         cfg = calibrated(baseline(**{"system.gpus": P, **sets}))
         res, tr = bootstrap_run(cfg)
         rows.append(row_for(res, tr, variant=label, P=P))
+    # What-if: half the fixed per-kernel cost at the same throughput.
+    cfg = with_gpu(
+        calibrated(baseline(**{"system.gpus": P})), force=True, kernel_fixed_us=2.0
+    )
+    res, tr = bootstrap_run(cfg)
+    rows.append(row_for(res, tr, variant="kernel_fixed_us 2.0 (same throughput)", P=P))
     # The pre-C0 calibration (0.5 us per kernel, scale refitted on P = 1).
-    pre = with_gpu(baseline(**{"system.gpus": 1}), kernel_fixed_us=0.5)
+    raw = {"system.gpu": "b200"}
+    pre = with_gpu(baseline(**{"system.gpus": 1, **raw}), kernel_fixed_us=0.5)
     s_pre = scale_for(pre)
     cfg = with_scale(
-        with_gpu(baseline(**{"system.gpus": P}), kernel_fixed_us=0.5), s_pre
+        with_gpu(baseline(**{"system.gpus": P, **raw}), kernel_fixed_us=0.5), s_pre
     )
     res, tr = bootstrap_run(cfg)
     rows.append(row_for(res, tr, variant="pre-C0 calibration (0.5 us/kernel)", P=P))

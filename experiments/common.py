@@ -11,7 +11,6 @@ import csv
 import dataclasses
 import json
 import sys
-from functools import lru_cache
 from pathlib import Path
 
 from simfhe import run
@@ -63,11 +62,12 @@ def gpu_dict(cfg: dict) -> dict:
     return {"preset": g} if isinstance(g, str) else dict(g)
 
 
-def with_gpu(cfg: dict, **over) -> dict:
-    """Copy of cfg with GPU-model fields set (explicit keys in cfg win)."""
+def with_gpu(cfg: dict, force: bool = False, **over) -> dict:
+    """Copy of cfg with GPU-model fields set. Explicit keys already in cfg win,
+    unless force=True (then the given fields win)."""
     cfg = copy.deepcopy(cfg)
     g = gpu_dict(cfg)
-    cfg["system"]["gpu"] = {**over, **g}
+    cfg["system"]["gpu"] = {**g, **over} if force else {**over, **g}
     return cfg
 
 
@@ -144,24 +144,26 @@ def fit_param(cfg_fn, lo, hi, P_fit, target=CERIUM_B200_MS, iters=40):
     return theta, err(theta)[1]
 
 
-# The C0 calibration (results/c0_accuracy): a fixed per-kernel cost fitted together
-# with the scale on the 1- and 8-GPU B200 bootstraps (Cerium Table 1); P = 2 and 4 are
-# held out. tests/test_c0_accuracy.py checks this value against a fresh fit.
-CALIBRATED_GPU = {"kernel_fixed_us": 4.274, "launch_per": "event"}
+# The C0 calibration lives in the GPU presets "<gpu>_cerium" (simfhe/multigpu/
+# gpu_model.py: CERIUM_KERNEL_FIXED_US, CERIUM_SCALE), which every baseline config
+# uses, so the CLI and the experiments share one source of truth.
+from simfhe.multigpu.gpu_model import CERIUM_KERNEL_FIXED_US, CERIUM_SCALE  # noqa: E402
 
 
-@lru_cache(maxsize=None)
-def calibration_scale(target_ms: float = CERIUM_B200_MS[1]) -> float:
-    """s for the default calibration (CALIBRATED_GPU on Cerium as implemented)."""
-    return scale_for(
-        with_gpu(baseline(**{"system.gpus": 1}), **CALIBRATED_GPU), target_ms
-    )
+def calibration_scale() -> float:
+    return CERIUM_SCALE
 
 
 def calibrated(cfg: dict) -> dict:
-    """cfg with the default calibration: CALIBRATED_GPU (explicit GPU keys in cfg win)
-    and the scale s."""
-    return with_scale(with_gpu(cfg, **CALIBRATED_GPU), calibration_scale())
+    """cfg on a C0-calibrated GPU preset: a raw preset name ("b200") is mapped to its
+    "_cerium" version; other GPU fields in cfg are kept."""
+    cfg = copy.deepcopy(cfg)
+    g = gpu_dict(cfg)
+    preset = g.get("preset", "b200")
+    if not preset.endswith("_cerium"):
+        g["preset"] = preset + "_cerium"
+    cfg["system"]["gpu"] = g
+    return cfg
 
 
 # -- outputs ------------------------------------------------------------------------------
@@ -191,8 +193,12 @@ def write_meta(d: Path, name: str, config: dict, summary: dict, argv=None):
     cfg = {
         "experiment": name,
         "git": git_hash(),
-        "calibration_scale": calibration_scale(),
-        "calibration_target_ms": CERIUM_B200_MS[1],
+        "calibration": {
+            "gpu_preset": "<gpu>_cerium",
+            "kernel_fixed_us": CERIUM_KERNEL_FIXED_US,
+            "scale": CERIUM_SCALE,
+            "fit_on_ms": {1: CERIUM_B200_MS[1], 8: CERIUM_B200_MS[8]},
+        },
         "command": command.strip(),
         **config,
     }

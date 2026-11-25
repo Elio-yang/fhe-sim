@@ -4,6 +4,25 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-24 21:50  C0 fix  One source of truth for the calibration  [done]
+- Implemented (C0 review):
+  - The calibration lives in GPU presets b200_cerium, h100_cerium and a100_cerium
+    (gpu_model.py: CERIUM_KERNEL_FIXED_US = 4.274, CERIUM_SCALE = 1.5608). All three
+    baselines and the run defaults use them, so
+    `python -m simfhe.run configs/bootstrap_p8.yaml` gives 7.50 ms at P = 8 and
+    14.5 ms at P = 1 (tested).
+  - experiments/common.calibrated() maps a raw preset to its _cerium version.
+  - `with_gpu(..., force=True)` lets overrides win.
+  - C0 fits start from the raw b200 preset; a test checks the constants against a
+    fresh fit.
+  - E3 sensitivity row "kernel_fixed_us 2.0 (same throughput)".
+- Files: simfhe/multigpu/gpu_model.py, simfhe/run.py, configs/baseline_*.yaml,
+  experiments/{common,c0_accuracy,e3_bootstrap_scaling}.py, tests/test_c0_accuracy.py
+- Tests: pytest: 201 passed, 1 skipped.
+- Commit: results 41fe7ac were the previous results; this entry's hash goes in the
+  next entry.
+- Open issues / next: Milestone C with the app suite.
+
 ## 2026-11-24 21:32  C0  Results with the new calibration and single-column figures  [done]
 - Implemented: results regenerated at b3ed254 (clean) with kernel_fixed_us = 4.274 us
   and scale 1.561.

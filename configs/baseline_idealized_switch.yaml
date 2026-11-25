@@ -4,7 +4,7 @@ description: >
   collectives not serialized, no staging copies.
 system:
   gpus: 8
-  gpu: b200
+  gpu: b200_cerium  # C0-calibrated (simfhe/multigpu/gpu_model.py)
   topology: b200x8
   collective_algorithm: {allgather: ring, reducescatter: ring, allreduce: ring}
   switch: {F1: true, F2: true, F3: false, F4: true}

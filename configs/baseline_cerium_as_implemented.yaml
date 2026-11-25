@@ -4,7 +4,7 @@ description: >
   sum). Collectives are serialized per GPU and copied through the staging buffer.
 system:
   gpus: 8
-  gpu: b200
+  gpu: b200_cerium  # C0-calibrated (simfhe/multigpu/gpu_model.py)
   topology: b200x8
   collective_algorithm: {allgather: nccl_like, reducescatter: nccl_like, allreduce: nccl_like}
   switch: {F1: false, F2: false, F3: false, F4: false}

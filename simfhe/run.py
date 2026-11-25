@@ -14,7 +14,8 @@ workload:
   ...                                             builder parameters
 system:
   gpus: 8                                         P
-  gpu: b200 | {preset: b200, ops_eff: 1.0, ...}   GpuModel
+  gpu: b200_cerium | {preset: b200, ops_eff: 1.0, ...}   GpuModel (C0-calibrated
+                                                presets end in _cerium)
   topology: b200x8                                Fabric preset
   fabric: {link_bw_GBps: 900, ...}                Fabric overrides
   collective_algorithm: {allgather: ring, reducescatter: ring, allreduce: ring}
@@ -61,7 +62,7 @@ DEFAULTS = {
     "workload": {"type": "keyswitch"},
     "system": {
         "gpus": 8,
-        "gpu": "b200",
+        "gpu": "b200_cerium",  # C0-calibrated preset
         "topology": "b200x8",
         "fabric": {},
         "collective_algorithm": {

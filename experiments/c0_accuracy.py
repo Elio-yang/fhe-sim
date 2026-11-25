@@ -52,7 +52,8 @@ BASE_FIXED = 0.5  # the pre-C0 default
 
 
 def cfg_for(mech, P, theta):
-    cfg = baseline(**{"system.gpus": P})
+    # Fits start from the raw (uncalibrated) preset.
+    cfg = baseline(**{"system.gpus": P, "system.gpu": "b200"})
     if mech == "baseline":
         return with_gpu(cfg, kernel_fixed_us=BASE_FIXED, launch_per="event")
     if mech == "M1":
