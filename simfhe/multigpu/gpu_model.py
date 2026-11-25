@@ -24,7 +24,7 @@ time = launches * kernel_fixed_us + max(HBM bytes / effective HBM bandwidth,
 """
 
 from dataclasses import dataclass, replace
-from typing import Optional
+from typing import Optional, Tuple
 
 
 @dataclass(frozen=True)
@@ -46,6 +46,9 @@ class GpuModel:
     host_link_eff: float = 0.85
     host_link_share: int = 2
     host_copy_latency_us: float = 10.0
+    # F8 upper bound (G2 what-if): kernels of these kinds run elsewhere (e.g. in a
+    # switch) and take no GPU time at all; e.g. ("mod_up", "mod_down", "key_mult").
+    offload_kinds: Tuple[str, ...] = ()
     kernel_launch_us: Optional[float] = None  # deprecated alias of kernel_fixed_us
 
     def __post_init__(self):
@@ -73,6 +76,8 @@ class GpuModel:
 
     def kernel_time_us(self, ev) -> float:
         """Duration of ComputeEvent ``ev`` (all ``ev.count`` repeats), in us."""
+        if self.offload_kinds and ev.kind in self.offload_kinds:
+            return 0.0
         return self.fixed_us(ev) + self.work_us(ev)
 
     def host_copy_us(self, nbytes: float, gpus: int = 1) -> float:

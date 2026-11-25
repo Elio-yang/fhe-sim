@@ -208,7 +208,12 @@ def schedule(
             f"hypothetical: {len(res.gpus)} GPUs on one {net.fabric.name} switch "
             f"(the real system has {net.fabric.max_gpus})"
         )
-    if net.switch.F5 and not cp.switch_bconv and cp.P > 1:
+    sw = net.switch
+    if (
+        (sw.F5 or sw.F6 or sw.F7 or sw.F7_stream)
+        and cp.P > 1
+        and not (cp.switch_bconv or cp.switch_rescale or cp.switch_accumulate)
+    ):
         res.warnings.append(
             "F5 requested but switch compute is unavailable under confidential "
             "computing (no NVLS in CC, FHE flows not exempt): GPU key switches"

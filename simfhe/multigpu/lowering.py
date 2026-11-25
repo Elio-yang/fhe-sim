@@ -698,6 +698,8 @@ def agg_ks(
     layout = tr.layout(L, P)
     digits = aggregation_digits(L, cp.P, P, layout)
     out_layout = tr.layout(L - r_lv, P)
+    if cp.switch_accumulate and P > 1:
+        return _agg_ks_f7(tr, ct, giant_steps, r_lv, K, layout, digits, out_layout)
 
     with tr.scope("agg_ks"):
         partial = {}
@@ -742,6 +744,68 @@ def agg_ks(
     return MgCiphertext(L - r_lv, ct.group, ready, ct1_full=merge_ct1 and P > 1)
 
 
+def _agg_ks_f7(tr, ct, giant_steps, r_lv, K, layout, digits, out_layout):
+    """F7 stateful in-switch accumulators (G2 what-if) for the aggregation key switch.
+
+    Per GPU and giant step as before (rotate, INTT, ModUp own digits, key multiply
+    over L + K). Then each GPU sends its (L + K)-limb partial of both polynomials up
+    and the switch sums the P partials ((P - 1) (L + K) N adds per polynomial). Each
+    GPU receives its own output limbs plus the K (+ r) extension limbs and ModDowns
+    only those, so the replicated ModDown over all L limbs and the ReduceScatter
+    disappear. With switch_accumulate_stream every giant step's partial goes up as
+    soon as it is produced (the GPU skips its accumulation, sends giant_steps times
+    the bytes, and the switch adds overlap the next giant step)."""
+    cp, L, P = tr.cp, ct.level, ct.P
+    N = cp.N
+    stream = cp.switch_accumulate_stream
+    ext = K + r_lv
+    with tr.scope("agg_ks_f7"):
+        sent = []
+        last = {}
+        for r, g in enumerate(ct.group):
+            nown = len(layout.limbs_of(r))
+            sizes = [len(d) for d in digits[r]]
+            targets = [L - s + K for s in sizes]
+            deps = ct.deps(r)
+            for j in range(giant_steps):
+                deps = (_automorph(tr, g, nown, 2, 1 if j else 0, deps),)
+                deps = (_intt(tr, g, nown, 1, deps),)
+                deps = (_mod_up(tr, g, sizes, targets, rd=nown, deps=deps),)
+                deps = (
+                    _key_mult(tr, g, len(sizes), L + K, j > 0 and not stream, deps),
+                )
+                if stream:
+                    sent.append((r, deps))
+            deps = (_pmul(tr, g, L + K, 1, deps),)
+            last[r] = deps
+        ups = []
+        n_up = giant_steps if stream else 1
+        for k in range(n_up):
+            ids = [i for r in range(P) for i in last[r]] if k == n_up - 1 else []
+            if stream:
+                ids += [i for r, d in sent[k::giant_steps] for i in d]
+            ups.append(ids)
+        own_out = [len(out_layout.limbs_of(r)) for r in range(P)]
+        prev = ()
+        for k, ids in enumerate(ups):
+            final = k == len(ups) - 1
+            prev = (
+                tr.switch_op(
+                    ct.group,
+                    "accumulate",
+                    [2 * (L + K)] * P,
+                    [2 * (own_out[r] + ext) for r in range(P)] if final else [0] * P,
+                    2 * (P - 1) * (L + K) * N,
+                    2 * (L + K),
+                    deps=list(ids) + list(prev),
+                ),
+            )
+        ready = {}
+        for r, g in enumerate(ct.group):
+            ready[r] = (_mod_down(tr, g, ext, own_out[r], 2, prev),)
+    return MgCiphertext(L - r_lv, ct.group, ready)
+
+
 # -- rescale and ModRaise ------------------------------------------------------------
 
 
@@ -759,6 +823,8 @@ def rescale(tr: Trace, ct: MgCiphertext, drop: int = 1) -> MgCiphertext:
     layout = tr.layout(L, P)
     dropped = layout.dropped_limbs(drop)
     a = tr.arch
+    if tr.cp.switch_rescale and P > 1:
+        return _rescale_f6(tr, ct, drop, layout, dropped)
 
     with tr.scope("rescale" if drop == 1 else "double_rescale"):
         pre = {}
@@ -794,6 +860,55 @@ def rescale(tr: Trace, ct: MgCiphertext, drop: int = 1) -> MgCiphertext:
                     rd=2 * (rest + drop),
                     wr=2 * rest,
                     deps=gathered if P > 1 else pre[r],
+                ),
+            )
+    return MgCiphertext(L - drop, ct.group, ready)
+
+
+def _rescale_f6(tr, ct, drop, layout, dropped):
+    """F6 rescale assist (G2 what-if): owners INTT the dropped limb(s) and send them
+    up; the switch reduces them modulo every remaining prime (drop = 2: the BConv 2
+    -> L - 2), drop x (L - drop) x N MACs per polynomial; each GPU receives its own
+    remaining limbs of the result (coefficient form), NTTs them, subtracts and
+    scales. It saves the GPU's BConv / reduction but sends more down (own limbs
+    instead of the dropped one)."""
+    L, P = ct.level, ct.P
+    a = tr.arch
+    with tr.scope("rescale_f6" if drop == 1 else "double_rescale_f6"):
+        pre = {}
+        for r, g in enumerate(ct.group):
+            n = len(dropped[r])
+            pre[r] = (_intt(tr, g, n, 2, ct.deps(r)),) if n else ct.deps(r)
+        rest = [len(layout.limbs_of(r)) - len(dropped[r]) for r in range(P)]
+        op = tr.switch_op(
+            ct.group,
+            "rescale_assist",
+            [2 * len(d) for d in dropped],
+            [2 * n for n in rest],
+            2 * drop * (L - drop) * tr.cp.N,
+            2 * drop,
+            deps=[i for r in range(P) for i in pre[r]],
+        )
+        ready = {}
+        for r, g in enumerate(ct.group):
+            n = rest[r]
+
+            def fn(n=n):
+                for _ in range(2):
+                    poly.ntt(tr.ctx(n), a)
+                    poly.add(tr.ctx(n), a)
+                    poly.mult(tr.ctx(n), a)
+
+            ready[r] = (
+                tr.compute(
+                    g,
+                    "rescale",
+                    n,
+                    ("rescale_f6", n),
+                    fn,
+                    rd=2 * 2 * n,
+                    wr=2 * n,
+                    deps=(op,),
                 ),
             )
     return MgCiphertext(L - drop, ct.group, ready)

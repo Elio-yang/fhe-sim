@@ -181,8 +181,15 @@ def build(cfg: dict):
     # F5 needs the switch to see plaintext residues: like F1-F4 it is off under
     # confidential computing unless NVLS stays on or FHE flows are exempt (the
     # scheduler then records a warning).
-    if net.switch.F5 and net.security.switch_features_available():
-        cp = replace(cp, switch_bconv=True)
+    if net.security.switch_features_available():
+        sw = net.switch
+        cp = replace(
+            cp,
+            switch_bconv=sw.F5,
+            switch_rescale=sw.F6,
+            switch_accumulate=sw.F7 or sw.F7_stream,
+            switch_accumulate_stream=sw.F7_stream,
+        )
     return cp, net, gpu, sched
 
 

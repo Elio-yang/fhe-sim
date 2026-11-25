@@ -153,3 +153,82 @@ def test_f5_gated_by_cc(security, on):
     res = schedule(tr, net, gpu, sched)
     assert bool(tr.switch_events) == on
     assert any("F5 requested" in w for w in res.warnings) == (not on)
+
+
+# -- G2: F6 rescale assist, F7 in-switch accumulators, F8 offload bound -------------
+
+
+def test_f6_rescale_assist_hand_check():
+    from simfhe.multigpu.lowering import rescale
+
+    for drop in (1, 2):
+        tr = Trace(CeriumParams(P=8, switch_rescale=True))
+        rescale(tr, tr.ciphertext(51), drop=drop)
+        (op,) = tr.switch_events
+        assert op.kind == "rescale_assist" and not tr.comm_events
+        assert op.macs == 2 * drop * (51 - drop) * N
+        # up: the dropped limb(s) of both polys from their owners; down: every
+        # GPU's own remaining limbs of both polys
+        assert sum(op.up_limbs) == 2 * drop
+        assert sum(op.down_limbs) == 2 * (51 - drop)
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_f7_accumulate_replaces_reducescatter(stream):
+    from simfhe.multigpu.cerium_params import AGGREGATION, special_limbs
+    from simfhe.multigpu.lowering import agg_ks
+
+    L, P, g = 51, 8, 4
+    K = special_limbs(AGGREGATION, L, P, P)  # 7 at P = 8
+    cp = CeriumParams(P=P, switch_accumulate=True, switch_accumulate_stream=stream)
+    tr = Trace(cp)
+    agg_ks(tr, tr.ciphertext(L), giant_steps=g)
+    ops = tr.switch_events
+    assert not tr.comm_events  # no ReduceScatter
+    assert len(ops) == (g if stream else 1)
+    assert all(sum(o.up_limbs) == P * 2 * (L + K) for o in ops)
+    assert sum(ops[-1].down_limbs) == 2 * (L + P * K)  # own limbs + K each
+    # each GPU ModDowns only its own limbs: total ModDown output limbs = L per poly
+    md = [e for e in tr.compute_events if e.kind == "mod_down"]
+    assert sum(e.limbs for e in md) == L
+
+
+def test_f7_removes_replicated_moddown_work():
+    from simfhe.multigpu.lowering import agg_ks
+
+    def ops(cp):
+        tr = Trace(cp)
+        agg_ks(tr, tr.ciphertext(51), giant_steps=4)
+        return sum(
+            (e.mults + e.adds) for e in tr.compute_events if e.kind == "mod_down"
+        )
+
+    assert ops(CeriumParams(P=8, switch_accumulate=True)) < ops(CeriumParams(P=8)) / 4
+
+
+def test_f8_offload_bound():
+    from simfhe.multigpu.gpu_model import GpuModel
+    from simfhe.multigpu.events import ComputeEvent
+
+    ev = ComputeEvent(0, 0, "mod_up", 10, mults=1e9, adds=1e9, dram_bytes=1e9)
+    assert GpuModel().kernel_time_us(ev) > 0
+    assert GpuModel(offload_kinds=("mod_up",)).kernel_time_us(ev) == 0.0
+
+
+def test_g2_flags_from_config_and_cc():
+    cfg = calibrated(
+        baseline(**{"system.gpus": 8, "system.switch": {"F6": True, "F7_stream": True}})
+    )
+    cp, net, gpu, sched = run.build(cfg)
+    assert cp.switch_rescale and cp.switch_accumulate and cp.switch_accumulate_stream
+    cfg = calibrated(
+        baseline(
+            **{
+                "system.gpus": 8,
+                "system.switch": {"F7": True},
+                "system.security": {"cc_mode": True},
+            }
+        )
+    )
+    cp, net, gpu, sched = run.build(cfg)
+    assert not cp.switch_accumulate

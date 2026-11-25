@@ -77,6 +77,17 @@ class SwitchFeatures:
     # broadcast key switch is lowered differently (run.build sets
     # CeriumParams.switch_bconv), so the policy does not apply to it.
     F5: bool = False
+    # G2 what-ifs, structural like F5 (lowered differently; run.build sets the
+    # CeriumParams flags):
+    # F6: rescale assist: the switch reduces the dropped limb(s) per destination
+    #     (the BConv of a DoubleRescale) and sends each GPU its converted limbs;
+    # F7: stateful accumulators: the switch sums the aggregation key switch's
+    #     (L + K)-limb partials before ModDown, so each GPU ModDowns only its own
+    #     limbs (no replicated ModDown, no ReduceScatter); F7_stream streams every
+    #     giant step's partial as it is produced (overlap, more bytes).
+    F6: bool = False
+    F7: bool = False
+    F7_stream: bool = False
     policy: str = "force"
 
     def __post_init__(self):

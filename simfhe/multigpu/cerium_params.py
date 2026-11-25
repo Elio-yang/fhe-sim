@@ -82,6 +82,11 @@ class CeriumParams:
     # F5 (Milestone G1): lower broadcast key switches with their BConvs in the switch.
     # Set by run.build from system.switch.F5.
     switch_bconv: bool = False
+    # G2 what-ifs (set by run.build from system.switch.F6 / F7 / F7_stream):
+    # F6 rescale assist, F7 in-switch accumulation of the aggregation key switch.
+    switch_rescale: bool = False
+    switch_accumulate: bool = False
+    switch_accumulate_stream: bool = False
 
     def __post_init__(self):
         if self.P < 1:

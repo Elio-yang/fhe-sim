@@ -4,6 +4,66 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 03:18  G2  In-switch what-ifs: F6 rescale assist, F7 accumulators, F8 offload bound  [done; results follow]
+- Implemented (what-ifs; sweeps only, as specified):
+  - F6 (SwitchFeatures.F6 -> CeriumParams.switch_rescale): rescale lowered via the
+    switch.
+    - Owners INTT the dropped limb(s) and send them up. The switch reduces them
+      per destination: drop x (L - drop) x N MACs per polynomial (the BConv of a
+      DoubleRescale).
+    - Each GPU receives its own remaining limbs (coefficient form), then NTTs,
+      subtracts and scales.
+  - F7 (F7 / F7_stream -> switch_accumulate[_stream]): the aggregation key switch
+    keeps its per-GPU giant steps.
+    - Each GPU then sends its (L + K)-limb partial of both polynomials up; the
+      switch sums them ((P - 1)(L + K) N adds per polynomial).
+    - Each GPU receives its own output limbs plus the K (+ r) extension limbs and
+      ModDowns only those: no replicated ModDown, no ReduceScatter.
+    - F7_stream sends every giant step's partial as it is produced.
+  - F8 bound (GpuModel.offload_kinds): chosen kernel kinds take no GPU time, with
+    no data movement. It is an upper bound on any in-switch placement of them.
+  - F6 and F7 are gated by CC like F1-F5 (run.build), and the scheduler warns.
+  - experiments/e10_switch_whatifs.py (results/e10_switch_whatifs): bootstrap.csv
+    and fig_e10_bootstrap.pdf (bootstrap at P = 8, MAC rate 1x / 10x / free, both
+    latency models); suite.csv (EvalMod, LinTrans, HELR, ResNet-20 at 10x).
+- Files:
+  - simfhe/multigpu/{lowering,cerium_params,gpu_model}.py
+  - simfhe/netsim/{analytic,scheduler}.py
+  - simfhe/run.py
+  - experiments/e10_switch_whatifs.py
+  - tests/test_switch_bconv.py
+- Tests: pytest: 342 passed, 1 skipped. New pins:
+  - F6 hand check (MACs 2 x drop x (L - drop) x N; up 2 x drop; down
+    2 (L - drop); no collective);
+  - F7: no ReduceScatter; 1 accumulate, or g when streamed; up 2 (L + K) per GPU;
+    down 2 (L + P K); ModDown output limbs = L in all; ModDown ops below 1/4 of the
+    replicated ones;
+  - F8 zero-time offload;
+  - G2 flags from the config, and their CC gating.
+- Experiments (scratch; results at the next clean commit). Bootstrap at P = 8, time
+  vs as implemented, alpha_beta (nccl):
+  - F1-F4 0.992 (0.994).
+  - F5 at 10x: 0.919 (1.184).
+  - F6: 0.989 (1.002).
+  - F7: 0.964 (0.963). Its value is independent of the MAC rate, since only
+    adds move to the switch.
+  - F7 stream: 0.951 (1.084).
+  - F5 + F6 + F7 at 10x: 0.908 (1.279).
+  - F8 bound: BConv kernels free 0.632 (0.689); plus the key multiply 0.494
+    (0.572).
+  - Reading: free BConv and key multiplies would be worth up to 2x. The real F5 /
+    F6 lowerings get little of that, because every switch op is a round trip.
+    F7 is the one switch what-if that helps under NCCL latencies (-3.7%): it
+    removes a collective and the ModDown replicated on every GPU, and adds none.
+  - Suite at 10x (alpha_beta / nccl):
+    - LinTrans: F5 + F6 + F7 0.875 / 0.944; F7 0.946 / 0.945.
+    - HELR: F6 0.959 / 0.959; F5 + F6 + F7 0.895 / 1.209.
+    - EvalMod: F7 1.000 (no aggregation key switch); F5 0.863 / 1.384.
+    - ResNet-20: F7 0.988 / 0.986.
+- Report-ready: yes, once generated (READY FOR REPORT: G2 / E10).
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: D (packet level), then E (trace inputs).
+
 ## 2026-11-25 02:57  B3  E4 topology study  [done; results follow]
 - Implemented: experiments/e4_topology.py (results/e4_topology), per fhe-sim's spec.
   - fig_e4_fabrics.pdf (workloads.csv), at equal per-GPU bandwidth (18 x 40.1 GB/s):
