@@ -11,8 +11,11 @@ Topology and flow control (D1):
   of propagation;
 - the switch has one output queue per downlink with ``port_buffer_bytes`` of space.
   Credit-based flow control: a GPU sends a packet only when every output queue it
-  targets has room (credits), else the packet waits at the head of the GPU's uplink
-  queue (head-of-line blocking); credits return when the downlink finishes sending;
+  targets has credit, else the packet waits at the head of the GPU's uplink queue
+  (head-of-line blocking). A credit is taken when the packet is sent and returns to
+  the senders ``link_latency_us`` after the downlink has sent the packet (over the
+  reverse link), so a credit loop takes 2 link latencies + the switch traversal
+  (1.3 us by default; at 721.8 GB/s a bandwidth-delay product of about 0.94 MB);
 - packets carry ``header_bytes`` on top of at most ``mtu_bytes`` of payload;
 - a packet log (one row per packet delivery) is kept on request.
 
@@ -85,8 +88,11 @@ class _Sim:
         self.up_busy = [False] * P
         self.down_queue: List[List[tuple]] = [[] for _ in range(P)]
         self.down_busy = [False] * P
-        self.down_bytes_q = [0] * P  # bytes queued or in flight per output queue
-        self.reserved = [0] * P  # credits granted to packets still on an uplink
+        self.down_bytes_q = [0] * P  # the switch's truth: bytes in each output queue
+        # the senders' view of each output queue: credits taken when a packet is
+        # sent, returned link_latency_us after the downlink has sent it (credits
+        # travel back over the link), so the loop is 2 links + switch
+        self.credits_used = [0] * P
         self.wire = self.down_wire = self.packets = 0
         self.max_q = 0
         self.red: Dict[tuple, list] = {}  # (dest, key) -> [count, bytes]
@@ -110,8 +116,7 @@ class _Sim:
 
     def _room(self, dests, size):
         return all(
-            self.down_bytes_q[d] + self.reserved[d] + size <= self.hw.port_buffer_bytes
-            for d in dests
+            self.credits_used[d] + size <= self.hw.port_buffer_bytes for d in dests
         )
 
     def try_up(self, src):
@@ -125,7 +130,7 @@ class _Sim:
         self.up_queue[src].pop(0)
         self.hol += self.t - t0
         for d in targets:
-            self.reserved[d] += size
+            self.credits_used[d] += size
         self.up_busy[src] = True
         self.wire += size
         self.packets += 1
@@ -153,16 +158,16 @@ class _Sim:
                 self.at(self.adder_free[d], "red_done", d, payload, key, entry[1])
             return
         for d in dests:
-            self.reserved[d] -= size
-            self.enqueue_down(d, payload, tag, size)
+            self.enqueue_down(d, payload, tag, size, credited=True)
 
     def red_done(self, d, payload, key, held):
         self.red_bytes -= held
         size = payload + self.hw.header_bytes
-        self.enqueue_down(d, payload, ("sum", key), size)
+        # a sum comes from the switch's own reduction buffer: no sender credit
+        self.enqueue_down(d, payload, ("sum", key), size, credited=False)
 
-    def enqueue_down(self, d, payload, tag, size):
-        self.down_queue[d].append((payload, tag, size))
+    def enqueue_down(self, d, payload, tag, size, credited):
+        self.down_queue[d].append((payload, tag, size, credited))
         self.down_bytes_q[d] += size
         self.max_q = max(self.max_q, self.down_bytes_q[d])
         self.try_down(d)
@@ -170,11 +175,13 @@ class _Sim:
     def try_down(self, d):
         if self.down_busy[d] or not self.down_queue[d]:
             return
-        payload, tag, size = self.down_queue[d].pop(0)
+        payload, tag, size, credited = self.down_queue[d].pop(0)
         self.down_busy[d] = True
         self.down_wire += size
         done = self.t + self.tx_us(size)
         self.at(done, "down_done", d, size)
+        if credited:  # the credit reaches the senders one link latency later
+            self.at(done + self.hw.link_latency_us, "credit", d, size)
         self.at(done + self.hw.link_latency_us, "at_gpu", d, payload, tag)
 
 
@@ -246,7 +253,10 @@ def run_collective(
             sim.down_busy[d] = False
             sim.down_bytes_q[d] -= size
             sim.try_down(d)
-            for src in range(P):  # credits freed: senders may proceed
+        elif kind == "credit":
+            d, size = args
+            sim.credits_used[d] -= size
+            for src in range(P):  # credits returned: senders may proceed
                 sim.try_up(src)
         elif kind == "at_gpu":
             d, payload, tag = args

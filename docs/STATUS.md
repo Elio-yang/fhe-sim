@@ -4,6 +4,30 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 03:52  D (fix)  Credits return over the link; E7 regenerated  [done; results follow]
+- Implemented (fhe-sim review of D): in packet.py credits now travel back to the
+  senders.
+  - The switch keeps the true output-queue occupancy (down_bytes_q).
+  - Senders keep their own view (credits_used): taken when a packet is sent,
+    returned by a "credit" event link_latency_us after the downlink has sent it.
+  - The credit loop is therefore 2 x 0.5 + 0.3 = 1.3 us, a BDP of about 0.94 MB at
+    721.8 GB/s, consistent with the docstring and fig_e7_ports' dotted line.
+  - Before, freed space reached the senders instantly (a 0.8 us loop, about
+    0.58 MB). Sums from the reduction buffer take no sender credit.
+- Files: simfhe/netsim/packet.py, tests/test_packet.py.
+- Tests: pytest: 352 passed, 1 skipped. New pin: with a 256 KiB queue, the direct
+  12 MiB AllGather runs at Q / 1.3 us per downlink (within 6%).
+- Experiments (results/e7_switch_sizing regenerated at the next commit):
+  - Queue sweep: 6.9x at 128 KiB, 3.4x at 256 KiB, 1.73x at 512 KiB, 1.18x at
+    768 KiB, flat from 1 MiB (above the 0.94 MB BDP).
+  - Reduction vs skew is unchanged: the buffer grows about 0.75 MiB per us for
+    spread skew and 0.68 MiB per us for one late rank (CSV slopes), i.e. about link
+    rate x skew.
+  - MTU: only the 64 KiB point moves (2 MiB P = 4 multicast: 1.087x).
+- Report-ready: yes, once generated (READY FOR REPORT: E7).
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: Milestone E.
+
 ## 2026-11-25 03:38  D  L2 packet model (one collective, one switch); E7 switch sizing  [done; results follow]
 - Implemented:
   - simfhe/netsim/packet.py (D1 + D2): a heapq discrete-event model of one
@@ -40,9 +64,9 @@ first.
   - buffers below the BDP slow senders by more than 1.5x;
   - packet log; unknown algorithm rejected.
 - Experiments (scratch; results at the next clean commit):
-  - The reduction buffer grows at link bandwidth x skew (about 0.72 MiB per us):
-    0.03 MiB aligned, 3.7 MiB at 5 us, 15 MiB at 20 us (spread). The RS slows by
-    the skew (1.15x at 5 us).
+  - The reduction buffer grows about 0.75 MiB per us of spread skew (CSV slope;
+    about link rate x skew): 0.03 MiB aligned, 3.7 MiB at 5 us, 15 MiB at 20 us.
+    The RS slows by the skew (1.15x at 5 us).
   - Output queues under about 0.75 MiB throttle every algorithm (direct,
     multicast, ring alike): 2.1x at 256 KiB, 4.3x at 128 KiB. At 1 MiB and above
     the time is flat.

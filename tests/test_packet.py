@@ -63,3 +63,16 @@ def test_packet_log():
     assert len(r.log) == 4 * 3 * (16 * 1024 // 4096)
     with pytest.raises(ValueError):
         run_collective("tree", 4, 1024)
+
+
+def test_credit_loop_throughput():
+    # With a 256 KiB output queue below the bandwidth-delay product, each downlink
+    # receives at most Q per credit loop (2 link latencies + switch = 1.3 us): the
+    # direct AllGather of 12 MiB moves 7 x 1.5 MiB into every downlink at about
+    # Q / 1.3 us (plus header overhead and the first-packet latency).
+    hw = SwitchHW(port_buffer_bytes=256 * 1024)
+    r = run_collective("direct_ag", 8, 12 * MiB, hw)
+    loop = 2 * hw.link_latency_us + hw.switch_latency_us
+    rate = 256 * 1024 / loop  # bytes per us
+    per_down = 7 * (12 * MiB // 8) * (1 + hw.header_bytes / hw.mtu_bytes)
+    assert r.time_us == pytest.approx(per_down / rate, rel=0.06)
