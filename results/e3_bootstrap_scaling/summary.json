@@ -1,11 +1,11 @@
 {
   "experiment": "e3_bootstrap_scaling",
-  "calibration_scale": 1.2808855844953608,
+  "calibration_scale": 1.560775155506923,
   "b200_predicted_ms": {
-    "1": 14.50000000000001,
-    "2": 8.891361656452741,
-    "4": 6.685933397779525,
-    "8": 5.839083104140065
+    "1": 14.50000000000005,
+    "2": 9.558535532159118,
+    "4": 8.07000799908329,
+    "8": 7.499809754156466
   },
   "b200_published_ms": {
     "1": 14.5,
@@ -13,13 +13,13 @@
     "4": 8.2,
     "8": 7.5
   },
-  "b200_speedup_p8": 2.4832665919276136,
+  "b200_speedup_p8": 1.9333823757281325,
   "published_speedup_p8": 1.9333333333333333,
   "ladder_ms": {
-    "1 stream": 7.581166661817074,
-    "+2 EvalMod streams": 5.851910009928896,
-    "+AR merge (impl.)": 5.839083104140065,
-    "+AR merge (all)": 5.756190138361074
+    "1 stream": 9.907244199278441,
+    "+2 EvalMod streams": 7.513679193068086,
+    "+AR merge (impl.)": 7.499809754156466,
+    "+AR merge (all)": 7.408307001630747
   },
   "ladder_wire_MiB": {
     "1 stream": 1362.0,
@@ -29,7 +29,12 @@
   },
   "events_per_gpu_p8": 521,
   "cerium_kernels_per_bootstrap": 472,
-  "small_kernel_k_to_match_p8": 9.927734375,
+  "fixed_share_by_P": {
+    "1": 0.1983725517241339,
+    "2": 0.2360897223646383,
+    "4": 0.2791072822054074,
+    "8": 0.29633818361435454
+  },
   "notes": [
     "Calibrated on the 1-GPU B200 bootstrap only; P > 1 are predictions.",
     "Cerium's 58% hidden comm is for Llama blocks; a bootstrap is a chain per GPU, so hidden comm is ~0 here.",

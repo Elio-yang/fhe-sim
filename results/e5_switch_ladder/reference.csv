@@ -1,3 +1,3 @@
 model,config,makespan_ms
-nccl,nccl_like (as shipped),5.839083104140065
-alpha_beta,nccl_like (as shipped),4.68133703790554
+nccl,nccl_like (as shipped),7.499809754156466
+alpha_beta,nccl_like (as shipped),6.3420636879219465

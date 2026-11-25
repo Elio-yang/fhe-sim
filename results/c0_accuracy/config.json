@@ -1,0 +1,94 @@
+{
+  "experiment": "c0_accuracy",
+  "git": "b3ed2542fc0bfe7fc1bedab8550ae0168d65d86a",
+  "calibration_scale": 1.560775155506923,
+  "calibration_target_ms": 14.5,
+  "command": "python -m experiments.c0_accuracy",
+  "mechanisms": {
+    "baseline": [
+      "baseline (0.5 us/event)",
+      null,
+      "",
+      null
+    ],
+    "M1": [
+      "M1 fixed cost per kernel group",
+      "kernel_fixed_us",
+      "us",
+      [
+        0.0,
+        20.0
+      ]
+    ],
+    "M1k": [
+      "M1k fixed cost per sub-kernel",
+      "kernel_fixed_us",
+      "us",
+      [
+        0.0,
+        12.0
+      ]
+    ],
+    "M2": [
+      "M2 small-kernel efficiency",
+      "small_kernel_k",
+      "limbs",
+      [
+        0.0,
+        64.0
+      ]
+    ],
+    "M3": [
+      "M3 NCCL latency multiplier",
+      "latency_scale",
+      "x",
+      [
+        1.0,
+        12.0
+      ]
+    ],
+    "M4": [
+      "M4 overhead per collective",
+      "collective_overhead_us",
+      "us",
+      [
+        0.0,
+        400.0
+      ]
+    ]
+  },
+  "grid": [
+    [
+      "M1",
+      3.0
+    ],
+    [
+      "M1",
+      4.0
+    ],
+    [
+      "M1",
+      5.0
+    ],
+    [
+      "M2",
+      10.0
+    ],
+    [
+      "M2",
+      15.0
+    ],
+    [
+      "M3",
+      2.0
+    ],
+    [
+      "M3",
+      3.0
+    ],
+    [
+      "M4",
+      20.0
+    ]
+  ]
+}

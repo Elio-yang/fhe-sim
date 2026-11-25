@@ -1,7 +1,7 @@
 {
   "experiment": "e2_bootstrap_traffic",
-  "git": "df57b7e7bdc011833f156e28e525bdcc7a50da7a",
-  "calibration_scale": 1.2808855844953608,
+  "git": "b3ed2542fc0bfe7fc1bedab8550ae0168d65d86a",
+  "calibration_scale": 1.560775155506923,
   "calibration_target_ms": 14.5,
   "command": "python -m experiments.e2_bootstrap_traffic",
   "baseline": "cerium_as_implemented",

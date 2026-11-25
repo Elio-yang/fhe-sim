@@ -4,6 +4,43 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-24 21:32  C0  Results with the new calibration and single-column figures  [done]
+- Implemented: results regenerated at b3ed254 (clean) with kernel_fixed_us = 4.274 us
+  and scale 1.561.
+- Files:
+  - results/c0_accuracy/: accuracy.csv, ladder_heldout.csv, fixed_vs_work.csv,
+    fig_accuracy.pdf
+  - results/e1_keyswitch, e2_bootstrap_traffic, e3_bootstrap_scaling,
+    e5_switch_ladder, e6_cc: fig_*.pdf, one figure per file. The old wide PDFs were
+    removed.
+- Tests: pytest: 198 passed, 1 skipped.
+- Key numbers:
+  - E3 (B200): 14.5 / 9.56 / 8.07 / 7.50 ms vs Cerium 14.5 / 9.9 / 8.2 / 7.5.
+    - Fixed share of the makespan: 19.8 / 23.6 / 27.9 / 29.6%.
+    - Ladder at P = 8 (ms): 1 stream 9.91; +2 EvalMod streams 7.51; +AR merge (impl.)
+      7.50; +AR merge (all) 7.41.
+    - H100 P = 1..8: 23.5 / 14.9 / 11.6 / 10.0 (published 19.5 / 13.7 / 10.6 / 9.7).
+    - A100: 40.0 / 24.7 / 18.2 / 14.9 (published 34.2 / 22.5 / 17.9 / 16.5).
+    - Sensitivity at P = 8 (ms): staging off 7.04, ring only 7.69, alpha_beta 6.34,
+      pre-C0 calibration 5.84.
+  - E5 (ring only = 1.0; +F1..+F4):
+    - NCCL force: 1.015 / 1.008 / 1.008 / 0.995;
+    - NCCL available: 0.988 / 0.976 / 0.976 / 0.970;
+    - ideal switch: 0.962 / 0.941 / 0.941 / 0.934;
+    - NCCL's choice: 7.50 ms (nccl) and 6.34 ms (alpha_beta).
+  - E6: CC on 1.036x (NVLS kept 1.015x, FHE exempt 1.000x); the ring AllReduce
+    busBW ratio is 0.852.
+  - E1 at P = 8: bcast 162 us, agg (g = 8) 568 us. The op ratios are unchanged.
+- Report-ready: yes:
+  - fig_accuracy -> results/c0_accuracy/
+  - fig_scaling, fig_breakdown -> results/e3_bootstrap_scaling/
+  - fig_ks_speedup, fig_ks_total_work -> results/e1_keyswitch/
+  - fig_phase_bytes, fig_size_cdf -> results/e2_bootstrap_traffic/
+  - fig_switch_ladder, fig_switch_bytes -> results/e5_switch_ladder/
+  - cc_table.tex -> results/e6_cc/
+- Commit: code 2bc3d9b and b3ed254; this entry's hash goes in the next entry.
+- Open issues / next: Milestone C (BERT / Llama).
+
 ## 2026-11-24 21:24  C0  Accuracy: affine kernel model, two-parameter calibration  [done]
 - Implemented:
   - `GpuModel.kernel_fixed_us` (old name kernel_launch_us still works): a fixed cost

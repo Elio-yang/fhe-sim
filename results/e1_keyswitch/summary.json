@@ -4,49 +4,49 @@
     "per_gpu_speedup": 1.0,
     "total_ops_growth": 1.0,
     "time_speedup": 1.0,
-    "makespan_us": 273.92935403494414
+    "makespan_us": 247.98832857004865
   },
   "bcast_P2": {
     "per_gpu_speedup": 1.6606861543847367,
     "total_ops_growth": 1.1897233201581028,
-    "time_speedup": 1.4203214743645105,
-    "makespan_us": 192.86433316619915
+    "time_speedup": 1.2849322505432903,
+    "makespan_us": 192.9972015763439
   },
   "bcast_P4": {
     "per_gpu_speedup": 2.5256222547584186,
     "total_ops_growth": 1.5691699604743081,
-    "time_speedup": 1.7740609076206144,
-    "makespan_us": 154.40808872923114
+    "time_speedup": 1.5052026688302627,
+    "makespan_us": 164.75411165910813
   },
   "bcast_P8": {
     "per_gpu_speedup": 3.3248642018573684,
     "total_ops_growth": 2.3280632411067197,
-    "time_speedup": 1.8648924892887306,
-    "makespan_us": 146.88747775450622
+    "time_speedup": 1.5312906311098367,
+    "makespan_us": 161.94726430887496
   },
   "agg_g8_P1": {
     "per_gpu_speedup": 1.0,
     "total_ops_growth": 1.0,
     "time_speedup": 1.0,
-    "makespan_us": 1631.2239783380817
+    "makespan_us": 1470.0655750459036
   },
   "agg_g8_P2": {
     "per_gpu_speedup": 1.882936507936508,
     "total_ops_growth": 1.0563155724561322,
-    "time_speedup": 1.7291125000596068,
-    "makespan_us": 943.3879971845957
+    "time_speedup": 1.5999713946148753,
+    "makespan_us": 918.8074111785975
   },
   "agg_g8_P4": {
     "per_gpu_speedup": 3.4048295011387393,
     "total_ops_growth": 1.1689467173683967,
-    "time_speedup": 2.743848752650784,
-    "makespan_us": 594.5021484009221
+    "time_speedup": 2.3097734486779067,
+    "makespan_us": 636.4544435677689
   },
   "agg_g8_P8": {
     "per_gpu_speedup": 4.526732755402547,
     "total_ops_growth": 1.7336051679113025,
-    "time_speedup": 3.233021177085312,
-    "makespan_us": 504.5509722917096
+    "time_speedup": 2.5898343686795346,
+    "makespan_us": 567.6291861843807
   },
   "notes": [
     "Ops from SimFHE primitives at each GPU's limb counts (simfhe/multigpu/lowering.py).",
