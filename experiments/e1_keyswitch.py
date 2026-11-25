@@ -17,7 +17,10 @@ from experiments.common import (
     baseline,
     calibrated,
     out_dir,
-    plt_style,
+    fig_col,
+    legend_top,
+    num,
+    read_csv,
     save_fig,
     write_csv,
     write_meta,
@@ -81,58 +84,65 @@ def rows():
     return out
 
 
-def plot(rs, out):
-    plt = plt_style()
-    fig, axes = plt.subplots(1, 2, figsize=(4.6, 2.1))
-    names = {
-        "bcast": ("broadcast KS", NAVY),
-        "agg_g8": ("aggregation KS (g = 8)", BRICK),
-    }
-    for ax, key, title, ylabel in (
-        (axes[0], "per_gpu_speedup", "(a) per-GPU compute speedup", "speedup vs 1 GPU"),
-        (axes[1], "total_ops_growth", "(b) total work across GPUs", "ops vs 1 GPU"),
+NAMES = {"bcast": ("bcast KS", NAVY), "agg_g8": ("agg KS (g = 8)", BRICK)}
+
+
+def plot_figs(rs, out):
+    """fig_ks_speedup.pdf and fig_ks_total_work.pdf (single column)."""
+    for key, ylabel, fname, ideal in (
+        ("per_gpu_speedup", "per-GPU speedup", "fig_ks_speedup.pdf", True),
+        ("total_ops_growth", "total ops vs 1 GPU", "fig_ks_total_work.pdf", False),
     ):
-        if key == "per_gpu_speedup":
+        plt, fig, ax = fig_col(1.7)
+        if ideal:
             ax.plot(
-                GPUS, GPUS, color=TEXT2, linestyle="--", linewidth=1.0, label="ideal"
+                GPUS, GPUS, color=TEXT2, linestyle="--", linewidth=0.9, label="ideal"
             )
-        for ks, (label, color) in names.items():
+        for ks, (label, color) in NAMES.items():
             sub = [r for r in rs if r["ks"] == ks]
+            xs = [int(num(r, "P")) for r in sub]
+            ys = [num(r, key) for r in sub]
             ax.plot(
-                [r["P"] for r in sub],
-                [r[key] for r in sub],
+                xs,
+                ys,
                 color=color,
                 marker="o",
+                markersize=3.5,
+                linewidth=1.3,
                 label=label,
             )
-            last = sub[-1]
             ax.annotate(
-                f"{last[key]:.2f}x",
-                (last["P"], last[key]),
+                f"{ys[-1]:.2f}x",
+                (xs[-1], ys[-1]),
                 textcoords="offset points",
                 xytext=(4, -2),
-                fontsize=6.5,
+                fontsize=7,
                 color=TEXT2,
             )
         ax.set_xscale("log", base=2)
         ax.set_xticks(GPUS, [str(p) for p in GPUS])
+        ax.set_xlim(0.85, 12)
         ax.set_xlabel("GPUs")
         ax.set_ylabel(ylabel)
-        ax.set_title(title)
-    axes[0].legend(loc="upper left")
-    axes[1].set_ylim(bottom=0.9)
-    save_fig(fig, out / "e1_keyswitch.pdf")
-    plt.close(fig)
+        if not ideal:
+            ax.set_ylim(bottom=0.9)
+        legend_top(ax, 3 if ideal else 2)
+        save_fig(fig, out / fname)
+        plt.close(fig)
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default=None)
+    ap.add_argument("--plot-only", action="store_true", help="re-plot from the CSV")
     args = ap.parse_args(argv)
     out = out_dir("e1_keyswitch", args.out)
+    if args.plot_only:
+        plot_figs(read_csv(out / "keyswitch.csv"), out)
+        return
     rs = rows()
     write_csv(out / "keyswitch.csv", rs)
-    plot(rs, out)
+    plot_figs(rs, out)
     summary = {
         f"{r['ks']}_P{r['P']}": {
             k: r[k]

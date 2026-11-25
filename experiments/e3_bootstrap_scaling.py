@@ -7,8 +7,11 @@
 - (c) multi-GPU step ladder at P = 8, as far as our knobs reach Cerium's Fig. 13a:
   single EvalMod stream, + 2 EvalMod streams, + AllReduce merge as implemented,
   + AllReduce merge everywhere (what-if).
-- Sensitivity at P = 8: staging off, ring only, alpha_beta, launch per sub-kernel,
-  and the small-kernel efficiency k that would close the gap to Cerium's 1.93x.
+- Sensitivity at P = 8: staging off, ring only, alpha_beta, and the pre-C0
+  calibration (0.5 us fixed per kernel, rescaled). Alternative mechanisms and the
+  calibration protocol are in experiments/c0_accuracy.py.
+- Calibration (C0): scale s plus kernel_fixed_us, fitted on P = 1 and P = 8; P = 2
+  and 4 are held out. Panel (b) splits compute into fixed per-kernel and work time.
 
     python -m experiments.e3_bootstrap_scaling [--out DIR]
 """
@@ -22,7 +25,6 @@ from experiments.common import (
     CERIUM_A100_MS,
     CERIUM_B200_MS,
     CERIUM_H100_MS,
-    GRID,
     BRICK,
     TEXT2,
     OCHRE,
@@ -31,8 +33,14 @@ from experiments.common import (
     calibrated,
     calibration_scale,
     out_dir,
-    plt_style,
+    fig_col,
+    legend_top,
+    num,
+    predict,
+    read_csv,
     save_fig,
+    scale_for,
+    with_gpu,
     with_scale,
     write_csv,
     write_meta,
@@ -66,10 +74,17 @@ def row_for(res, tr, **extra):
     subk = {}
     for e in tr.compute_events:
         subk[e.gpu] = subk.get(e.gpu, 0) + e.kernels
+    gpu = res.gpu
+    n = len(res.gpus)
+    fixed = sum(gpu.fixed_us(e) for e in tr.compute_events) / n
+    work = sum(gpu.work_us(e) for e in tr.compute_events) / n
     return {
         **extra,
         "makespan_ms": s["makespan_us"] / 1000,
         "compute_ms": b["compute"] / 1000,
+        "kernel_fixed_ms": fixed / 1000,
+        "kernel_work_ms": work / 1000,
+        "fixed_share": fixed / s["makespan_us"],
         "exposed_comm_ms": b["exposed_comm"] / 1000,
         "wait_ms": b["wait"] / 1000,
         "imbalance_ms": b["imbalance"] / 1000,
@@ -113,6 +128,13 @@ def scaling_rows():
         for r in sub:
             r["speedup"] = t1 / r["makespan_ms"]
             r["published_speedup"] = sub[0]["published_ms"] / r["published_ms"]
+    # The pre-C0 model (roofline only: 0.5 us per kernel, scale refitted on P = 1).
+    pre, _ = predict(
+        lambda P: with_gpu(baseline(**{"system.gpus": P}), kernel_fixed_us=0.5)
+    )
+    for r in rows:
+        if r["gpu"] == "b200":
+            r["pred_pre_c0_ms"] = pre[r["P"]]
     return rows
 
 
@@ -130,28 +152,6 @@ def ladder_rows(P=8):
     return rows
 
 
-def _speedup_with_k(k, P=8):
-    """Recalibrate with small_kernel_k = k, then the P-GPU speedup."""
-    from experiments import common
-
-    cfg1 = baseline(
-        **{"system.gpus": 1, "system.gpu": {"preset": "b200", "small_kernel_k": k}}
-    )
-
-    def ms(s, cfg):
-        return bootstrap_run(with_scale(cfg, s))[0].makespan / 1000
-
-    lo, hi = 0.05, 50.0
-    for _ in range(40):
-        mid = (lo * hi) ** 0.5
-        lo, hi = (mid, hi) if ms(mid, cfg1) > common.CERIUM_B200_MS[1] else (lo, mid)
-    s = (lo * hi) ** 0.5
-    cfgP = baseline(
-        **{"system.gpus": P, "system.gpu": {"preset": "b200", "small_kernel_k": k}}
-    )
-    return common.CERIUM_B200_MS[1] / ms(s, cfgP), s
-
-
 def sensitivity_rows(P=8):
     variants = [
         ("as implemented", {}),
@@ -165,169 +165,120 @@ def sensitivity_rows(P=8):
             },
         ),
         ("alpha_beta latency", {"system.net.latency_model": "alpha_beta"}),
-        (
-            "launch per sub-kernel",
-            {"system.gpu": {"preset": "b200", "launch_per": "kernel"}},
-        ),
     ]
     rows = []
     for label, sets in variants:
         cfg = calibrated(baseline(**{"system.gpus": P, **sets}))
         res, tr = bootstrap_run(cfg)
         rows.append(row_for(res, tr, variant=label, P=P))
-    # Diagnostic: the k that brings the P = 8 speedup down to Cerium's 14.5 / 7.5.
-    target = CERIUM_B200_MS[1] / CERIUM_B200_MS[8]
-    lo, hi = 0.0, 64.0
-    for _ in range(14):
-        mid = (lo + hi) / 2
-        sp, _ = _speedup_with_k(mid, P)
-        lo, hi = (mid, hi) if sp > target else (lo, mid)
-    k = (lo + hi) / 2
-    sp, s = _speedup_with_k(k, P)
-    rows.append(
-        {
-            "variant": f"small-kernel k={k:.1f} (diagnostic)",
-            "P": P,
-            "speedup": sp,
-            "target_speedup": target,
-            "k": k,
-            "scale": s,
-        }
+    # The pre-C0 calibration (0.5 us per kernel, scale refitted on P = 1).
+    pre = with_gpu(baseline(**{"system.gpus": 1}), kernel_fixed_us=0.5)
+    s_pre = scale_for(pre)
+    cfg = with_scale(
+        with_gpu(baseline(**{"system.gpus": P}), kernel_fixed_us=0.5), s_pre
     )
-    return rows, k
+    res, tr = bootstrap_run(cfg)
+    rows.append(row_for(res, tr, variant="pre-C0 calibration (0.5 us/kernel)", P=P))
+    return rows, None
 
 
-def plot(rows, ladder, out):
-    plt = plt_style()
-    fig, axes = plt.subplots(
-        1, 3, figsize=(7.0, 2.3), gridspec_kw={"width_ratios": [1, 0.9, 1.15]}
-    )
+def plot_figs(rows, out):
+    """fig_scaling.pdf and fig_breakdown.pdf (single column, B200)."""
     b200 = [r for r in rows if r["gpu"] == "b200"]
-    ps = [r["P"] for r in b200]
+    ps = [int(num(r, "P")) for r in b200]
 
-    ax = axes[0]
+    plt, fig, ax = fig_col(1.8)
     ax.plot(
         ps,
-        [r["published_ms"] for r in b200],
+        [num(r, "published_ms") for r in b200],
         color=BRICK,
         marker="s",
+        markersize=4,
+        linewidth=1.3,
         label="Cerium (published)",
     )
     ax.plot(
-        ps, [r["makespan_ms"] for r in b200], color=NAVY, marker="o", label="simulator"
+        ps,
+        [num(r, "makespan_ms") for r in b200],
+        color=NAVY,
+        marker="o",
+        markersize=3.5,
+        linewidth=1.3,
+        label="model (C0)",
     )
+    if all(r.get("pred_pre_c0_ms") not in (None, "") for r in b200):
+        ax.plot(
+            ps,
+            [num(r, "pred_pre_c0_ms") for r in b200],
+            color=TEXT2,
+            linestyle="--",
+            linewidth=0.9,
+            marker=None,
+            label="roofline only",
+        )
     for r in b200:
-        if r["P"] == 1:
-            ax.annotate(
-                "14.5 (calibrated)",
-                (1, r["makespan_ms"]),
-                textcoords="offset points",
-                xytext=(4, 6),
-                ha="left",
-                fontsize=6.5,
-                color=TEXT2,
-            )
+        P = int(num(r, "P"))
+        if P == 1:
             continue
         ax.annotate(
-            f"{r['makespan_ms']:.1f}",
-            (r["P"], r["makespan_ms"]),
-            textcoords="offset points",
-            xytext=(0, -10),
-            ha="center",
-            fontsize=6.5,
-            color=TEXT2,
-        )
-        ax.annotate(
-            f"{r['published_ms']:.1f}",
-            (r["P"], r["published_ms"]),
+            f"{num(r, 'published_ms'):.1f}",
+            (P, num(r, "published_ms")),
             textcoords="offset points",
             xytext=(0, 5),
             ha="center",
-            fontsize=6.5,
+            fontsize=7,
             color=TEXT2,
         )
     ax.set_xscale("log", base=2)
     ax.set_xticks(ps, [str(p) for p in ps])
-    ax.set_ylim(0, max(r["published_ms"] for r in b200) * 1.2)
+    ax.set_ylim(0, 16.5)
     ax.set_xlabel("GPUs (B200)")
     ax.set_ylabel("bootstrap time (ms)")
-    ax.set_title("(a) predicted vs published")
-    ax.legend(loc="lower left")
+    legend_top(ax, 3)
+    save_fig(fig, out / "fig_scaling.pdf")
+    plt.close(fig)
 
-    ax = axes[1]
+    plt, fig, ax = fig_col(1.8)
     parts = [
-        ("compute_ms", "compute", NAVY, None),
-        ("exposed_comm_ms", "exposed comm", BRICK, None),
-        ("wait_ms", "wait", TEAL, None),
-        ("imbalance_ms", "imbalance", OCHRE, None),
+        ("kernel_work_ms", "work", NAVY),
+        ("kernel_fixed_ms", "fixed per kernel", TEAL),
+        ("exposed_comm_ms", "exposed comm", BRICK),
+        ("idle_ms", "wait + imbalance", OCHRE),
     ]
-    x = range(len(b200))
+    for r in b200:
+        r["idle_ms"] = num(r, "wait_ms") + num(r, "imbalance_ms")
+    x = list(range(len(b200)))
     bottom = [0.0] * len(b200)
-    for key, label, color, _hatch in parts:
-        vals = [r[key] for r in b200]
-        ax.bar(
-            x,
-            vals,
-            bottom=bottom,
-            color=color,
-            width=0.6,
-            label=label,
-            **BAR,
-        )
+    for key, label, color in parts:
+        vals = [num(r, key) for r in b200]
+        ax.bar(x, vals, bottom=bottom, color=color, width=0.6, label=label, **BAR)
         bottom = [b + v for b, v in zip(bottom, vals)]
-    ax.set_xticks(list(x), [str(p) for p in ps])
+    ax.set_xticks(x, [str(p) for p in ps])
     ax.set_xlabel("GPUs (B200)")
     ax.set_ylabel("per-GPU time (ms)")
-    ax.set_title("(b) per-GPU breakdown")
-    from matplotlib.ticker import MaxNLocator
-
-    ax.yaxis.set_major_locator(MaxNLocator(integer=True, nbins=5))
-    ax.set_ylim(0, max(bottom) * 1.55)
-    ax.legend(loc="upper right", ncol=1, handlelength=1.0, fontsize=6.5)
-
-    ax = axes[2]
-    labels = [r["step"] for r in ladder]
-    vals = [r["makespan_ms"] for r in ladder]
-    y = range(len(ladder))
-    ax.barh(list(y), vals, color=NAVY, height=0.55, **BAR)
-    for i, r in enumerate(ladder):
-        ax.text(
-            r["makespan_ms"],
-            i,
-            f" {r['makespan_ms']:.2f} ms ({r['speedup_vs_1gpu']:.2f}x)",
-            va="center",
-            fontsize=6.5,
-            color=TEXT2,
-        )
-    ax.set_yticks(list(y), labels)
-    ax.invert_yaxis()
-    ax.set_xlim(0, max(vals) * 1.55)
-    ax.set_xlabel("bootstrap time (ms)")
-    ax.set_title("(c) multi-GPU steps, P = 8 (speedup vs 1 GPU)")
-    ax.grid(axis="y", visible=False)
-    ax.grid(axis="x", color=GRID)
-    save_fig(fig, out / "e3_bootstrap_scaling.pdf")
+    ax.set_ylim(0, max(bottom) * 1.05)
+    legend_top(ax, 2)
+    save_fig(fig, out / "fig_breakdown.pdf")
     plt.close(fig)
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default=None)
-    ap.add_argument(
-        "--no-diagnostic",
-        action="store_true",
-        help="skip the small-kernel k search (slow)",
-    )
+    ap.add_argument("--plot-only", action="store_true", help="re-plot from the CSV")
     args = ap.parse_args(argv)
     out = out_dir("e3_bootstrap_scaling", args.out)
+    if args.plot_only:
+        plot_figs(read_csv(out / "scaling.csv"), out)
+        return
     rows = scaling_rows()
     ladder = ladder_rows()
-    sens, k = ([], None) if args.no_diagnostic else sensitivity_rows()
+    sens, k = sensitivity_rows()
     write_csv(out / "scaling.csv", rows)
     write_csv(out / "ladder.csv", ladder)
     if sens:
         write_csv(out / "sensitivity.csv", sens)
-    plot(rows, ladder, out)
+    plot_figs(rows, out)
     b200 = {r["P"]: r for r in rows if r["gpu"] == "b200"}
     summary = {
         "calibration_scale": calibration_scale(),
@@ -339,7 +290,9 @@ def main(argv=None):
         "ladder_wire_MiB": {r["step"]: r["wire_MiB"] for r in ladder},
         "events_per_gpu_p8": b200[8]["events_per_gpu_max"],
         "cerium_kernels_per_bootstrap": 472,
-        "small_kernel_k_to_match_p8": k,
+        "fixed_share_by_P": {
+            r["P"]: r["fixed_share"] for r in rows if r["gpu"] == "b200"
+        },
         "notes": [
             "Calibrated on the 1-GPU B200 bootstrap only; P > 1 are predictions.",
             "Cerium's 58% hidden comm is for Llama blocks; a bootstrap is a chain "

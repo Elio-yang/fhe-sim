@@ -4,6 +4,60 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-24 21:24  C0  Accuracy: affine kernel model, two-parameter calibration  [done]
+- Implemented:
+  - `GpuModel.kernel_fixed_us` (old name kernel_launch_us still works): a fixed cost
+    per fused kernel group (launch / graph gap, ramp and tail of small grids). Kernel
+    time = fixed + max(HBM, ops) / eff. Helpers `fixed_us` and `work_us`. Staging and
+    fix-up kernels pay the same fixed cost.
+  - `net.latency_scale` and `net.collective_overhead_us` (sensitivity knobs).
+  - experiments/common.py:
+    - `scale_for` is a closed form (T1 = F + W / s at P = 1);
+    - `fit_param` fits one extra parameter with s refitted on P = 1;
+    - default calibration CALIBRATED_GPU = kernel_fixed_us 4.274 us per event (scale
+      1.561), fitted on P = 1 and P = 8, with P = 2 and 4 held out.
+  - experiments/c0_accuracy.py: every mechanism fitted on P = 1 + 8, plus
+    leave-one-out, the reviewer's fixed-value grid, the held-out ladder, and the
+    fixed-vs-work split.
+  - Figures (user request): one single-column PDF per figure (3.33 in, 7-8 pt, no
+    titles, legend above or direct labels), and `--plot-only` re-plots from the CSVs.
+    - E1: fig_ks_speedup, fig_ks_total_work.
+    - E2: fig_phase_bytes, fig_size_cdf.
+    - E3: fig_scaling (with the roofline-only line), fig_breakdown (work vs fixed
+      per kernel).
+    - E5: fig_switch_ladder (relative to ring only), fig_switch_bytes.
+    - C0: fig_accuracy.
+  - PLAN: Milestones C0 and G added, the order of work, F5 moved into scope.
+- Files:
+  - simfhe/multigpu/gpu_model.py, simfhe/netsim/{analytic,scheduler}.py
+  - experiments/*.py
+  - tests/test_c0_accuracy.py, tests/test_experiments_a7.py
+  - docs/PLAN.md
+- Tests: pytest: 198 passed, 1 skipped.
+- Experiments (error vs Cerium at P = 1/2/4/8):
+  - baseline: 0 / -10.2 / -18.5 / -22.1%.
+  - M1 (fixed per kernel group, 4.27 us): 0 / -3.4 / -1.6 / 0%.
+    - Leave-one-out fit on P2: c = 6.21, P4 +7.1%, P8 +11.3%.
+    - Leave-one-out fit on P4: c = 4.63, P2 -2.8%, P8 +2.1%.
+  - M1k (per sub-kernel, 3.11 us): -3.4 / -1.8 at P = 2 / 4.
+  - M2 (k = 9.9): -6.1 / -4.5 at P = 2 / 4; its fit on P2 gives P8 +34%.
+  - M3 (latency x2.46): -6.8 / -4.7; its fit on P2 gives P8 +43%.
+  - M4 (37.7 us per collective): -2.9 / +1.8; fit on P2 gives +10.0 / +9.0.
+  - So M1 and M4 both explain the trend, while M2 and M3 do not survive
+    leave-one-out.
+  - Held-out ladder: a single stream is 1.46x faster than 1 GPU for every mechanism,
+    against Cerium's 1.2x slower, a structural mismatch.
+  - Fixed per-kernel share of the makespan: 19.8% at P = 1, 29.6% at P = 8. At P = 8
+    the per-GPU split is 2.90 ms work, 2.22 ms fixed and 2.27 ms exposed comm.
+- Report-ready: results regenerated in the next commits (C0 plus E1-E6 with the new
+  calibration and layout).
+- Commit: results b6b2367 were the previous results; this entry's hash goes in the
+  next entry.
+- Open issues / next:
+  - The cross-check against GPU-library per-op latencies (Cheddar / Phantom) is not
+    done (best effort).
+  - Next: Milestone C (BERT / Llama).
+
 ## 2026-11-24 20:40  A7  Results: E1, E2, E3, E5, E6  [done; E4 is Milestone B]
 - Implemented: results/ generated at df57b7e (clean); calibration scale 1.281 (1-GPU
   B200 bootstrap = 14.5 ms).

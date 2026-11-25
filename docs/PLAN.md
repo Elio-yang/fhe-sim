@@ -1056,13 +1056,32 @@ and a review request (see `docs/WORKFLOW.md`).
 | E3 | Chakra import and export; run our FHE traces in ASTRA-sim and its LLM traces on our switch model | cross-check |
 | E4 | Import Cerium's per-GPU instruction files (`.comm_size`, `.comm_num_limbs`) | ground-truth traffic |
 
+**Milestone C0: accuracy (done before C)**
+
+| Step | Build | Done when |
+|---|---|---|
+| C0 | Affine kernel time (`kernel_fixed_us` per fused kernel group + roofline work); two-parameter calibration (scale and kernel_fixed_us) fitted on the 1- and 8-GPU bootstrap, 2 and 4 held out; leave-one-out; alternative mechanisms (small-kernel efficiency, NCCL latency multiplier, per-collective overhead) as evidence | held-out error within 10% at every P (`results/c0_accuracy/`) |
+
+**Milestone G: in-switch compute**
+
+| Step | Build | Done when | Feeds |
+|---|---|---|---|
+| G1 | F5, in-switch fast basis conversion: a switch compute model (`simfhe/netsim/switch_compute.py`: MAC rate, lanes, op latency, streaming, SRAM), broadcast key switching lowered with ModUp and ModDown BConvs in the switch (special limbs split, not replicated), experiment E9 (break-even MAC rate, bootstrap, total work vs P) | hand-checked MAC counts at L = 51, P = 8 (ModUp 171,245,568; ModDown 86,900,736); bytes conserved | Q3 |
+| G2 | Optional what-ifs: F6 rescale assist, F7 stateful in-switch accumulators, F8 generic placement of any lowering event on the switch | sweeps only | discussion |
+
+Every in-switch operand is a ciphertext residue or a public constant (BConv tables,
+evaluation keys), so the open issue is integrity, not confidentiality.
+
+**Order of work after Milestone A** (agreed Nov 24): C0, then C (BERT / Llama, which
+subsumes A8), then A9 (report hand-off before Dec 1), then G1, then B, then G2, D and E.
+
 **Milestone F: extensions (future work in the report)**
 
 - Other secure workloads via collective traces: LLM training under CC, MPC share openings,
   masked aggregation.
 - Scale-out: NICs and InfiniBand SHARP; multi-server topologies.
 - Decode with an encrypted KV cache; continuous batching of encrypted requests.
-- F5: partial basis conversion inside the switch.
+- F5 (in-switch basis conversion) is now in scope: see Milestone G.
 - Integrity: detecting a faulty switch, e.g. spot-checking its sums on the GPUs.
 
 ---
@@ -1084,8 +1103,8 @@ and a review request (see `docs/WORKFLOW.md`).
    needed; E1, E2 and E5 carry the story.
 2. **Over-reading the compute model.** It's a rough roofline with one scale factor.
    Present compute/communication ratios and trends, not absolute runtimes.
-3. **Scope creep in the switch model.** Keep F1-F4 simple. F5 is a discussion point
-   unless there's time left.
+3. **Scope creep in the switch model.** Keep F1-F4 simple. F5 (in-switch basis
+   conversion) is in scope as Milestone G1; F6-F8 stay optional what-ifs (G2).
 
 ## 11. References
 

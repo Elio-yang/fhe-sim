@@ -58,11 +58,24 @@ def baseline(name="cerium_as_implemented", **sets) -> dict:
     return cfg
 
 
-def with_scale(cfg: dict, s: float) -> dict:
-    """Apply the calibration scale s to the config's GPU model."""
-    cfg = copy.deepcopy(cfg)
+def gpu_dict(cfg: dict) -> dict:
     g = cfg["system"]["gpu"]
-    g = {"preset": g} if isinstance(g, str) else dict(g)
+    return {"preset": g} if isinstance(g, str) else dict(g)
+
+
+def with_gpu(cfg: dict, **over) -> dict:
+    """Copy of cfg with GPU-model fields set (explicit keys in cfg win)."""
+    cfg = copy.deepcopy(cfg)
+    g = gpu_dict(cfg)
+    cfg["system"]["gpu"] = {**over, **g}
+    return cfg
+
+
+def with_scale(cfg: dict, s: float) -> dict:
+    """Apply the calibration scale s: ops_eff and hbm_bw_eff are multiplied by s, so
+    every event's work term is divided by s exactly (the fixed term is not)."""
+    cfg = copy.deepcopy(cfg)
+    g = gpu_dict(cfg)
     from simfhe.multigpu.gpu_model import gpu_model
 
     over = {k: v for k, v in g.items() if k != "preset"}
@@ -81,26 +94,74 @@ def bootstrap_run(cfg: dict, **workload):
     return schedule(tr, net, gpu, sched), tr
 
 
+def scale_for(cfg1: dict, target_ms: float = CERIUM_B200_MS[1]) -> float:
+    """Scale s so the 1-GPU bootstrap of cfg1 takes target_ms.
+
+    At P = 1 every event runs back to back on one GPU, so T1(s) = F + W / s with F the
+    fixed and W the work time at s = 1; solved in closed form from one run.
+    """
+    res, tr = bootstrap_run(cfg1)
+    if len(res.gpus) != 1:
+        raise ValueError("scale_for needs a 1-GPU config")
+    gpu = res.gpu
+    F = sum(gpu.fixed_us(e) for e in tr.compute_events) / 1000
+    W = sum(gpu.work_us(e) for e in tr.compute_events) / 1000
+    if abs(F + W - res.makespan / 1000) > 1e-6 * (F + W):
+        raise AssertionError("P = 1 run is not a back-to-back chain")
+    if target_ms <= F:
+        raise ValueError(f"fixed time {F:.2f} ms exceeds the target {target_ms} ms")
+    return W / (target_ms - F)
+
+
+def predict(cfg_fn, Ps=(1, 2, 4, 8), target_ms=CERIUM_B200_MS[1], **workload):
+    """Calibrate on P = 1, then predict. cfg_fn(P) gives the uncalibrated config.
+    Returns ({P: ms}, s)."""
+    s = scale_for(cfg_fn(1), target_ms)
+    out = {}
+    for P in Ps:
+        out[P] = bootstrap_run(with_scale(cfg_fn(P), s), **workload)[0].makespan / 1000
+    return out, s
+
+
+def fit_param(cfg_fn, lo, hi, P_fit, target=CERIUM_B200_MS, iters=40):
+    """theta in [lo, hi] such that, with s calibrated on P = 1, the prediction at
+    P_fit equals the published time. cfg_fn(P, theta); prediction assumed to grow
+    with theta (true for every mechanism we fit). Returns (theta, s)."""
+
+    def err(theta):
+        pred, s = predict(lambda P: cfg_fn(P, theta), (P_fit,), target[1])
+        return pred[P_fit] - target[P_fit], s
+
+    e_lo, _ = err(lo)
+    e_hi, _ = err(hi)
+    if e_lo > 0 or e_hi < 0:
+        raise ValueError(f"no root in [{lo}, {hi}]: errors {e_lo:.3f}, {e_hi:.3f}")
+    for _ in range(iters):
+        mid = (lo + hi) / 2
+        e, _ = err(mid)
+        lo, hi = (mid, hi) if e < 0 else (lo, mid)
+    theta = (lo + hi) / 2
+    return theta, err(theta)[1]
+
+
+# The C0 calibration (results/c0_accuracy): a fixed per-kernel cost fitted together
+# with the scale on the 1- and 8-GPU B200 bootstraps (Cerium Table 1); P = 2 and 4 are
+# held out. tests/test_c0_accuracy.py checks this value against a fresh fit.
+CALIBRATED_GPU = {"kernel_fixed_us": 4.274, "launch_per": "event"}
+
+
 @lru_cache(maxsize=None)
 def calibration_scale(target_ms: float = CERIUM_B200_MS[1]) -> float:
-    """s such that the 1-GPU bootstrap (Cerium as implemented, B200) = target."""
-    cfg = baseline(**{"system.gpus": 1})
-
-    def ms(s):
-        return bootstrap_run(with_scale(cfg, s))[0].makespan / 1000
-
-    lo, hi = 0.05, 20.0
-    for _ in range(60):
-        mid = (lo * hi) ** 0.5
-        if ms(mid) > target_ms:
-            lo = mid
-        else:
-            hi = mid
-    return (lo * hi) ** 0.5
+    """s for the default calibration (CALIBRATED_GPU on Cerium as implemented)."""
+    return scale_for(
+        with_gpu(baseline(**{"system.gpus": 1}), **CALIBRATED_GPU), target_ms
+    )
 
 
 def calibrated(cfg: dict) -> dict:
-    return with_scale(cfg, calibration_scale())
+    """cfg with the default calibration: CALIBRATED_GPU (explicit GPU keys in cfg win)
+    and the scale s."""
+    return with_scale(with_gpu(cfg, **CALIBRATED_GPU), calibration_scale())
 
 
 # -- outputs ------------------------------------------------------------------------------
@@ -178,7 +239,7 @@ def plt_style():
             "ytick.labelsize": 7,
             "xtick.major.pad": 2,
             "ytick.major.pad": 2,
-            "legend.fontsize": 6.5,
+            "legend.fontsize": 7,
             "legend.borderpad": 0.2,
             "legend.labelspacing": 0.25,
             "legend.handlelength": 1.4,
@@ -218,3 +279,44 @@ def save_fig(fig, path):
     """Compact layout, then a vector PDF only (no PNG)."""
     fig.tight_layout(pad=0.1, w_pad=0.6, h_pad=0.3)
     fig.savefig(str(path) if str(path).endswith(".pdf") else f"{path}.pdf")
+
+
+# -- single-column figures (default layout) ------------------------------------------------
+
+COL_W = 3.33  # acmart column width, inches
+
+
+def fig_col(height=1.8):
+    """One single-column figure (3.33 in wide), one axes, no title."""
+    plt = plt_style()
+    fig, ax = plt.subplots(figsize=(COL_W, height))
+    return plt, fig, ax
+
+
+def legend_top(ax, ncol, handles=None, labels=None, **kw):
+    """One legend row above the axes, spanning its width (never over the data)."""
+    args = (handles, labels) if handles is not None else ()
+    return ax.legend(
+        *args,
+        loc="lower left",
+        bbox_to_anchor=(0.0, 1.01, 1.0, 0.1),
+        mode="expand",
+        ncol=ncol,
+        borderaxespad=0.0,
+        handlelength=1.5,
+        columnspacing=0.8,
+        **kw,
+    )
+
+
+def num(r, key, default=0.0):
+    """Float from a row read back from CSV (strings) or built in memory."""
+    v = r.get(key, default)
+    if v in ("", None):
+        return default
+    return float(v)
+
+
+def read_csv(path):
+    with open(path) as f:
+        return list(csv.DictReader(f))

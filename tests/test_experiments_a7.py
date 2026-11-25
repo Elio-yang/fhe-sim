@@ -22,7 +22,8 @@ def test_e1(tmp_path, capsys):
     # Paper pins (tests/test_paper_numbers.py): 3.32x / 2.33x and 4.53x / 1.73x.
     assert round(float(p8["bcast"]["per_gpu_speedup"]), 2) == 3.32
     assert round(float(p8["agg_g8"]["total_ops_growth"]), 2) == 1.73
-    assert (tmp_path / "e1_keyswitch.pdf").exists()
+    assert (tmp_path / "fig_ks_speedup.pdf").exists()
+    assert (tmp_path / "fig_ks_total_work.pdf").exists()
 
 
 def test_e2(tmp_path, capsys):
@@ -31,6 +32,8 @@ def test_e2(tmp_path, capsys):
     assert s["collectives"] == 69 and s["by_type"]["allreduce"] == 1
     assert s["calls_below_crossover"] == 69
     assert (tmp_path / "run" / "timeline.json").exists()
+    assert (tmp_path / "fig_phase_bytes.pdf").exists()
+    assert (tmp_path / "fig_size_cdf.pdf").exists()
 
 
 def test_e6(tmp_path, capsys):

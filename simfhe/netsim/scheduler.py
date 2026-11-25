@@ -106,7 +106,7 @@ def _staging_us(ev: CommEvent, gpu: GpuModel) -> float:
         else:
             lin = lout = _real_positions(ev)
         worst = max(worst, 2 * (lin + lout) * ev.limb_bytes)
-    return _hbm_us(worst, gpu) + 2 * gpu.kernel_launch_us
+    return _hbm_us(worst, gpu) + 2 * gpu.kernel_fixed_us
 
 
 def _fixup_us(ev: CommEvent, timing, net: NetConfig, gpu: GpuModel) -> float:
@@ -123,7 +123,7 @@ def _fixup_us(ev: CommEvent, timing, net: NetConfig, gpu: GpuModel) -> float:
     own = max(ev.real_limbs)
     if ev.collective == Collective.ALLREDUCE:
         own = _real_positions(ev)
-    return _hbm_us(2 * own * ev.limb_bytes, gpu) + gpu.kernel_launch_us
+    return _hbm_us(2 * own * ev.limb_bytes, gpu) + gpu.kernel_fixed_us
 
 
 def schedule(

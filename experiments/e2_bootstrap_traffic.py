@@ -24,7 +24,10 @@ from experiments.common import (
     bootstrap_run,
     calibrated,
     out_dir,
-    plt_style,
+    fig_col,
+    legend_top,
+    num,
+    read_csv,
     save_fig,
     write_csv,
     write_meta,
@@ -112,38 +115,26 @@ def phase_rows(msgs):
     return rows
 
 
-def plot(prows, msgs, P, out):
-    plt = plt_style()
-    fig, axes = plt.subplots(
-        1, 2, figsize=(7.0, 2.4), gridspec_kw={"width_ratios": [1, 1.15]}
-    )
-
-    ax = axes[0]
+def plot_figs(prows, msgs, P, out):
+    """fig_phase_bytes.pdf and fig_size_cdf.pdf (single column)."""
+    # Payload per phase, stacked by collective type, padding hatched.
+    plt, fig, ax = fig_col(1.8)
     x = list(range(len(PHASES)))
     bottom = [0.0] * len(PHASES)
     for ty in TYPES:
-        real = [
-            next(
+
+        def val(ph, key, ty=ty):
+            return next(
                 (
-                    r["real_MiB"]
+                    num(r, key)
                     for r in prows
                     if r["phase"] == ph and r["collective"] == ty
                 ),
                 0.0,
             )
-            for ph in PHASES
-        ]
-        pad = [
-            next(
-                (
-                    r["padding_MiB"]
-                    for r in prows
-                    if r["phase"] == ph and r["collective"] == ty
-                ),
-                0.0,
-            )
-            for ph in PHASES
-        ]
+
+        real = [val(ph, "real_MiB") for ph in PHASES]
+        pad = [val(ph, "padding_MiB") for ph in PHASES]
         if not any(real) and not any(pad):
             continue
         ax.bar(
@@ -156,8 +147,6 @@ def plot(prows, msgs, P, out):
             label=COLL_LABEL[ty],
         )
         bottom = [b + v for b, v in zip(bottom, real)]
-        # Colored hatch (edge color draws the hatch, border hidden), then a thin
-        # black outline on top.
         ax.bar(
             x,
             pad,
@@ -177,29 +166,35 @@ def plot(prows, msgs, P, out):
         edgecolor=TEXT2,
         hatch="////",
         linewidth=BAR["linewidth"],
-        label="zero padding (hatched)",
+        label="padding",
     )
     for i, b in enumerate(bottom):
-        ax.text(i, b, f"{b:.0f}", ha="center", va="bottom", fontsize=6.5, color=TEXT2)
+        ax.text(i, b + 4, f"{b:.0f}", ha="center", va="bottom", fontsize=7, color=TEXT2)
     ax.set_xticks(x, PHASES)
-    ax.set_ylabel("collective payload S (MiB)")
-    ax.set_title(f"(a) payload per phase, one bootstrap, P = {P}")
-    ax.set_ylim(0, max(bottom) * 1.25)
-    ax.legend(loc="upper left", fontsize=6.5)
+    ax.set_ylabel("payload S (MiB)")
+    ax.set_ylim(0, max(bottom) * 1.15)
+    legend_top(ax, 4)
+    save_fig(fig, out / "fig_phase_bytes.pdf")
+    plt.close(fig)
 
-    ax = axes[1]
+    # CDF of collective sizes with the ring latency/bandwidth crossover.
+    plt, fig, ax = fig_col(1.8)
     for ty in TYPES:
-        sizes = sorted(m["buffer_bytes"] / 2**20 for m in msgs if m["collective"] == ty)
+        sizes = sorted(
+            num(m, "buffer_bytes") / 2**20 for m in msgs if m["collective"] == ty
+        )
         if not sizes:
             continue
         xs = [sizes[0]] + sizes
         ys = [0.0] + [(i + 1) / len(sizes) for i in range(len(sizes))]
+        n = len(sizes)
         ax.step(
             xs,
             ys,
             where="post",
             color=COLL_COLOR[ty],
-            label=f"{COLL_LABEL[ty]} ({len(sizes)} call{'s' if len(sizes) != 1 else ''})",
+            linewidth=1.3,
+            label=f"{COLL_LABEL[ty]} ({n})",
         )
     for coll, style, name, side in (
         (Collective.ALLGATHER, "--", "AG/RS", "right"),
@@ -208,25 +203,24 @@ def plot(prows, msgs, P, out):
         S = crossover_bytes(P, coll) / 2**20
         ax.axvline(S, color=TEXT2, linestyle=style, linewidth=1.0)
         ax.text(
-            S * (1.04 if side == "right" else 0.96),
+            S * (1.05 if side == "right" else 0.95),
             0.03,
-            f"ring crossover {name}: {S:.0f} MiB",
+            f"crossover {name} {S:.0f} MiB",
             rotation=90,
             ha="left" if side == "right" else "right",
             va="bottom",
-            fontsize=6,
+            fontsize=7,
             color=TEXT2,
         )
     ax.set_xscale("log")
     ticks = [1, 2, 5, 10, 20, 50]
     ax.set_xticks(ticks, [str(t) for t in ticks])
-    ax.set_xlim(1, 80)
-    ax.set_xlabel("collective size S (MiB, log scale)")
+    ax.set_xlim(1, 90)
+    ax.set_xlabel("collective size S (MiB)")
     ax.set_ylabel("fraction of calls")
     ax.set_ylim(0, 1.02)
-    ax.set_title("(b) collective sizes vs ring latency/bandwidth crossover")
-    ax.legend(loc="upper left", fontsize=6.5)
-    save_fig(fig, out / "e2_bootstrap_traffic.pdf")
+    legend_top(ax, 3)
+    save_fig(fig, out / "fig_size_cdf.pdf")
     plt.close(fig)
 
 
@@ -234,14 +228,20 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default=None)
     ap.add_argument("--gpus", type=int, default=8)
+    ap.add_argument("--plot-only", action="store_true", help="re-plot from the CSVs")
     args = ap.parse_args(argv)
     P = args.gpus
     out = out_dir("e2_bootstrap_traffic", args.out)
+    if args.plot_only:
+        plot_figs(
+            read_csv(out / "phase_bytes.csv"), read_csv(out / "messages.csv"), P, out
+        )
+        return
     res, tr, msgs, cfg = collect(P)
     prows = phase_rows(msgs)
     write_csv(out / "phase_bytes.csv", prows)
     write_csv(out / "messages.csv", msgs)
-    plot(prows, msgs, P, out)
+    plot_figs(prows, msgs, P, out)
     export.write_run(res, out / "run", {"input": cfg})
     cross = {
         c.value: crossover_bytes(P, c)

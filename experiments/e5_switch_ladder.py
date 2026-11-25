@@ -19,13 +19,17 @@ import argparse
 from experiments.common import (
     BAR,
     NAVY,
+    TEAL,
     BRICK,
     TEXT2,
     baseline,
     bootstrap_run,
     calibrated,
     out_dir,
-    plt_style,
+    fig_col,
+    legend_top,
+    num,
+    read_csv,
     save_fig,
     write_csv,
     write_meta,
@@ -106,66 +110,80 @@ def reference_rows(P=8):
     return rows
 
 
-def plot(rows, out, refs=()):
-    plt = plt_style()
-    fig, axes = plt.subplots(1, 3, figsize=(7.0, 2.4))
+def _series(rows, model, policy):
+    return [
+        num(r, "makespan_ms")
+        for r in rows
+        if r["model"] == model
+        and r["policy"] == policy
+        and str(r["zero_copy"]) in ("False", "0", "")
+    ]
+
+
+def plot_figs(rows, refs, out):
+    """fig_switch_ladder.pdf and fig_switch_bytes.pdf (single column)."""
     x = list(range(len(STEPS)))
-    for ax, model in zip(axes[:2], MODELS):
-        allv = []
-        series = {}
-        for policy in POLICIES:
-            sub = [
-                r
-                for r in rows
-                if r["model"] == model and r["policy"] == policy and not r["zero_copy"]
-            ]
-            series[policy] = [r["makespan_ms"] for r in sub]
-        same = all(
-            abs(a - b) < 1e-9 for a, b in zip(series["force"], series["available"])
+    plt, fig, ax = fig_col(1.9)
+    lines = [
+        ("nccl", "force", "NCCL, force", NAVY, "o", "-"),
+        ("nccl", "available", "NCCL, available", BRICK, "s", "-"),
+        ("alpha_beta", "available", "ideal switch", TEAL, "^", "-"),
+    ]
+    lows = []
+    for model, policy, label, color, marker, ls in lines:
+        vals = _series(rows, model, policy)
+        rel = [v / vals[0] for v in vals]
+        lows += rel
+        ax.plot(
+            x,
+            rel,
+            color=color,
+            marker=marker,
+            markersize=3.8,
+            linewidth=1.3,
+            linestyle=ls,
+            label=label,
         )
-        drawn = (
-            [("force = available", series["available"], BRICK, "s")]
-            if same
-            else [
-                ("policy force", series["force"], NAVY, "o"),
-                ("policy available", series["available"], BRICK, "s"),
-            ]
+        ax.annotate(
+            f"{rel[-1]:.3f}",
+            (x[-1], rel[-1]),
+            textcoords="offset points",
+            xytext=(4, -2),
+            fontsize=7,
+            color=TEXT2,
         )
-        for label, vals, color, marker in drawn:
-            allv += vals
-            ax.plot(x, vals, color=color, marker=marker, label=label)
-            ax.annotate(
-                f"{vals[-1]:.2f}",
-                (x[-1], vals[-1]),
-                textcoords="offset points",
-                xytext=(5, -3 if color == BRICK else 3),
-                fontsize=6.5,
-                color=TEXT2,
-            )
-        for ref in refs:
-            if ref["model"] == model:
-                ax.axhline(
-                    ref["makespan_ms"],
-                    color=TEXT2,
-                    linewidth=0.8,
-                    linestyle="--",
-                    label="NCCL's choice (ring/NVLS)",
-                )
-                allv.append(ref["makespan_ms"])
-        lo, hi = min(allv), max(allv)
-        pad = (hi - lo) * 0.35 + 0.05
-        ax.set_ylim(lo - pad, hi + pad * 1.6)
-        ax.set_xlim(-0.3, len(STEPS) - 0.4)
-        ax.set_xticks(x, STEPS)
-        ax.set_ylabel("bootstrap time, P = 8 (ms)")
-        ax.set_title(f"({'a' if model == 'nccl' else 'b'}) {MODELS[model]}")
-        ax.legend(loc="upper right", fontsize=6.5)
-    ax = axes[2]
+    for k, ref in enumerate(refs):
+        model = ref["model"]
+        base = _series(rows, model, "available")[0]
+        y = num(ref, "makespan_ms") / base
+        color = BRICK if model == "nccl" else TEAL
+        ax.plot(
+            [x[-1] + 0.4, x[-1] + 0.8],
+            [y, y],
+            color=color,
+            linestyle="--",
+            linewidth=1.3,
+            label="NCCL's choice" if k == 0 else None,
+        )
+        lows.append(y)
+    ax.axhline(1.0, color=TEXT2, linewidth=0.6)
+    ax.set_xticks(x, ["ring", "+F1", "+F2", "+F3", "+F4"])
+    ax.set_xlim(-0.3, len(STEPS) - 1 + 0.95)
+    ax.set_ylim(min(lows) - 0.015, max(1.03, max(lows) + 0.01))
+    ax.set_xlabel("switch features (cumulative)")
+    ax.set_ylabel("time vs ring-only")
+    legend_top(ax, 2)
+    save_fig(fig, out / "fig_switch_ladder.pdf")
+    plt.close(fig)
+
+    plt, fig, ax = fig_col(1.7)
     w = 0.38
     sub = [
         r
         for r in rows
-        if r["model"] == "nccl" and r["policy"] == "force" and not r["zero_copy"]
+        if r["model"] == "nccl"
+        and r["policy"] == "force"
+        and str(r["zero_copy"]) in ("False", "0", "")
     ]
     top = 0.0
     for j, (key, label, color) in enumerate(
@@ -174,36 +192,38 @@ def plot(rows, out, refs=()):
             ("recv_MiB_per_gpu", "received (switch to GPU)", BRICK),
         )
     ):
-        pos = [i + (j - 0.5) * w for i in x]
-        vals = [r[key] for r in sub]
+        vals = [num(r, key) for r in sub]
         top = max(top, max(vals))
         ax.bar(
-            pos,
+            [i + (j - 0.5) * w for i in x],
             vals,
             width=w,
             color=color,
             label=label,
             **BAR,
         )
-    ax.set_ylim(0, top * 1.35)
-    ax.set_xticks(x, STEPS)
-    ax.set_ylabel("MiB per GPU per bootstrap")
-    ax.set_title("(c) per-GPU link bytes (features forced)")
-    ax.legend(loc="upper right", fontsize=6.5)
-    save_fig(fig, out / "e5_switch_ladder.pdf")
+    ax.set_xticks(x, ["ring", "+F1", "+F2", "+F3", "+F4"])
+    ax.set_ylim(0, top * 1.08)
+    ax.set_ylabel("MiB per GPU")
+    legend_top(ax, 2)
+    save_fig(fig, out / "fig_switch_bytes.pdf")
     plt.close(fig)
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default=None)
+    ap.add_argument("--plot-only", action="store_true", help="re-plot from the CSVs")
     args = ap.parse_args(argv)
     out = out_dir("e5_switch_ladder", args.out)
+    if args.plot_only:
+        plot_figs(read_csv(out / "ladder.csv"), read_csv(out / "reference.csv"), out)
+        return
     rows = run_ladder()
     refs = reference_rows()
     write_csv(out / "ladder.csv", rows)
     write_csv(out / "reference.csv", refs)
-    plot(rows, out, refs)
+    plot_figs(rows, refs, out)
     summary = {
         "deltas_ms": {},
         "makespan_ms": {},

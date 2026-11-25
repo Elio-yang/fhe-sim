@@ -102,6 +102,10 @@ class NetConfig:
     # alpha_beta model only (our assumptions).
     collective_sync_us: float = 2.0
     link_efficiency: float = 1.0
+    # Sensitivity knobs, both models: the latency part is multiplied by
+    # latency_scale, and collective_overhead_us is added to every call.
+    latency_scale: float = 1.0
+    collective_overhead_us: float = 0.0
 
     def __post_init__(self):
         for coll in ("allgather", "reducescatter", "allreduce"):
@@ -368,6 +372,7 @@ def _time_with(event: CommEvent, alg: Algorithm, net: NetConfig, notes):
             lat, link_bw = _nccl_model(alg, coll, P, S, steps, plain, net, notes)
         else:
             lat, link_bw = _alpha_beta_model(steps, net)
+        lat = lat * net.latency_scale + net.collective_overhead_us
         if encrypted:
             link_bw *= net.security.cc_bw_factor
             lat += steps * net.security.crypto_latency_us
