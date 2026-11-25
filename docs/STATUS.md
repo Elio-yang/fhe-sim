@@ -4,6 +4,48 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 00:30  E8  Suite-wide evaluation (T2 kernels + T3 apps), summary figure*  [done; results follow]
+- Implemented: experiments/suite_eval.py, rewritten for the full suite.
+  - 13 workloads, as rows in one fixed order in every figure:
+    - T2: LinTrans, EvalMod, Bootstrap, Matmul (QKV), Softmax, RMSNorm, SiLU, GELU,
+      LayerNorm;
+    - T3: Llama-3-8B, BERT-base, ResNet-20, HELR;
+    - a thin line separates the tiers. T1 stays the separate table (t1_ops).
+  - Five single-column figures, one legend row each:
+    - traffic: payload share by collective type, absolute GiB per run at right.
+      Padding is hatched in two kinds: key switch, and "padding (inferred)" for
+      cross-partition moves, which is our reading of Drm and stays labeled until E4;
+    - scaling: dots at P = 2/4/8, Cerium published hollow;
+    - switch: +F1/+F2/+F4 vs ring only, ideal solid, NVLS light;
+    - CC: three variants;
+    - breakdown: work / fixed / exposed comm / idle.
+  - fig_suite_summary.pdf: the two-column figure*. The five panels sit side by
+    side and share one row per app.
+  - Bytes are whole-run (Llama x 32). NCCL call counts are kept only as
+    nccl_calls_model: they depend on pipeline_chunks (fhe-sim review).
+- Files: experiments/suite_eval.py, tests/test_suite.py (end-to-end smoke test on
+  two apps; payload parts sum to the total).
+- Tests: pytest: 303 passed, 1 skipped.
+- Experiments (results/suite_eval, generated at the clean commit after this one).
+  At P = 8:
+  - Speedups:
+    - kernels: LinTrans 2.41, EvalMod 2.19, Bootstrap 1.93, Matmul 5.14, Softmax
+      7.80, RMSNorm 1.79, SiLU 6.94, GELU 5.99, LayerNorm 0.98;
+    - apps: Llama 5.66, BERT 3.31, ResNet-20 1.52, HELR 0.99.
+    - Serial tails: RMSNorm and LayerNorm run on GPU 0; ResNet-20 is multi-GPU
+      only inside bootstraps.
+  - Payload per run: Llama 336 GiB, of which 71% is cross-partition padding
+    (inferred); BERT 163 GiB, 10% padding; ResNet-20 10 GiB; bootstrap 0.50 GiB.
+  - Ideal switch +F4 vs ring: HELR 0.848, EvalMod 0.928, bootstrap 0.934, Matmul
+    0.949, Llama 0.991, BERT 0.998.
+  - CC on: HELR 1.141, Matmul 1.041, bootstrap 1.036, ResNet-20 1.019, Llama 1.004,
+    BERT 1.002. FHE exempt: 1.000 everywhere.
+  - Breakdown: exposed comm is largest for HELR (39%), EvalMod (44%) and bootstrap
+    (30%). Idle dominates BERT (53%), ResNet-20 (47%) and RMSNorm (72%).
+- Report-ready: yes (READY FOR REPORT: E8, results/suite_eval).
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: C2 mappings (cerium / limb_only / task_only); A9 hand-off.
+
 ## 2026-11-25 00:09  C3 (follow-up)  GPU-to-GPU hiding: per-stream receives, pipelining; T2 kernels  [in progress]
 - Implemented (fhe-sim review of C3: Llama comm_hidden_fraction was 0% vs
   Cerium's 58% on 4 GPUs):
@@ -53,7 +95,7 @@ first.
     - matmul 4.86x, softmax 7.79x, RMSNorm 1.78x and SiLU 6.81x (Llama);
     - GELU 5.99x and LayerNorm 0.98x (BERT; LayerNorm runs on GPU 0).
 - Report-ready: not yet (E8 next).
-- Commit: this entry's hash goes in the next entry.
+- Commit: c13f09e; results c70ccf8.
 - Open issues / next: E8 suite figures; C2 mappings.
 
 ## 2026-11-24 23:45  C3  Host weight streaming (Llama)  [in progress]

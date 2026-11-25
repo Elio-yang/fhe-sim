@@ -64,3 +64,24 @@ def test_helr_levels_and_bootstraps():
 def test_suite_tiers():
     assert {a.tier for a in suite.SUITE.values()} <= {"op", "kernel", "app"}
     assert suite.SUITE["bootstrap"].published_ms[8] == 7.5
+
+
+def test_suite_eval_smoke(tmp_path):
+    # E8 end to end on two small workloads: CSVs, the five figures, and the payload
+    # split (key-switch vs cross-partition padding, whole-run bytes).
+    from experiments import suite_eval
+
+    suite_eval.main(
+        ["--out", str(tmp_path), "--apps", "linear_transform,bert_layernorm"]
+    )
+    for f in ("traffic", "scaling", "switch", "cc", "breakdown"):
+        assert (tmp_path / f"fig_suite_{f}.pdf").exists()
+        assert (tmp_path / f"{f}.csv").exists()
+    rows = {r["app"]: r for r in suite_eval.read_csv(tmp_path / "traffic.csv")}
+    lt = rows["linear_transform"]
+    parts = [f"{t}_real_GiB" for t in suite_eval.TYPES] + [
+        "pad_keyswitch_GiB",
+        "pad_cross_partition_GiB",
+    ]
+    assert sum(float(lt[k]) for k in parts) == pytest.approx(float(lt["total_GiB"]))
+    assert float(lt["pad_cross_partition_GiB"]) == 0.0
