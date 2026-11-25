@@ -1,0 +1,24 @@
+{
+  "experiment": "e10_switch_whatifs",
+  "git": "892948589934390edf4c782752cd23c093236da0",
+  "calibration": {
+    "gpu_preset": "<gpu>_cerium",
+    "kernel_fixed_us": 4.274,
+    "scale": 1.560775155506923,
+    "fit_on_ms": {
+      "1": 14.5,
+      "8": 7.5
+    }
+  },
+  "command": "python -m experiments.e10_switch_whatifs",
+  "models": [
+    "alpha_beta",
+    "nccl"
+  ],
+  "rates": [
+    "1x",
+    "10x",
+    "free"
+  ],
+  "gpu_eq_macs_per_s": 3121550311013.8457
+}
