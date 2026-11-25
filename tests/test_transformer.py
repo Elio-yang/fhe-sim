@@ -188,6 +188,11 @@ def test_mappings_keep_work_and_change_placement(mapping):
         assert max(len(e.group) for e in tr.comm_events) == 4
     else:
         assert {len(e.group) for e in tr.comm_events} == {2}
+        # point-to-point sends are one-way: no padding on the wire
+        _, net, _, _ = run.build(calibrated(baseline(**{"system.gpus": 4})))
+        res = schedule(tr, net, GpuModel(), None)
+        b = metrics.summary(res)["bytes"]
+        assert b["wire"] == pytest.approx(b["real"]) and b["wire"] > 0
 
 
 def test_mappings_agree_on_one_gpu():

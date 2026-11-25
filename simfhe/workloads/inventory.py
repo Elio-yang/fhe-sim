@@ -431,7 +431,7 @@ def _fused(tr, g, lv, kind, n, deps, opts, pt=False, n_add=None, host=None):
     return MgCiphertext(lv, g, ready)
 
 
-def _move(tr, group, from_size, lv, deps, polys=2):
+def _move(tr, group, from_size, lv, deps, polys=2, one_way=False):
     """Cross-partition move over ``group``: one AllGather of ct0 + ct1; a source
     partition of ``from_size`` < len(group) GPUs holds the limbs, the others pad."""
     n = len(group)
@@ -451,6 +451,7 @@ def _move(tr, group, from_size, lv, deps, polys=2):
         [rank_limbs] * polys,
         Origin.CROSS_PARTITION,
         deps=deps,
+        one_way=one_way,
     )
 
 
@@ -633,12 +634,13 @@ def _stream_moves(c, op, deps, n, lv, g=(0,)):
     tr, P = c.tr, c.P
     if P == 1 or n <= 0:
         return deps
-    if op.get("p2p"):
+    p2p = bool(op.get("p2p"))
+    if p2p:
         group, f = (g[0], (g[0] + 1) % P), 1
     else:
         group, f = tuple(range(P)), _receive_span(op, P)[0]
     with tr.repeat(n):
-        return tuple(_move(tr, group, f, lv, deps))
+        return tuple(_move(tr, group, f, lv, deps, one_way=p2p))
 
 
 def _local_receive(c, op, g, cur, n, lv):
@@ -672,8 +674,8 @@ def remap(ph: dict, ops: list, P: int, mode: str):
       ciphertext, e.g. a ResNet-20 bootstrap, stays on one GPU). Every move of a
       ciphertext (each delivery of a multicast) becomes a point-to-point transfer
       (p2p): it keeps Cerium's dependencies (an input waits for the phase's inputs,
-      an output for its stream) but costs an AllGather over the stream's GPU and the
-      next one, whose second rank pads.
+      an output for its stream) and is a one-way send from the stream's GPU to the
+      next one (a 2-rank AllGather whose empty rank sends nothing, CommEvent.one_way).
     Our assumptions; Cerium itself only implements its own tables.
     """
     if mode not in MAPPINGS:

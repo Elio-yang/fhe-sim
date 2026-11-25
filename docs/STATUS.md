@@ -4,6 +4,72 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 02:05  G1 (part 2) + C2 fix  E9; one-step switch BConv; F5 gated by CC; one-way p2p  [done; results follow]
+- Implemented (fhe-sim review of C2 and G1 part 1):
+  - G1 fix 1 (the spec's double count): a switch BConv is the shape of an in-switch
+    ReduceScatter, so it pays ONE switch step latency. Streaming: lat + op +
+    max(up, MACs, down); store-and-forward: lat + up + op + MACs + down. New
+    knob switch_compute.step_latency_scale scales F5's step only (NVLS's 25 us is
+    NCCL software overhead).
+  - G1 fix 2: F5 is gated by CC like F1-F4. run.build only sets
+    cp.switch_bconv when security.switch_features_available(); otherwise the
+    scheduler warns "F5 requested but ... unavailable".
+  - C2 fix: task_only point-to-point moves are one-way (CommEvent.one_way: a
+    2-rank AllGather whose empty rank sends nothing, so the wire bytes are the
+    real bytes; times unchanged).
+    - mappings.csv gains real_GiB; fig_mappings hatches the padding part of each
+      bytes bar; the axis reads "GiB sent by GPUs".
+  - experiments/e9_switch_bconv.py (results/e9_switch_bconv):
+    - (a) one KS and a hoisted group of 4 at P = 2/4/8: MAC rate swept 0.1x to
+      100x B200-equivalents under nccl and alpha_beta, streaming / store-forward /
+      half step latency, with break-even rates and the infinite-rate floor
+      (break_even.csv, fig_e9_ks.pdf);
+    - (b) the bootstrap at P = 8: the same sweep, plus a breakdown with the
+      switch busy time (fig_e9_bootstrap.pdf, fig_e9_breakdown.pdf);
+    - (c) suite sweep at P = 8 (fig_e9_suite.pdf);
+    - (d) total work vs P (fig_e9_total_work.pdf);
+    - bytes table for one KS (bytes_table.csv / .tex).
+- Files:
+  - simfhe/netsim/{switch_compute,analytic,scheduler}.py
+  - simfhe/multigpu/{events,lowering}.py
+  - simfhe/run.py
+  - simfhe/workloads/inventory.py
+  - experiments/{e9_switch_bconv,c2_mappings}.py
+  - tests/{test_switch_bconv,test_transformer}.py
+- Tests: pytest: 318 passed, 1 skipped. New pins: one-step timing (streaming,
+  store-forward, half latency); F5 off with CC on and on with exempt / NVLS kept;
+  task_only wire = real.
+- Experiments (scratch; results at the next clean commit). Break-even rates in
+  B200-equivalents; floor = time with MACs free, relative to as implemented:
+  - One KS at P = 8:
+    - nccl: break-even 1.45x, floor 0.757;
+    - alpha_beta: break-even 1.34x, floor 0.603;
+    - half step latency under nccl: break-even 0.98x, floor 0.603.
+  - Hoisted group of 4 at P = 8: never under nccl (floor 1.061). Under alpha_beta,
+    break-even 1.88x, floor 0.775. Every rotation's ModDown becomes a switch round
+    trip, whereas as implemented the group shares one AllGather.
+  - Bootstrap at P = 8: never under nccl (floor 1.184; with half latency, 2.33x and
+    0.983). alpha_beta: 1.68x, floor 0.919.
+  - Suite at P = 8, F5 at 100x, alpha_beta (nccl): EvalMod 0.863 (1.384), LinTrans
+    0.929 (0.999), Bootstrap 0.919 (1.184), HELR 0.936 (1.237), ResNet-20 0.965
+    (1.097), BERT 1.015 (1.129), Llama 1.000 (no multi-GPU broadcast KS).
+  - Total work for one KS: GPU ops + switch ops = 1.00x the 1-GPU ops at every P
+    (as implemented: 1.19 / 1.57 / 2.33 / 3.85 at P = 2/4/8/16). The GPUs alone do
+    0.585x.
+  - Bytes for one KS at P = 8, busiest GPU up / down, all GPUs up / down (MiB):
+    - ring AG: 12.25 / 12.25, 98 / 98;
+    - F1 multicast: 1.75 / 12.25, 14 / 98;
+    - F5: 2.75 / 10.75, 19.25 / 76.75.
+  - C2 after the fix, P = 8, GiB sent / real:
+    - Llama: cerium 1795 / 282; task_only 162 / 162.
+    - Cerium's 282 real GiB: 216.6 come from 192 ring AllGathers, which forward a
+      1-GPU source's limbs P - 1 = 7 hops (real / payload = 7.00), and 65.2 from 418
+      NVLS multicasts, sent once.
+- Report-ready: yes, once generated (READY FOR REPORT: G1 / E9, C2 update).
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: Milestone B (topology presets, halving-doubling / tree /
+  hierarchical, L1.5, E4-ready).
+
 ## 2026-11-25 01:42  A9  Report hand-off: results index  [done]
 - Implemented: docs/RESULTS.md indexes every results directory.
   - For each: the command, what it shows, its headline numbers and its status
@@ -18,7 +84,7 @@ first.
 - Files: docs/RESULTS.md, docs/STATUS.md.
 - Tests: pytest: 315 passed, 1 skipped (unchanged; docs only).
 - Report-ready: yes (READY FOR REPORT: A9, docs/RESULTS.md).
-- Commit: this entry's hash goes in the next entry.
+- Commit: 153f80d.
 - Open issues / next: G1 E9.
 
 ## 2026-11-25 01:30  G1 (part 1)  F5 in-switch basis conversion: engine, lowering, scheduler  [in progress]

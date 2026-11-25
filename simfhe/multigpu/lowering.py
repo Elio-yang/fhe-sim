@@ -261,8 +261,10 @@ class Trace:
         rank_limbs: Sequence[Sequence[Sequence[int]]],
         origin: Origin,
         deps: Sequence[int] = (),
+        one_way: bool = False,
     ) -> Tuple[int, ...]:
         """Append the collective call(s) for ``rank_limbs`` (one entry per polynomial).
+        ``one_way`` marks a point-to-point send (CommEvent.one_way).
 
         Applies collective_fusion and the limb cap from the CeriumParams knobs and
         records Cerium limit warnings for the unsplit calls. Returns the ids that
@@ -286,6 +288,7 @@ class Trace:
                 deps=tuple(deps),
                 scope=self.scope_path,
             )
+            ev.one_way = one_way
             self.warnings += cerium_limit_warnings(ev)
             pieces = apply_cap(
                 ev, self.cp.max_limbs_per_collective, self.cp.cap_policy, self.new_id

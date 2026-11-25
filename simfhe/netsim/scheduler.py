@@ -24,7 +24,7 @@ Knobs (ScheduleConfig):
 A switch basis conversion (F5, SwitchOpEvent) occupies the comm stream of every GPU
 in its group (serialized with the collectives) and one lane of the switch compute
 engine (net.switch_compute.lanes) for its whole duration
-(switch_compute.time_switch_op).
+(switch_compute.time_switch_op: one switch step, like switch_reduce).
 
 Every event also records its binding predecessor (the dependency or stream
 predecessor that set its start), from which the critical path is read.
@@ -194,6 +194,11 @@ def schedule(
         res.warnings.append(
             f"hypothetical: {len(res.gpus)} GPUs on one {net.fabric.name} switch "
             f"(the real system has {net.fabric.max_gpus})"
+        )
+    if net.switch.F5 and not cp.switch_bconv and cp.P > 1:
+        res.warnings.append(
+            "F5 requested but switch compute is unavailable under confidential "
+            "computing (no NVLS in CC, FHE flows not exempt): GPU key switches"
         )
     host_gpus = len({e.gpu for e in trace.events if isinstance(e, HostCopyEvent)})
     # busy intervals per switch lane, sorted: (start, end, event id)

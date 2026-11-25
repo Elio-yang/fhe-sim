@@ -78,9 +78,14 @@ def test_switch_op_timing():
     sc = SwitchCompute(mac_rate_per_s=1e12, op_latency_us=1.0)
     comp = ev.macs / 1e12 * 1e6
     t = time_switch_op(ev, net, sc)
-    assert t.time_us == pytest.approx(2 * lat + 1.0 + max(up, comp, down))
+    # one switch step (GPU -> switch -> GPU), the shape of an in-switch ReduceScatter
+    assert t.time_us == pytest.approx(lat + 1.0 + max(up, comp, down))
     sf = time_switch_op(ev, net, SwitchCompute(mac_rate_per_s=1e12, streaming=False))
-    assert sf.time_us == pytest.approx(2 * lat + 1.0 + up + comp + down)
+    assert sf.time_us == pytest.approx(lat + 1.0 + up + comp + down)
+    half = time_switch_op(
+        ev, net, SwitchCompute(mac_rate_per_s=1e12, step_latency_scale=0.5)
+    )
+    assert half.time_us == pytest.approx(t.time_us - lat / 2)
     assert sf.sram_bytes == 51 * N * 4 and t.sram_bytes == 51 * 1024 * 4
 
 
@@ -119,3 +124,32 @@ def test_run_config_enables_f5():
     s = metrics.summary(res)
     assert s["switch_compute"]["macs"] == 258_146_304
     assert sum(b["compute"] for b in metrics.gpu_breakdown(res).values()) > 0
+
+
+@pytest.mark.parametrize(
+    "security, on",
+    [
+        ({"cc_mode": True}, False),
+        ({"cc_mode": True, "fhe_flows_exempt": True}, True),
+        ({"cc_mode": True, "nvls_in_cc": True}, True),
+    ],
+)
+def test_f5_gated_by_cc(security, on):
+    # The switch cannot compute on link-encrypted residues: like F1-F4, F5 is off
+    # under CC unless NVLS stays on or FHE flows are exempt.
+    cfg = calibrated(
+        baseline(
+            **{
+                "system.gpus": 8,
+                "system.switch": {"F5": True},
+                "system.security": security,
+            }
+        )
+    )
+    cp, net, gpu, sched = run.build(cfg)
+    assert cp.switch_bconv == on
+    tr = Trace(cp)
+    bcast_ks(tr, tr.ciphertext(51))
+    res = schedule(tr, net, gpu, sched)
+    assert bool(tr.switch_events) == on
+    assert any("F5 requested" in w for w in res.warnings) == (not on)

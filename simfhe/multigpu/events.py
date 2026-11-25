@@ -141,6 +141,9 @@ class CommEvent:
     scope: str = ""
     count: int = 1
     part: int = 0  # index of this piece when a call is split by the limb cap
+    # A point-to-point send modeled as a 2-rank AllGather (task_only mapping): only
+    # real limbs cross the link, so the empty rank sends nothing back.
+    one_way: bool = False
 
     def __post_init__(self):
         self.group = tuple(self.group)
@@ -293,6 +296,7 @@ class CommEvent:
             scope=d.get("scope", ""),
             count=d.get("count", 1),
             part=d.get("part", 0),
+            one_way=d.get("one_way", False),
         )
 
 

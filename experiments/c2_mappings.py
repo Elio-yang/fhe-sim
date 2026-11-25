@@ -12,7 +12,8 @@ source partition pads the other ranks; E4 pending), so the byte contrast with
 task_only carries that caveat; the times barely depend on it.
 
 Outputs (results/c2_mappings/): mappings.csv (app, mapping, P: time, speedup vs the
-1-GPU run, wire GiB, exposed comm and idle shares) and fig_mappings.pdf (single
+1-GPU run, GiB sent by GPUs (wire) and of it real limbs, exposed comm and idle
+shares) and fig_mappings.pdf (single
 column: speedup and wire GiB at P = 8, apps as rows).
 
     python -m experiments.c2_mappings [--out DIR] [--plot-only]
@@ -74,6 +75,7 @@ def rows():
                         "time_s": res.makespan * app.repeat / 1e6,
                         "speedup": t1 / res.makespan,
                         "wire_GiB": s["bytes"]["wire"] * app.repeat / 2**30,
+                        "real_GiB": s["bytes"]["real"] * app.repeat / 2**30,
                         "exposed_comm_share": bd["exposed_comm"] / res.makespan,
                         "idle_share": (bd["wait"] + bd["imbalance"]) / res.makespan,
                         "bootstraps": stats.get("bootstraps", 0) * app.repeat,
@@ -116,14 +118,35 @@ def plot(out, rs, P=8):
             for a in names
         ]
         axes[0].barh(ys, sp, height=w, color=COLORS[m], label=LABELS[m], **BAR)
-        axes[1].barh(ys, [max(g, 1e-3) for g in gib], height=w, color=COLORS[m], **BAR)
+        real = [
+            num(
+                next(
+                    r
+                    for r in rs
+                    if r["app"] == a and r["mapping"] == m and int(num(r, "P")) == P
+                ),
+                "real_GiB",
+            )
+            for a in names
+        ]
+        axes[1].barh(ys, [max(g, 1e-3) for g in real], height=w, color=COLORS[m], **BAR)
+        pad = [max(g, 1e-3) - max(x, 1e-3) for g, x in zip(gib, real)]
+        axes[1].barh(
+            ys,
+            pad,
+            left=[max(x, 1e-3) for x in real],
+            height=w,
+            color="white",
+            hatch="....",
+            **BAR,
+        )
     axes[0].set_yticks(range(len(names)), labels)
     axes[0].set_ylim(len(names) - 0.5, -0.5)
     axes[0].tick_params(axis="y", length=0)
     axes[0].axvline(1.0, color=TEXT, linewidth=0.6)
     axes[0].set_xlabel(f"Speedup at P = {P}")
     axes[1].set_xscale("log")
-    axes[1].set_xlabel(f"Wire GiB per run, P = {P}")
+    axes[1].set_xlabel(f"GiB sent by GPUs, P = {P} (dotted: padding)")
     for ax in axes:
         ax.grid(axis="y", visible=False)
         ax.tick_params(axis="y", length=0)

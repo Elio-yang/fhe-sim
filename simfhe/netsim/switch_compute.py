@@ -7,15 +7,17 @@ switch can compute it on residues without any secret. Every in-switch operand is
 ciphertext residue or a public constant; the open issue is integrity, not
 confidentiality.
 
-One switch BConv (a SwitchOpEvent) is: UP (each GPU sends its input limbs, one switch
-step), the MACs in the switch, DOWN (each GPU receives its output limbs, one step).
-Timing (L1, ``time_us``):
-- a step costs the same 1-step latency as switch_multicast / switch_reduce under the
-  chosen latency model (``analytic.switch_step``), plus bytes / link bandwidth on the
-  busiest GPU's link;
+One switch BConv (a SwitchOpEvent) is: UP (each GPU sends its input limbs), the MACs
+in the switch, DOWN (each GPU receives its output limbs). That is the shape of an
+in-switch ReduceScatter (switch_reduce), so it is ONE switch step (GPU -> switch ->
+GPU), as switch_reduce and NVLS pay one latency in the simulator.
+Timing (L1, ``time_switch_op``):
+- one step latency as switch_multicast / switch_reduce under the chosen latency model
+  (``analytic.switch_step``), times ``step_latency_scale``;
+- up and down: bytes / link bandwidth on the busiest GPU's link;
 - compute = op_latency_us + MACs / (mac_rate_per_s / lanes), one lane per BConv;
-- streaming: 2 step latencies + op latency + max(up, MACs, down);
-  store-and-forward: 2 step latencies + up + op latency + MACs + down.
+- streaming: step latency + op latency + max(up, MACs, down);
+  store-and-forward: step latency + up + op latency + MACs + down.
 SRAM: streaming holds in_limbs x block_coeffs words per BConv in flight,
 store-and-forward in_limbs x N words; the peak over the run is reported (times the
 lanes that can be busy at once), not enforced.
@@ -28,7 +30,9 @@ Knobs (system.switch_compute), all our assumptions:
 - op_latency_us (1.0): pipeline fill;
 - streaming (true);
 - block_coeffs (1024): streaming block size;
-- sram_bytes (None): capacity, only reported against the requirement.
+- sram_bytes (None): capacity, only reported against the requirement;
+- step_latency_scale (1.0): scales the step latency of switch BConvs only (NVLS's
+  25 us is NCCL software overhead; a dedicated engine would have its own).
 """
 
 from dataclasses import dataclass
@@ -43,6 +47,7 @@ class SwitchCompute:
     streaming: bool = True
     block_coeffs: int = 1024
     sram_bytes: Optional[float] = None
+    step_latency_scale: float = 1.0
 
     def __post_init__(self):
         if self.mac_rate_per_s <= 0:
@@ -67,7 +72,7 @@ def gpu_equivalent_rate(gpu) -> float:
 class SwitchOpTiming:
     """L1 timing of one switch BConv (all repeats: ``* count`` in the scheduler)."""
 
-    latency_us: float  # 2 step latencies + op latency
+    latency_us: float  # step latency + op latency
     up_us: float
     compute_us: float  # MACs / lane rate (without op latency)
     down_us: float
@@ -83,12 +88,13 @@ def time_switch_op(ev, net, sc: SwitchCompute) -> SwitchOpTiming:
     from simfhe.netsim.analytic import switch_step
 
     lat, bw = switch_step(net, len(ev.group))
+    lat *= sc.step_latency_scale
     up = [n * ev.limb_bytes for n in ev.up_limbs]
     down = [n * ev.limb_bytes for n in ev.down_limbs]
     t_up = max(up) / (1e3 * bw)
     t_down = max(down) / (1e3 * bw)
     t_comp = ev.macs / (sc.mac_rate_per_s / sc.lanes) * 1e6
-    fixed = 2 * lat + sc.op_latency_us
+    fixed = lat + sc.op_latency_us
     if sc.streaming:
         t = fixed + max(t_up, t_comp, t_down)
     else:

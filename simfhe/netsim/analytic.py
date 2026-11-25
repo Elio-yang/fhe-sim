@@ -381,7 +381,7 @@ def time_collective(
 
 
 def _time_with(event: CommEvent, alg: Algorithm, net: NetConfig, notes):
-    f4 = bool(net.switch.F4 and alg in SWITCH_ALGS)
+    f4 = bool(net.switch.F4 and alg in SWITCH_ALGS) or event.one_way
     vol = volume(event, alg, eliminate_padding=f4)
     P, S, coll = event.P, event.buffer_bytes, event.collective
     steps = vol.steps

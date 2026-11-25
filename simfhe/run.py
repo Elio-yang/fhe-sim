@@ -175,7 +175,10 @@ def build(cfg: dict):
         **sysc.get("net", {}),
     )
     sched = ScheduleConfig(**sysc.get("schedule", {}))
-    if net.switch.F5:
+    # F5 needs the switch to see plaintext residues: like F1-F4 it is off under
+    # confidential computing unless NVLS stays on or FHE flows are exempt (the
+    # scheduler then records a warning).
+    if net.switch.F5 and net.security.switch_features_available():
         cp = replace(cp, switch_bconv=True)
     return cp, net, gpu, sched
 
