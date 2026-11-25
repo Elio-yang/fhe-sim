@@ -4,6 +4,23 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 01:42  A9  Report hand-off: results index  [done]
+- Implemented: docs/RESULTS.md indexes every results directory.
+  - For each: the command, what it shows, its headline numbers and its status
+    (report-ready = reviewed and in the paper; ready = sent as READY FOR REPORT).
+  - It also lists the caveats every use must carry: inferred cross-partition
+    padding (E4 held); NCCL call counts depend on pipeline_chunks; Llama is
+    simulated as 32 x one block; everything except the C0 calibration is a
+    prediction.
+  - Reproducibility record: at HEAD 7359868 all nine earlier experiments re-run
+    into scratch and match their committed CSVs exactly (17 files, maximum
+    relative difference 0).
+- Files: docs/RESULTS.md, docs/STATUS.md.
+- Tests: pytest: 315 passed, 1 skipped (unchanged; docs only).
+- Report-ready: yes (READY FOR REPORT: A9, docs/RESULTS.md).
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: G1 E9.
+
 ## 2026-11-25 01:30  G1 (part 1)  F5 in-switch basis conversion: engine, lowering, scheduler  [in progress]
 - Implemented, per fhe-sim's G1 spec:
   - simfhe/netsim/switch_compute.py: SwitchCompute knobs (system.switch_compute):
@@ -54,7 +71,7 @@ first.
     (0.32 GPU-equivalents) vs 161.9 us as implemented. E9 sweeps the rate for the
     break-even.
 - Report-ready: no (E9 next).
-- Commit: this entry's hash goes in the next entry.
+- Commit: be65c28.
 - Open issues / next: E9 (a)-(d), the bytes table, and the suite sweep (bootstrap-level
   kernels, HELR, ResNet-20).
 
@@ -102,7 +119,7 @@ first.
     - Llama's task_only bytes show that Cerium's P-partition moves are mostly the
       inferred padding (E4 caveat).
 - Report-ready: yes (READY FOR REPORT: C2, results/c2_mappings).
-- Commit: this entry's hash goes in the next entry.
+- Commit: 3548a1d; results 7359868 (generated at be65c28).
 - Open issues / next: A9 index (docs/RESULTS.md), then G1 / E9.
 
 ## 2026-11-25 00:30  E8  Suite-wide evaluation (T2 kernels + T3 apps), summary figure*  [done; results follow]
