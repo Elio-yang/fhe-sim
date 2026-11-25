@@ -1,0 +1,12 @@
+{
+  "experiment": "e7_switch_sizing",
+  "groups": {
+    "bootstrap": 3,
+    "evalmod": 3,
+    "linear_transform": 1,
+    "helr": 3,
+    "resnet20": 3,
+    "llama_block": 1,
+    "bert": 5
+  }
+}

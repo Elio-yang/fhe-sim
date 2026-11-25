@@ -1,0 +1,25 @@
+{
+  "experiment": "e7_switch_sizing",
+  "git": "628bf4cd2a898b9ed93789a74f4b8a3f346c1bbe",
+  "calibration": {
+    "gpu_preset": "<gpu>_cerium",
+    "kernel_fixed_us": 4.274,
+    "scale": 1.560775155506923,
+    "fit_on_ms": {
+      "1": 14.5,
+      "8": 7.5
+    }
+  },
+  "command": "python -m experiments.e7_switch_sizing",
+  "switch": {
+    "link_GBps": 721.8000000000001,
+    "link_latency_us": 0.5,
+    "switch_latency_us": 0.3,
+    "mtu_bytes": 4096,
+    "header_bytes": 64,
+    "port_buffer_bytes": 1048576,
+    "adder_GBps": 1000.0,
+    "log_packets": false
+  },
+  "bdp_bytes": 938340.0000000001
+}
