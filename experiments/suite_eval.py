@@ -6,9 +6,9 @@ the separate table (experiments/t1_ops_table.py).
 Figures:
 - fig_suite_traffic.pdf: collective payload at P = 8 by type, normalized to 100%,
   absolute GiB of the whole run at the bar end (Llama: all 32 blocks). Padding is hatched in two kinds: inside key switches
-  (Cerium's chunk layout, from its code) and in cross-partition moves, labeled
-  "inferred": our reading of Cerium's Drm (a 1-GPU source partition pads the other
-  ranks), not yet checked against the compiler's output (E4).
+  (Cerium's chunk layout, from its code) and in cross-partition moves ("moves": a
+  1-GPU source partition pads the other ranks of Cerium's Drm). Both match Cerium's
+  compiled output at P = 8 (E4, results/e4_cerium_groundtruth).
 - fig_suite_scaling.pdf: speedup at P = 2/4/8 per app; Cerium's published points
   hollow.
 - fig_suite_switch.pdf: time at P = 8 relative to ring only for +F1 / +F2 / +F4 under
@@ -272,7 +272,7 @@ def panel_traffic(ax, traffic, gib=True):
     segs = [(f"{ty}_real_GiB", COLL_COLOR[ty], None, COLL_LABEL[ty]) for ty in TYPES]
     segs += [
         ("pad_keyswitch_GiB", "white", "/////", "padding"),
-        ("pad_cross_partition_GiB", "white", "....", "padding (inferred)"),
+        ("pad_cross_partition_GiB", "white", "....", "padding (moves)"),
     ]
     for key, color, hatch, label in segs:
         vals = [num(r, key) / t * 100 for r, t in zip(traffic, tot)]
@@ -435,7 +435,7 @@ SHORT = {  # legend labels in the narrow summary panels
     "ReduceScatter": "RS",
     "AllReduce": "AR",
     "padding": "pad",
-    "padding (inferred)": "pad (inferred)",
+    "padding (moves)": "pad (moves)",
     "fixed per kernel": "fixed",
     "exposed comm": "exp. comm",
 }

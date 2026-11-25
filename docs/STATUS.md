@@ -4,6 +4,41 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 06:45  E4 (regen)  Every results directory regenerated with the as-compiled lowering  [done]
+- Implemented:
+  - All 15 results directories regenerated at f061768 (clean tree), plus the new
+    e4_cerium_groundtruth. Its compiler output was extracted into
+    cerium_collectives.json, so it regenerates without the work tree.
+  - The cross-partition padding is measured now:
+    - suite_eval's legend "padding (inferred)" is now "padding (moves)";
+    - the suite_eval and c2_mappings docstrings point to E4;
+    - fig_suite_* and fig_mappings were redrawn with --plot-only at this commit
+      (CSVs unchanged).
+  - docs/RESULTS.md: every quoted number updated, a new e4_cerium_groundtruth row,
+    and the padding caveat now says "measured". Rows are "ready (E4 regen)"
+    until fhe-sim's review.
+- Headline changes (before -> after):
+  - C0: 4.274 -> 4.631 us, scale 1.5608 -> 1.5982; held out P = 2 / 4 -3.4 / -1.6%
+    -> -1.5 / -0.02%.
+  - E2: 69 -> 60 calls, 507.5 -> 459.0 MiB, 12.9 -> 13.3% padding.
+  - E3 ladder: 9.91 / 7.51 / 7.50 / 7.41 -> 9.07 / 7.61 / 7.59 / 7.50 ms. The
+    single-stream what-if now fuses both stream computations (38 calls).
+  - Validation: BERT +2.7 / -7.1 / +9.6 / -0.3% -> +4.0 / -6.1 / +10.7 / +0.7%;
+    Llama -13.7 / -25.5 / -16.0 / -14.6% -> -13.1 / -24.9 / -15.3 / -13.2%.
+  - E6: CC on 1.036 -> 1.081x.
+  - E9 one KS at P = 8: break-even 1.45 / 1.34 (grid) -> 1.355 / 1.250 (bisection).
+  - E10: F7 0.964 / 0.963 -> 0.966 / 0.975.
+  - E4 topology: best 0.90 / 0.99 / 0.97 / 0.93 -> 0.88 / 0.96 / 0.95 / 0.92.
+  - Llama payload padding 71% -> 67.8% (Cerium measured 67.9%).
+- Files: experiments/suite_eval.py, experiments/c2_mappings.py, docs/RESULTS.md;
+  results/ in the next commit.
+- Tests: pytest: 364 passed, 1 skipped.
+- Report-ready: after fhe-sim's REVIEW of the before/after table.
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next:
+  - extra workloads (GEMV, GEMM, statistics, SimplePIR, Llama decode, GPT-2);
+  - talk material.
+
 ## 2026-11-25 06:21  E4 (models)  Inputs of the paper's closed-form models as outputs  [done]
 - Implemented (fhe-sim's requests for the regeneration):
   - E9 break_even.csv: break_even_gpu_eq is found by bisection in log(rate)

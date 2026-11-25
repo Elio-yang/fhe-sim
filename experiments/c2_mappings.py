@@ -7,9 +7,9 @@ See simfhe/workloads/inventory.py:remap for the exact rules (our assumptions; Ce
 implements only its own tables). P = 16 is not compared: Cerium's transformer
 programs exist for 1/2/4/8 GPUs only (llama_cerium.py asserts gpus in [2, 4, 8]).
 
-Cerium's bytes include the cross-partition padding we infer from its Drm (a 1-GPU
-source partition pads the other ranks; E4 pending), so the byte contrast with
-task_only carries that caveat; the times barely depend on it.
+Cerium's bytes include the cross-partition padding of its Drm (a 1-GPU source
+partition pads the other ranks), measured in Cerium's compiled Llama block at P = 8
+(E4: 67.9% of the payload; ours 67.8%).
 
 Outputs (results/c2_mappings/): mappings.csv (app, mapping, P: time, speedup vs the
 1-GPU run, GiB sent by GPUs (wire) and of it real limbs, exposed comm and idle
