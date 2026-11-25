@@ -210,3 +210,21 @@ def test_l15_chunking():
         cfg = calibrated(baseline())
         cfg["run"]["fidelity"] = "L2"
         run.build(cfg)
+
+
+def test_ring_same_on_switch_mesh_ring_at_equal_bandwidth():
+    # NCCL's ring at equal per-GPU bandwidth costs the same on the NVSwitch, a mesh
+    # (rings over disjoint links) and a ring topology (counter-rotating rings),
+    # including NCCL's Blackwell plateau latency factor.
+    from simfhe.netsim.topology import FULLY_CONNECTED, Dim
+
+    S = 12 * MiB
+    nv = 18 * 40.1
+    sw = t("b200x8", Collective.ALLGATHER, "ring", 8, S, "nccl").time_us
+    net = NetConfig(
+        fabric=fabric("mesh4", max_gpus=8, dims=(Dim(FULLY_CONNECTED, 8, nv, 1.0),)),
+        allgather="ring",
+    )
+    mesh = time_collective(ev(Collective.ALLGATHER, 8, S), net).time_us
+    ring = t("ring8", Collective.ALLGATHER, "ring", 8, S, "nccl").time_us
+    assert mesh == pytest.approx(sw) and ring == pytest.approx(sw)

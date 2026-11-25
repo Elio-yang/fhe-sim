@@ -4,6 +4,54 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 02:57  B3  E4 topology study  [done; results follow]
+- Implemented: experiments/e4_topology.py (results/e4_topology), per fhe-sim's spec.
+  - fig_e4_fabrics.pdf (workloads.csv), at equal per-GPU bandwidth (18 x 40.1 GB/s):
+    - the bootstrap at P = 8 on switch8 / mesh8 / ring8 / pcie8 (PCIe latencies, no
+      NVLS), plus "pcie8, 48 GB/s (real)";
+    - the bootstrap and the Llama QKV projection (llama_matmul; Cerium has no 16-GPU
+      transformer programs) at P = 16 on nvl16 and b200x16;
+    - ring only, NCCL pick and best, under both latency models (alpha-beta light).
+  - fig_e4_crossover.pdf (crossover.csv): the fastest AllGather (best, nccl model)
+    vs buffer size and P on switch8 / ring8 / mesh8 / b200x16, with the
+    bootstrap's AllGather sizes at P = 8 (E2) drawn as lines. HD is labeled "not in
+    NCCL"; under nccl, best omits direct.
+  - CSV only:
+    - busbw.csv (E4a): nccl-tests-style busBW vs size;
+    - switch_vs_bw.csv (E4d): F1-F4 vs 1.5x / 2x link bandwidth;
+    - scaling.csv (E4e): the bootstrap at P = 1 ... 16. Cerium's digit tables stop
+      at 16, so P = 32 / 64 would need invented digit splits.
+  - Consistency fix: the topology path applies NCCL's Blackwell ring plateau
+    factor for rings inside one NVLink domain, as the switch does. Ring only now
+    costs the same on switch8 / mesh8 / ring8 at equal bandwidth; pinned.
+- Files:
+  - experiments/e4_topology.py
+  - simfhe/netsim/analytic.py
+  - tests/test_topology.py
+- Tests: pytest: 336 passed, 1 skipped.
+- Experiments (scratch; results at the next clean commit). Nccl model, time vs
+  ring only on one NVLink switch:
+  - Bootstrap, P = 8:
+    - switch8: NCCL pick 0.976, best 0.897 (HD on 68 AllGathers);
+    - mesh8: 1.000 / 1.000 / 0.985; ring8: 1.000 / 1.000 / 0.972;
+    - pcie8 at equal bandwidth: 1.009 / 1.009 / 0.930;
+    - pcie8 at 48 GB/s: 1.855 / 1.855 / 1.777.
+  - Bootstrap, P = 16:
+    - nvl16: NCCL pick 0.853, best 0.778;
+    - b200x16: ring only 1.626, NCCL pick 1.588, best 0.857 (HD + hierarchical).
+  - QKV projection, P = 16:
+    - nvl16: 0.802 / 0.763;
+    - b200x16: ring only and NCCL pick 1.632, best 0.860 (hierarchical).
+  - E4d, bootstrap at P = 8 (nccl): F1-F4 0.994; 1.5x bandwidth 0.973; 2x
+    bandwidth 0.956. Extra bandwidth beats the switch features, because the
+    bootstrap's collectives are latency-bound below NVLS's 25 us.
+  - E4e: the bootstrap speedup on one switch saturates, 1.52 / 1.80 / 1.93 / 1.99x
+    at P = 2/4/8/16, with exposed comm rising from 7% to 36%.
+- Report-ready: yes, once generated (READY FOR REPORT: E4).
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: G2 (optional F6-F8 what-ifs), then D (packet level), then E
+  (trace inputs).
+
 ## 2026-11-25 02:45  B1 fixes + B2  Hierarchical order, NCCL per-step latency; L1.5 link queues  [done]
 - Implemented:
   - B1 fixes (fhe-sim review):
@@ -44,7 +92,7 @@ first.
   - b200x16 at 256 MiB (nccl): hierarchical AR 1.39 ms vs ring 10.2 ms, about 4x
     faster than direct and HD (5.4 and 5.7 ms).
 - Report-ready: no (B3 next).
-- Commit: this entry's hash goes in the next entry.
+- Commit: fa975fe.
 - Open issues / next: B3 / E4, as fhe-sim specified:
   - (1) workload vs fabric at equal per-GPU bandwidth: the bootstrap at P = 8 on
     switch / mesh / ring / pcie, and a bootstrap plus a transformer app on b200x16

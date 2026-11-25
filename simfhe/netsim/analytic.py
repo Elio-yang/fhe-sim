@@ -433,6 +433,14 @@ def _time_with(event: CommEvent, alg: Algorithm, net: NetConfig, notes):
         lat, bw_us, steps = topo_time(
             alg.value, coll, P, S * ratio, net.fabric, net.latency_model, net
         )
+        if (
+            alg == Algorithm.RING
+            and net.latency_model == NCCL
+            and net.fabric.hw_lat_kind == "nvlink"
+            and len(net.fabric.group_dims(P)) <= 1
+        ):
+            # NCCL's Blackwell single-NVLink-domain ring factor, as on the switch
+            lat *= _ring_plateau(net, coll, P, S, steps)
         lat = lat * net.latency_scale + net.collective_overhead_us
         if encrypted:
             bw_us /= net.security.cc_bw_factor
