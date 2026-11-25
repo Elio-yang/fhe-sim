@@ -44,6 +44,8 @@ re-run at the current HEAD reproduces its committed CSVs.
 |---|---|---|---|
 | `e9_switch_bconv` | `python -m experiments.e9_switch_bconv` | F5, BConv in the switch. MAC-rate sweeps (0.1-100x B200-equivalents, nccl and alpha-beta, streaming / store-forward / half step latency) with break-even rates and the infinite-rate floor. One KS at P = 8: break-even 1.45x (nccl) / 1.34x (alpha-beta), floor 0.757 / 0.603. Hoisted groups and the bootstrap lose under nccl (every rotation's ModDown is a switch round trip); bootstrap under alpha-beta: break-even 1.68x, floor 0.919. Total work = 1.00x the 1-GPU work at every P. `fig_e9_{ks,bootstrap,breakdown,suite,total_work}.pdf`, `break_even.csv`, `bytes_table.tex` | report-ready |
 
+| `e10_switch_whatifs` | `python -m experiments.e10_switch_whatifs` | G2 what-ifs on the bootstrap at P = 8 (alpha-beta / nccl): F6 rescale assist 0.989 / 1.002; F7 in-switch accumulators 0.964 / 0.963 (the one switch what-if that helps under NCCL latencies: it removes a collective and the replicated ModDown); F5 + F6 + F7 at 10x 0.908 / 1.279; F8 bound (BConv kernels free) 0.632 / 0.689, + key multiply 0.494 / 0.572. Suite table at 10x. `fig_e10_bootstrap.pdf` | ready |
+
 ## Topology (Milestone B)
 
 | Dir | Command | What it shows | Status |

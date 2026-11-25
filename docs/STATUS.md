@@ -61,7 +61,7 @@ first.
     - EvalMod: F7 1.000 (no aggregation key switch); F5 0.863 / 1.384.
     - ResNet-20: F7 0.988 / 0.986.
 - Report-ready: yes, once generated (READY FOR REPORT: G2 / E10).
-- Commit: this entry's hash goes in the next entry.
+- Commit: 8929485; results b1db979.
 - Open issues / next: D (packet level), then E (trace inputs).
 
 ## 2026-11-25 02:57  B3  E4 topology study  [done; results follow]
