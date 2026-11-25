@@ -1,0 +1,28 @@
+{
+  "experiment": "e11_p4",
+  "git": "c8198ace1022739c567234b8d9bc0284f21372f1",
+  "calibration": {
+    "gpu_preset": "<gpu>_cerium",
+    "kernel_fixed_us": 4.631,
+    "scale": 1.5982469359699063,
+    "fit_on_ms": {
+      "1": 14.5,
+      "8": 7.5
+    }
+  },
+  "command": "python -m experiments.e11_p4 --talk",
+  "p4_defaults": {
+    "enabled": false,
+    "where": "scaleup",
+    "call_latency_us": 3.0,
+    "payload_bytes": 256,
+    "header_bytes": 64,
+    "mtu_bytes": 4096,
+    "agg_rate_fraction": 1.0,
+    "modadd_passes": 2,
+    "reg_bytes": 16777216.0,
+    "skew_us": 0.0,
+    "slot_loop_us": 1.3,
+    "mac_rate_per_s": null
+  }
+}
