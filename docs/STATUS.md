@@ -38,7 +38,8 @@ first.
     - pcie8 at 48 GB/s: 1.855 / 1.855 / 1.777.
   - Bootstrap, P = 16:
     - nvl16: NCCL pick 0.853, best 0.778;
-    - b200x16: ring only 1.626, NCCL pick 1.588, best 0.857 (HD + hierarchical).
+    - b200x16: ring only 1.626, NCCL pick 1.588, best 0.857 (HD for the 50
+      collectives inside one server, hierarchical for the 19 that span both).
   - QKV projection, P = 16:
     - nvl16: 0.802 / 0.763;
     - b200x16: ring only and NCCL pick 1.632, best 0.860 (hierarchical).
@@ -48,7 +49,9 @@ first.
   - E4e: the bootstrap speedup on one switch saturates, 1.52 / 1.80 / 1.93 / 1.99x
     at P = 2/4/8/16, with exposed comm rising from 7% to 36%.
 - Report-ready: yes, once generated (READY FOR REPORT: E4).
-- Commit: this entry's hash goes in the next entry.
+- Commit: 8c3fc79; results d26f5c3; RESULTS.md dd08f1b. Crossover (CSV): HD wins
+  below 8 MiB on ring8 and 4 MiB on mesh8 at P = 8; hierarchical from 2 MiB on
+  b200x16 at P = 16 (fhe-sim's correction of my review message).
 - Open issues / next: G2 (optional F6-F8 what-ifs), then D (packet level), then E
   (trace inputs).
 
