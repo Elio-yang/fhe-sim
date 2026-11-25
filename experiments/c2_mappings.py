@@ -144,9 +144,10 @@ def plot(out, rs, P=8):
     axes[0].set_ylim(len(names) - 0.5, -0.5)
     axes[0].tick_params(axis="y", length=0)
     axes[0].axvline(1.0, color=TEXT, linewidth=0.6)
-    axes[0].set_xlabel(f"Speedup at P = {P}")
+    axes[0].set_xlabel("Speedup")
     axes[1].set_xscale("log")
-    axes[1].set_xlabel(f"GiB sent by GPUs, P = {P} (dotted: padding)")
+    axes[1].set_xlim(0.1, 4e4)
+    axes[1].set_xlabel("GiB sent (dotted: padding)")
     for ax in axes:
         ax.grid(axis="y", visible=False)
         ax.tick_params(axis="y", length=0)

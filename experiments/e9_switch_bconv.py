@@ -335,7 +335,7 @@ STYLE = {
     "F5 streaming": (NAVY, "-", "o"),
     "F5 store-forward": (NAVY, "--", "s"),
 }
-REF = {"as implemented": (TEXT, "-"), "F1-F4": (BRICK, ":")}
+REF = {"as implemented": (TEXT, "-"), "F1-F4": (BRICK, (0, (2, 1.2)))}
 
 
 def _sweep_panels(rows, wl, P, path, ylabel):
@@ -376,7 +376,16 @@ def _sweep_panels(rows, wl, P, path, ylabel):
             )
         for var, (color, ls) in REF.items():
             y = next(num(r, "relative") for r in rs if r["variant"] == var)
-            ax.axhline(y, color=color, ls=ls, lw=0.9, label=var)
+            # F1-F4 sits within 2% of as implemented: draw it on top, heavier
+            heavy = var == "F1-F4"
+            ax.axhline(
+                y,
+                color=color,
+                ls=ls,
+                lw=1.4 if heavy else 0.9,
+                zorder=3 if heavy else 2,
+                label=var,
+            )
         ax.set_xscale("log")
         ax.set_yscale("log")
         ax.set_xticks([0.1, 1, 10, 100], ["0.1", "1", "10", "100"])
