@@ -1,6 +1,6 @@
 {
   "experiment": "suite_eval",
-  "git": "92f7b822b0480b2c1b34b3f50b6d5f09d8bdfde0",
+  "git": "be65c287ed309692abf7d556c9e04d75cd5ba760",
   "calibration": {
     "gpu_preset": "<gpu>_cerium",
     "kernel_fixed_us": 4.274,

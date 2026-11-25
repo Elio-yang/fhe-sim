@@ -1,0 +1,183 @@
+{
+  "experiment": "c2_mappings",
+  "llama_block_cerium_P1": {
+    "time_s": 207.9042322973354,
+    "speedup": 1.0,
+    "wire_GiB": 0.0
+  },
+  "llama_block_cerium_P2": {
+    "time_s": 109.52596883231818,
+    "speedup": 1.898218609831538,
+    "wire_GiB": 87.375
+  },
+  "llama_block_cerium_P4": {
+    "time_s": 59.66577962592956,
+    "speedup": 3.484480276647292,
+    "wire_GiB": 464.25
+  },
+  "llama_block_cerium_P8": {
+    "time_s": 36.742573004611316,
+    "speedup": 5.658401556996096,
+    "wire_GiB": 1794.5
+  },
+  "llama_block_limb_only_P1": {
+    "time_s": 207.9042322973354,
+    "speedup": 1.0,
+    "wire_GiB": 0.0
+  },
+  "llama_block_limb_only_P2": {
+    "time_s": 185.2890487509501,
+    "speedup": 1.1220535358070876,
+    "wire_GiB": 4700.0
+  },
+  "llama_block_limb_only_P4": {
+    "time_s": 191.9805984195456,
+    "speedup": 1.0829439745936775,
+    "wire_GiB": 17224.25
+  },
+  "llama_block_limb_only_P8": {
+    "time_s": 193.59174557541948,
+    "speedup": 1.0739312860647772,
+    "wire_GiB": 17500.0
+  },
+  "llama_block_task_only_P1": {
+    "time_s": 207.9042322973354,
+    "speedup": 1.0,
+    "wire_GiB": 0.0
+  },
+  "llama_block_task_only_P2": {
+    "time_s": 109.6227566497292,
+    "speedup": 1.8965426399706304,
+    "wire_GiB": 141.875
+  },
+  "llama_block_task_only_P4": {
+    "time_s": 59.8117873228702,
+    "speedup": 3.4759742452611704,
+    "wire_GiB": 195.875
+  },
+  "llama_block_task_only_P8": {
+    "time_s": 36.78761309190274,
+    "speedup": 5.651473820221754,
+    "wire_GiB": 323.875
+  },
+  "bert_cerium_P1": {
+    "time_s": 29.07704778258825,
+    "speedup": 1.0,
+    "wire_GiB": 0.0
+  },
+  "bert_cerium_P2": {
+    "time_s": 18.2167281321745,
+    "speedup": 1.5961729006227074,
+    "wire_GiB": 2.783203125
+  },
+  "bert_cerium_P4": {
+    "time_s": 11.833053541249235,
+    "speedup": 2.457273406329786,
+    "wire_GiB": 15.1875
+  },
+  "bert_cerium_P8": {
+    "time_s": 8.771589446527146,
+    "speedup": 3.314912076066266,
+    "wire_GiB": 226.353515625
+  },
+  "bert_limb_only_P1": {
+    "time_s": 29.07704778258825,
+    "speedup": 1.0,
+    "wire_GiB": 0.0
+  },
+  "bert_limb_only_P2": {
+    "time_s": 28.398664371829447,
+    "speedup": 1.0238878632416155,
+    "wire_GiB": 691.13232421875
+  },
+  "bert_limb_only_P4": {
+    "time_s": 26.94338103074739,
+    "speedup": 1.079190757440796,
+    "wire_GiB": 2398.8408203125
+  },
+  "bert_limb_only_P8": {
+    "time_s": 25.48720466085019,
+    "speedup": 1.140848836485088,
+    "wire_GiB": 2703.490234375
+  },
+  "bert_task_only_P1": {
+    "time_s": 29.07704778258825,
+    "speedup": 1.0,
+    "wire_GiB": 0.0
+  },
+  "bert_task_only_P2": {
+    "time_s": 18.11666530393389,
+    "speedup": 1.604988958772363,
+    "wire_GiB": 2.8359375
+  },
+  "bert_task_only_P4": {
+    "time_s": 11.676674095369677,
+    "speedup": 2.490182353733637,
+    "wire_GiB": 3.9375
+  },
+  "bert_task_only_P8": {
+    "time_s": 9.915689489959686,
+    "speedup": 2.932428230233586,
+    "wire_GiB": 9.38671875
+  },
+  "resnet20_cerium_P1": {
+    "time_s": 0.5132543678632127,
+    "speedup": 1.0,
+    "wire_GiB": 0.0
+  },
+  "resnet20_cerium_P2": {
+    "time_s": 0.3873601665745065,
+    "speedup": 1.3250055430376606,
+    "wire_GiB": 4.306640625
+  },
+  "resnet20_cerium_P4": {
+    "time_s": 0.3538488956181717,
+    "speedup": 1.4504902352925553,
+    "wire_GiB": 18.30078125
+  },
+  "resnet20_cerium_P8": {
+    "time_s": 0.3386523479721061,
+    "speedup": 1.515578943824385,
+    "wire_GiB": 39.1015625
+  },
+  "resnet20_limb_only_P1": {
+    "time_s": 0.5132543678632127,
+    "speedup": 1.0,
+    "wire_GiB": 0.0
+  },
+  "resnet20_limb_only_P2": {
+    "time_s": 0.4246226965410308,
+    "speedup": 1.2087304141869333,
+    "wire_GiB": 9.8056640625
+  },
+  "resnet20_limb_only_P4": {
+    "time_s": 0.42086889155709367,
+    "speedup": 1.2195112971270443,
+    "wire_GiB": 38.08203125
+  },
+  "resnet20_limb_only_P8": {
+    "time_s": 0.4148602431458608,
+    "speedup": 1.2371741480244889,
+    "wire_GiB": 56.94140625
+  },
+  "resnet20_task_only_P1": {
+    "time_s": 0.5132543678632127,
+    "speedup": 1.0,
+    "wire_GiB": 0.0
+  },
+  "resnet20_task_only_P2": {
+    "time_s": 0.5186243427280025,
+    "speedup": 0.989645733101259,
+    "wire_GiB": 0.44921875
+  },
+  "resnet20_task_only_P4": {
+    "time_s": 0.5186243427280025,
+    "speedup": 0.989645733101259,
+    "wire_GiB": 0.44921875
+  },
+  "resnet20_task_only_P8": {
+    "time_s": 0.5186243427280025,
+    "speedup": 0.989645733101259,
+    "wire_GiB": 0.44921875
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "experiment": "c2_mappings",
+  "git": "be65c287ed309692abf7d556c9e04d75cd5ba760",
+  "calibration": {
+    "gpu_preset": "<gpu>_cerium",
+    "kernel_fixed_us": 4.274,
+    "scale": 1.560775155506923,
+    "fit_on_ms": {
+      "1": 14.5,
+      "8": 7.5
+    }
+  },
+  "command": "python -m experiments.c2_mappings",
+  "baseline": "cerium_as_implemented",
+  "apps": [
+    "llama_block",
+    "bert",
+    "resnet20"
+  ],
+  "mappings": [
+    "cerium",
+    "limb_only",
+    "task_only"
+  ]
+}
