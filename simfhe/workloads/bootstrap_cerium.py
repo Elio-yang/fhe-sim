@@ -1,0 +1,193 @@
+"""Cerium's CKKS bootstrap, replayed on the multi-GPU lowering (PLAN 4.3, A6).
+
+Follows benchmarks/bootstrap_32K/bootstrap.py in Cerium (commit 6b48704):
+- ModRaise from level 2 to refreshLevel + 33 = 51, then a scalar multiply (:372-382);
+- CoeffToSlot: 4 BsgsMultiplyAccumulate stages with rescaleLevels = 2, then a rescale
+  (:384-404 multi-GPU; :318-336 single GPU, whose step lists differ);
+- EvalMod: conjugate-and-add, a degree-30 Chebyshev evaluation and 3 double-angle steps
+  (compute_homomorphic_mod_multi_gpu, :157-185, and its Chebyshev at :187-262), on
+  2 streams of P/2 GPUs (CeriumStream(max(1, P//2), 2, ...), :184-186); the result
+  z = z0 + z1 is summed back onto all P GPUs;
+- SlotToCoeff: 3 stages with rescaleLevels = 1, then a rescale (:408-422), ending
+  at level 18.
+
+Simplifications (our assumptions):
+- On one GPU Cerium evaluates EvalMod on a 2-ciphertext vector; we run the two stream
+  computations one after the other on GPU 0 (the same operations).
+- The plaintext multiply-accumulate of each giant step counts full (uncompressed)
+  plaintexts, and the zero giant step's ct1 sum is folded into the Pmu.
+- ``evalmod_streams = 1`` (a what-if, the "single stream" baseline) runs both stream
+  computations one after the other on the full group, with no sub-group traffic.
+- ``allreduce_merge`` applies Cerium's AllReduce rewrite wherever a ReduceScatter
+  result feeds the next BSGS stage's broadcast key switch: between CTS stages, at
+  the EvalMod exit, and between STC stages. Cerium turns it on for bootstrap
+  (CERIUM_CROSS_CHIP_OPTIMIZE=1, :367).
+"""
+
+from simfhe.multigpu.lowering import (
+    ROTATION,
+    bcast_ks,
+    bsgs,
+    combine,
+    elementwise,
+    modraise,
+    modswitch,
+    receive,
+    reduce,
+    relinearize,
+    rescale,
+    tensor,
+)
+
+REFRESH_LEVEL = 18
+MODRAISE_EXTRA = 33
+INPUT_LEVEL = 2  # CiphertextInput("x", 56, 2), bootstrap.py:372
+
+# (baby steps, giant steps) per stage.
+CTS_MULTI = [  # bootstrap.py:387-405
+    ((0, 2048, 4096, 6144), (-16384, -8192, 0, 8192)),
+    ((0, 128, 256, 384), (-1920, -1408, -896, -384, 128, 640, 1152, 1664)),
+    ((0, 8, 16, 24), (-120, -88, -56, -24, 8, 40, 72, 104)),
+    ((0, 1, 2), (-7, -4, -1, 2, 5)),
+]
+CTS_SINGLE = [  # bootstrap.py:318-336
+    ((0, 2048, 4096, 6144), (-16384, -8192, 0, 8192)),
+    ((0, 128, 256, 384, 512, 640, 768, 896), (-1920, -896, 128, 1152)),
+    ((0, 8, 16, 24, 32, 40, 48, 56), (-120, -56, 8, 72)),
+    ((0, 1, 2, 3, 4), (-7, -2, 3)),
+]
+STC = [  # bootstrap.py:342-355 and 410-423 (the same on 1 and many GPUs)
+    ((0, 1, 2, 3, 4, 5, 6, 7), (-32, -24, -16, -8, 0, 8, 16, 24)),
+    ((0, 32, 64, 96, 128, 160, 192, 224), (-1024, -768, -512, -256, 0, 256, 512, 768)),
+    ((0, 1024, 2048, 3072), (-16384, -12288, -8192, -4096, 0, 4096, 8192, 12288)),
+]
+CTS_RESCALE_LEVELS = 2
+STC_RESCALE_LEVELS = 1
+DOUBLE_ANGLE_STEPS = 3  # HK_r
+
+
+def _dr(tr, ct):
+    return rescale(tr, ct, drop=2)
+
+
+def chebyshev(tr, x):
+    """compute_homomorphic_mod_chebyshev_multi_gpu (bootstrap.py:187-262), degree 30."""
+    cheby = {1: x}
+    raw = {}
+    needs_relin = {i: True for i in range(31)}
+    needs_relin[1] = False
+    val0 = elementwise(tr, x, "scalar_mult", mults=1)
+    val1 = elementwise(tr, x, "scalar_mult", mults=1)
+
+    def relin_dr(i):
+        if needs_relin[i]:
+            cheby[i] = _dr(tr, relinearize(tr, cheby[i]))
+            needs_relin[i] = False
+
+    for i in range(2, 17, 2):
+        if i == 2 or i % 4 == 0:
+            relin_dr(i // 2)
+            product = tensor(tr, cheby[i // 2])
+            cheby[i] = elementwise(tr, product, "add", adds=2)  # 2 * p - 1
+        else:
+            a, b = i // 2 - 1, i // 2 + 1
+            relin_dr(a)
+            relin_dr(b)
+            c0 = modswitch(cheby[a], cheby[a].level - cheby[b].level)
+            product = tensor(tr, c0, cheby[b])
+            c0x = modswitch(cheby[2], cheby[2].level - product.level)
+            c0x = elementwise(tr, c0x, "scalar_mult", mults=1)
+            twice = elementwise(tr, product, "add", adds=1)
+            cheby[i] = combine(tr, twice, c0x, "sub")  # 2 * p - T_2 * rf
+        raw[i] = cheby[i]
+
+    for i in range(2, 16, 2):
+        p0 = elementwise(tr, raw[i], "scalar_mult", mults=1)
+        p1 = elementwise(tr, raw[i], "scalar_mult", mults=1)
+        if val0.level > raw[i].level:
+            val0 = modswitch(val0, val0.level - raw[i].level)
+            val1 = modswitch(val1, val1.level - raw[i].level)
+        val0 = combine(tr, p0, val0)
+        val1 = combine(tr, p1, val1)
+
+    val0 = _dr(tr, relinearize(tr, val0))
+    val1 = _dr(tr, relinearize(tr, val1))
+    val0 = elementwise(tr, val0, "scalar_add", adds=1)
+    val1 = elementwise(tr, val1, "scalar_add", adds=1)
+    needs_relin[16] = True
+    relin_dr(16)
+    val1 = tensor(tr, cheby[16], val1)
+    val1 = _dr(tr, relinearize(tr, val1))
+    val0 = modswitch(val0, 2)
+    return _dr(tr, combine(tr, val0, val1))
+
+
+def evalmod_stream(tr, x):
+    """One stream of compute_homomorphic_mod_multi_gpu (bootstrap.py:159-180)."""
+    x = elementwise(tr, x, "pt_mult", mults=1)  # x * f
+    (conj,) = bcast_ks(tr, x, kind=ROTATION)  # conjugation is a key switch
+    x = _dr(tr, combine(tr, conj, x))
+    x = elementwise(tr, x, "scalar_add", adds=1, polys=1)  # + f1by4K
+    val = chebyshev(tr, x)
+    for _ in range(DOUBLE_ANGLE_STEPS):
+        val = _dr(tr, relinearize(tr, tensor(tr, val)))
+        val = elementwise(tr, val, "add", adds=2)  # (v + v) - 1
+    return elementwise(tr, val, "pt_mult", mults=1)  # * piqx
+
+
+def evalmod(tr, x, streams=2, merge_next=False):
+    """EvalMod on ``streams`` (1 or 2) streams; returns z = z0 + z1 on x's group."""
+    P = x.P
+    if streams == 2:
+        if P == 1:
+            groups = [x.group, x.group]
+        else:
+            half = max(1, P // 2)
+            groups = [x.group[:half], x.group[half:]]
+        with tr.scope("receive"):
+            subs = receive(tr, x, groups)
+    elif streams == 1:
+        subs = [x, x]
+    else:
+        raise ValueError("evalmod_streams must be 1 or 2")
+    zs = []
+    for sid, sub in enumerate(subs):
+        with tr.scope(f"stream{sid}"):
+            zs.append(evalmod_stream(tr, sub))
+    with tr.scope("reduce"):
+        return reduce(tr, zs, x.group, merge_ct1=merge_next and streams == 2 and P > 1)
+
+
+def bootstrap(tr, evalmod_streams=None, allreduce_merge=True, refresh_level=None):
+    """One Cerium bootstrap on all of the trace's GPUs; returns the output ciphertext.
+
+    Phases are scoped ModRaise, CTS (CTS.1-4), EvalMod (receive, stream0/1, reduce)
+    and STC (STC.1-3).
+    """
+    cp = tr.cp
+    P = cp.P
+    streams = cp.evalmod_streams if evalmod_streams is None else evalmod_streams
+    refresh = REFRESH_LEVEL if refresh_level is None else refresh_level
+    top = refresh + MODRAISE_EXTRA
+    merge = bool(allreduce_merge) and P > 1
+
+    ct = tr.ciphertext(INPUT_LEVEL)
+    with tr.scope("ModRaise"):
+        ct = modraise(tr, ct, top)
+        ct = elementwise(tr, ct, "scalar_mult", mults=1)  # x * sf
+    stages = CTS_SINGLE if P == 1 else CTS_MULTI
+    with tr.scope("CTS"):
+        for k, (bs, gs) in enumerate(stages):
+            with tr.scope(f"CTS.{k + 1}"):
+                last = k == len(stages) - 1
+                ct = bsgs(tr, ct, bs, gs, CTS_RESCALE_LEVELS, merge and not last)
+        ct = rescale(tr, ct, drop=1)
+    with tr.scope("EvalMod"):
+        z = evalmod(tr, ct, streams, merge_next=merge)
+    with tr.scope("STC"):
+        for k, (bs, gs) in enumerate(STC):
+            with tr.scope(f"STC.{k + 1}"):
+                last = k == len(STC) - 1
+                z = bsgs(tr, z, bs, gs, STC_RESCALE_LEVELS, merge and not last)
+        z = rescale(tr, z, drop=1)
+    return z

@@ -65,12 +65,17 @@ class MgCiphertext:
     """A ciphertext split by limb over ``group``; rank r is group[r].
 
     ``ready[r]`` holds the ids of the events that produced rank r's part, i.e. what
-    the next operation on rank r depends on.
+    the next operation on rank r depends on. ``polys`` is 3 after a tensor product
+    (before relinearization). ``ct1_full`` marks a ct1 that an AllReduce left whole
+    on every GPU (the AllReduce merge), so the next broadcast key switch needs no
+    AllGather.
     """
 
     level: int
     group: Tuple[int, ...]
     ready: Dict[int, Tuple[int, ...]] = field(default_factory=dict)
+    polys: int = 2
+    ct1_full: bool = False
 
     @property
     def P(self) -> int:
@@ -402,17 +407,24 @@ def bcast_ks(
             deps = ct.deps(r)
             if kind == ROTATION and not hoisted:
                 deps = (_automorph(tr, g, len(own[r]), 2, 0, deps),)
-            pre[r] = (_intt(tr, g, len(own[r]), 1, deps),)
-        gathered = tr.comm(
-            Collective.ALLGATHER,
-            ct.group,
-            [layout.rank_limbs()],
-            Origin.BCAST_KS,
-            deps=[i for r in range(P) for i in pre[r]],
-        )
+            # After an AllReduce merge every GPU holds all of ct1 and runs the INTT
+            # over all L limbs (Cerium sets the gathered limbs to Usp,
+            # compiler_fusion.cc:439-620); otherwise only over its own limbs.
+            n = L if ct.ct1_full else len(own[r])
+            pre[r] = (_intt(tr, g, n, 1, deps),)
+        if ct.ct1_full:
+            gathered = None
+        else:
+            gathered = tr.comm(
+                Collective.ALLGATHER,
+                ct.group,
+                [layout.rank_limbs()],
+                Origin.BCAST_KS,
+                deps=[i for r in range(P) for i in pre[r]],
+            )
         raised = {}
         for r, g in enumerate(ct.group):
-            deps = gathered if P > 1 else pre[r]
+            deps = gathered if (P > 1 and gathered is not None) else pre[r]
             sizes = [len(d) for d in digits]
             targets = [len(own[r] - set(d)) + K for d in digits]
             raised[r] = (_mod_up(tr, g, sizes, targets, rd=L, deps=deps),)
@@ -434,7 +446,13 @@ def bcast_ks(
     return outs
 
 
-def agg_ks(tr: Trace, ct: MgCiphertext, giant_steps: int = 1) -> MgCiphertext:
+def agg_ks(
+    tr: Trace,
+    ct: MgCiphertext,
+    giant_steps: int = 1,
+    rescale_levels: int = 0,
+    merge_ct1: bool = False,
+) -> MgCiphertext:
     """Aggregation key switch over ``giant_steps`` rotated inputs, PLAN 4.3.
 
     ``ct`` stands for the giant-step inputs (baby-step sums at the same level and on
@@ -444,11 +462,25 @@ def agg_ks(tr: Trace, ct: MgCiphertext, giant_steps: int = 1) -> MgCiphertext:
     multiply and accumulate over the full Q + K basis. Then once: Pmu, ModDown of both
     polynomials over all L limbs on every GPU, and one ReduceScatter of ct0 + ct1
     (m = ceil(L / P) per polynomial), which leaves each GPU its own limbs.
+
+    ``rescale_levels`` = r fuses a rescale into the ModDown, as Cerium's
+    BsgsMultiplyAccumulate(rescaleLevels=r) does: the last r Q limbs join the K
+    special limbs as extension limbs (terms.h Ext with adjustment), so the output is
+    at level L - r and the ReduceScatter covers L - r limbs.
+
+    ``merge_ct1`` applies Cerium's AllReduce rewrite (compiler_fusion.cc:439-620) for
+    a ct1 that goes straight into a broadcast key switch: ct0 still takes a
+    ReduceScatter, ct1 takes one AllReduce of all L - r limbs instead of
+    ReduceScatter + INTT + AllGather.
     """
     cp, L, P = tr.cp, ct.level, ct.P
+    r_lv = rescale_levels
+    if not 0 <= r_lv < L:
+        raise ValueError("rescale_levels must be in [0, level)")
     K = special_limbs(AGGREGATION, L, cp.P, P)
     layout = tr.layout(L, P)
     digits = aggregation_digits(L, cp.P, P, layout)
+    out_layout = tr.layout(L - r_lv, P)
 
     with tr.scope("agg_ks"):
         partial = {}
@@ -463,16 +495,34 @@ def agg_ks(tr: Trace, ct: MgCiphertext, giant_steps: int = 1) -> MgCiphertext:
                 deps = (_mod_up(tr, g, sizes, targets, rd=nown, deps=deps),)
                 deps = (_key_mult(tr, g, len(sizes), L + K, j > 0, deps),)
             deps = (_pmul(tr, g, L + K, 1, deps),)
-            partial[r] = (_mod_down(tr, g, K, L, 2, deps),)
-        done = tr.comm(
-            Collective.REDUCESCATTER,
-            ct.group,
-            [layout.rank_limbs()] * 2,
-            Origin.AGG_KS,
-            deps=[i for r in range(P) for i in partial[r]],
-        )
+            partial[r] = (_mod_down(tr, g, K + r_lv, L - r_lv, 2, deps),)
+        all_deps = [i for r in range(P) for i in partial[r]]
+        if merge_ct1 and P > 1:
+            full = tuple(range(L - r_lv))
+            done = tr.comm(
+                Collective.REDUCESCATTER,
+                ct.group,
+                [out_layout.rank_limbs()],
+                Origin.AGG_KS,
+                deps=all_deps,
+            )
+            done += tr.comm(
+                Collective.ALLREDUCE,
+                ct.group,
+                [[full] * P],
+                Origin.AGG_KS,
+                deps=all_deps,
+            )
+        else:
+            done = tr.comm(
+                Collective.REDUCESCATTER,
+                ct.group,
+                [out_layout.rank_limbs()] * 2,
+                Origin.AGG_KS,
+                deps=all_deps,
+            )
         ready = {r: done if P > 1 else partial[r] for r in range(P)}
-    return MgCiphertext(L, ct.group, ready)
+    return MgCiphertext(L - r_lv, ct.group, ready, ct1_full=merge_ct1 and P > 1)
 
 
 # -- rescale and ModRaise ------------------------------------------------------------
@@ -578,3 +628,245 @@ def modraise(tr: Trace, ct: MgCiphertext, to_level: int) -> MgCiphertext:
                 ),
             )
     return MgCiphertext(to_level, ct.group, ready)
+
+
+# -- local operations (no communication) -------------------------------------------------
+
+
+def elementwise(
+    tr: Trace,
+    ct: MgCiphertext,
+    kind: str,
+    mults: int = 0,
+    adds: int = 0,
+    polys: Optional[int] = None,
+) -> MgCiphertext:
+    """Local elementwise work on each GPU's own limbs: ``mults`` multiplications and
+    ``adds`` additions per polynomial (a plaintext or scalar multiply is 1 mult, a
+    ciphertext add 1 add). Reads two operands and writes one."""
+    polys = polys or ct.polys
+    layout = tr.layout(ct.level, ct.P)
+    a = tr.arch
+    ready = {}
+    for r, g in enumerate(ct.group):
+        n = len(layout.limbs_of(r))
+
+        def fn(n=n):
+            for _ in range(polys * mults):
+                poly.mult(tr.ctx(n), a)
+            for _ in range(polys * adds):
+                poly.add(tr.ctx(n), a)
+
+        ready[r] = (
+            tr.compute(
+                g,
+                kind,
+                n,
+                ("elementwise", n, polys, mults, adds),
+                fn,
+                rd=2 * polys * n,
+                wr=polys * n,
+                deps=ct.deps(r),
+            ),
+        )
+    return MgCiphertext(ct.level, ct.group, ready, ct.polys, ct.ct1_full)
+
+
+def combine(tr: Trace, a: MgCiphertext, b: MgCiphertext, kind="add") -> MgCiphertext:
+    """a + b (or a - b) of two ciphertexts at the same level on the same GPUs."""
+    if a.group != b.group or a.level != b.level:
+        raise ValueError("combine needs the same group and level")
+    joined = MgCiphertext(
+        a.level,
+        a.group,
+        {r: tuple(a.deps(r)) + tuple(b.deps(r)) for r in range(a.P)},
+        max(a.polys, b.polys),
+        a.ct1_full and b.ct1_full,
+    )
+    return elementwise(tr, joined, kind, adds=1)
+
+
+def tensor(
+    tr: Trace, a: MgCiphertext, b: Optional[MgCiphertext] = None
+) -> MgCiphertext:
+    """Ciphertext product before relinearization (3 polynomials), on own limbs.
+
+    Costed with SimFHE's evaluator.partial_multiply_inner (Karatsuba per the arch
+    preset) plus the a1 * b1 product. ``b`` None is a square.
+    """
+    sqr = b is None
+    b = a if sqr else b
+    if a.group != b.group or a.level != b.level:
+        raise ValueError("tensor needs the same group and level")
+    layout = tr.layout(a.level, a.P)
+    arch = tr.arch
+    ready = {}
+    for r, g in enumerate(a.group):
+        n = len(layout.limbs_of(r))
+
+        def fn(n=n):
+            evaluator.partial_multiply_inner(tr.ctx(n), arch, sqr)
+            poly.mult(tr.ctx(n), arch)
+
+        deps = tuple(a.deps(r)) + (() if sqr else tuple(b.deps(r)))
+        ready[r] = (
+            tr.compute(
+                g,
+                "tensor",
+                n,
+                ("tensor", n, sqr),
+                fn,
+                rd=(2 if sqr else 4) * n,
+                wr=3 * n,
+                deps=deps,
+            ),
+        )
+    return MgCiphertext(a.level, a.group, ready, polys=3)
+
+
+def modswitch(ct: MgCiphertext, n: int = 1) -> MgCiphertext:
+    """Drop the last ``n`` limbs without dividing: free, and no communication."""
+    if n < 0 or n >= ct.level:
+        raise ValueError("cannot modswitch below level 1")
+    return MgCiphertext(ct.level - n, ct.group, dict(ct.ready), ct.polys, ct.ct1_full)
+
+
+def relinearize(tr: Trace, ct: MgCiphertext) -> MgCiphertext:
+    """Relinearize a 3-polynomial ciphertext (broadcast key switch of ct2)."""
+    (out,) = bcast_ks(tr, ct, kind=RELIN)
+    return out
+
+
+# -- baby-step giant-step and partitions ---------------------------------------------------
+
+
+def bsgs(
+    tr: Trace,
+    ct: MgCiphertext,
+    baby_steps: Sequence[int],
+    giant_steps: Sequence[int],
+    rescale_levels: int = 0,
+    merge_next: bool = False,
+) -> MgCiphertext:
+    """Cerium's BsgsMultiplyAccumulate (compiler.cc:3001-3060).
+
+    The nonzero baby steps are hoisted broadcast rotations (one AllGather); every giant
+    step multiplies the baby steps by their plaintexts and adds them (local); the
+    nonzero giant steps are one aggregation key switch with ``rescale_levels`` fused,
+    ending in one ReduceScatter. ``merge_next`` applies the AllReduce merge for a
+    result that feeds the next BSGS directly.
+    """
+    rots = [b for b in baby_steps if b != 0]
+    giants = [g for g in giant_steps if g != 0]
+    nb = len(baby_steps)
+    with tr.scope("bsgs"):
+        babies = bcast_ks(tr, ct, rotations=len(rots)) if rots else []
+        deps = {
+            r: tuple(ct.deps(r)) + tuple(i for b in babies for i in b.deps(r))
+            for r in range(ct.P)
+        }
+        acc = MgCiphertext(ct.level, ct.group, deps)
+        layout = tr.layout(ct.level, ct.P)
+        a = tr.arch
+        ready = {}
+        for r, g in enumerate(ct.group):
+            n = len(layout.limbs_of(r))
+
+            def fn(n=n):
+                for _ in range(2):
+                    for _ in range(nb):
+                        poly.mult(tr.ctx(n), a)
+                    for _ in range(nb - 1):
+                        poly.add(tr.ctx(n), a)
+
+            d = acc.deps(r)
+            for _ in giant_steps:
+                d = (
+                    tr.compute(
+                        g,
+                        "pt_mac",
+                        n,
+                        ("pt_mac", n, nb),
+                        fn,
+                        rd=nb * 3 * n,
+                        wr=2 * n,
+                        deps=d,
+                    ),
+                )
+            ready[r] = d
+        acc = MgCiphertext(ct.level, ct.group, ready)
+        if not giants:
+            raise ValueError("bsgs needs at least one nonzero giant step")
+        return agg_ks(
+            tr, acc, len(giants), rescale_levels=rescale_levels, merge_ct1=merge_next
+        )
+
+
+def receive(tr: Trace, ct: MgCiphertext, groups) -> List[MgCiphertext]:
+    """Move ``ct`` from its group to each sub-group (Cerium ReceiveInstruction, a Drm,
+    i.e. one AllGather of ct0 + ct1 over the source group; compiler_partition.cc:63-95,
+    kernel_instruction.h:2031-2041). Sub-groups equal to the source need nothing."""
+    groups = [tuple(g) for g in groups]
+    if all(g == ct.group for g in groups) or ct.P == 1:
+        return [
+            MgCiphertext(ct.level, g, {r: ct.deps(0) for r in range(len(g))})
+            if ct.P == 1
+            else MgCiphertext(ct.level, g, dict(ct.ready))
+            for g in groups
+        ]
+    layout = tr.layout(ct.level, ct.P)
+    done = tr.comm(
+        Collective.ALLGATHER,
+        ct.group,
+        [layout.rank_limbs()] * 2,
+        Origin.CROSS_PARTITION,
+        deps=[i for r in range(ct.P) for i in ct.deps(r)],
+    )
+    return [MgCiphertext(ct.level, g, {r: done for r in range(len(g))}) for g in groups]
+
+
+def reduce(
+    tr: Trace, cts: Sequence[MgCiphertext], group, merge_ct1: bool = False
+) -> MgCiphertext:
+    """Sum sub-group ciphertexts into ``group`` (Cerium reduce:
+    AggregateScatterInstruction3, a ReduceScatter of ct0 and of ct1 over the
+    destination group; compiler_partition.cc:157-264). With ``merge_ct1`` ct1 takes
+    an AllReduce instead (compiler_fusion.cc:439-620, the Agg3 -> Ard3 case)."""
+    group = tuple(group)
+    level = cts[0].level
+    if any(c.level != level for c in cts):
+        raise ValueError("reduce needs equal levels")
+    if len(group) == 1 or all(c.group == group for c in cts):
+        acc = cts[0]
+        for c in cts[1:]:
+            acc = combine(tr, acc, c)
+        return acc
+    layout = tr.layout(level, len(group))
+    deps = [i for c in cts for r in range(c.P) for i in c.deps(r)]
+    if merge_ct1:
+        full = tuple(range(level))
+        done = tr.comm(
+            Collective.REDUCESCATTER,
+            group,
+            [layout.rank_limbs()],
+            Origin.CROSS_PARTITION,
+            deps=deps,
+        )
+        done += tr.comm(
+            Collective.ALLREDUCE,
+            group,
+            [[full] * len(group)],
+            Origin.CROSS_PARTITION,
+            deps=deps,
+        )
+    else:
+        done = tr.comm(
+            Collective.REDUCESCATTER,
+            group,
+            [layout.rank_limbs()] * 2,
+            Origin.CROSS_PARTITION,
+            deps=deps,
+        )
+    return MgCiphertext(
+        level, group, {r: done for r in range(len(group))}, ct1_full=merge_ct1
+    )

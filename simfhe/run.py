@@ -10,7 +10,7 @@ names a file in configs/ (``configs/baseline_<name>.yaml``) whose keys come firs
 Order of precedence: defaults < baseline < the file < --set overrides < sweep point.
 
 workload:
-  type: keyswitch | rescale | modraise | mixed     (bootstrap comes with A6)
+  type: keyswitch | rescale | modraise | mixed | bootstrap
   ...                                             builder parameters
 system:
   gpus: 8                                         P
@@ -45,7 +45,7 @@ from simfhe.netsim.scheduler import ScheduleConfig, schedule
 from simfhe.netsim.security import SecurityConfig
 from simfhe.netsim.topology import fabric
 from simfhe.obs import export, metrics
-from simfhe.workloads import keyswitch_mg
+from simfhe.workloads import bootstrap_cerium, keyswitch_mg
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "configs"
 
@@ -54,6 +54,7 @@ WORKLOADS = {
     "rescale": keyswitch_mg.rescale_op,
     "modraise": keyswitch_mg.modraise_op,
     "mixed": keyswitch_mg.mixed,
+    "bootstrap": bootstrap_cerium.bootstrap,
 }
 
 DEFAULTS = {

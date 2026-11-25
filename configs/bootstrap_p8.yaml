@@ -1,0 +1,5 @@
+# One Cerium bootstrap on 8 x B200, Cerium as implemented.
+#   python -m simfhe.run configs/bootstrap_p8.yaml
+baseline: cerium_as_implemented
+workload: {type: bootstrap, allreduce_merge: true}
+run: {out: data/bootstrap_p8}

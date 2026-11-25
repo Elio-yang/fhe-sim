@@ -4,6 +4,59 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-24 20:20  A6  Cerium bootstrap builder  [done]
+- Implemented:
+  - `simfhe/workloads/bootstrap_cerium.py` replays Cerium's
+    benchmarks/bootstrap_32K/bootstrap.py, with file:line references:
+    - ModRaise 2 -> 51;
+    - CTS: 4 BSGS stages with rescaleLevels = 2, using the multi-GPU step lists (the
+      single-GPU lists differ and are used at P = 1);
+    - EvalMod: conjugation, degree-30 Chebyshev (multi-GPU version) and 3 double
+      angles, on 2 streams of P/2 GPUs;
+    - STC: 3 stages with rescaleLevels = 1;
+    - final level 18 at every P.
+  - New lowering functions:
+    - local operations: `elementwise`, `combine`, `tensor`, `modswitch`, `relinearize`;
+    - `bsgs`: Cerium's BsgsMultiplyAccumulate, with hoisted broadcast baby steps,
+      plaintext multiply-accumulate per giant step, and one aggregation key switch
+      with the rescale fused;
+    - `receive` (AllGather into sub-groups) and `reduce` (ReduceScatter back to the
+      full group).
+  - `agg_ks` changes:
+    - `rescale_levels`: the dropped limbs become extension limbs of the ModDown, as in
+      Cerium's terms.h;
+    - `merge_ct1`: Cerium's AllReduce rewrite, i.e. a ReduceScatter of ct0 plus an
+      AllReduce of ct1, after which the next broadcast key switch runs the INTT over
+      all limbs and skips its AllGather.
+  - Knobs: `evalmod_streams` (1 or 2) and `allreduce_merge` (default on, as in
+    Cerium's bootstrap).
+  - Workload type `bootstrap` in the runner; example config configs/bootstrap_p8.yaml.
+- Files:
+  - simfhe/workloads/bootstrap_cerium.py, simfhe/multigpu/lowering.py, simfhe/run.py
+  - configs/bootstrap_p8.yaml
+  - tests/test_bootstrap_cerium.py
+- Tests: pytest: 185 passed, 1 skipped.
+  - Collective counts per bootstrap at P = 8, without the merge: 1 ModRaise AG, 31
+    bcast AGs, 7 agg RSs, 28 rescale AGs, 1 sub-group AG and 1 sub-group RS.
+  - With the merge: 6 AllReduces replace 6 AGs.
+  - At P = 2 the streams are single GPUs, so EvalMod has no collectives.
+  - The PLAN 7.6 invariants hold on the bootstrap at every P.
+- Experiments: none yet. Uncalibrated sample under Cerium as implemented: 18.48 /
+  11.26 / 8.18 / 6.82 ms at P = 1 / 2 / 4 / 8.
+  - Compute events per GPU: 673 (P = 1), 529, 527 and 521, against Cerium's 472 fused
+    kernels.
+  - GPU 0 runs 55.7 G modular ops (P = 1) and 14.5 G (P = 8).
+- Report-ready: no (E3 calibration and figures in A7)
+- Commit: A5 fixes were 52f56bd; this entry's hash goes in the next entry.
+- Open issues / next:
+  - Cerium's rewrite requires a single-destination ReduceScatter; whether the
+    two-polynomial key-switch ReduceScatter qualifies in Cerium is not verified, so
+    the merge is a knob.
+  - The bootstrap is a dependency chain on each GPU, so comm is never hidden by
+    compute (hidden fraction 0). Overlap comes only from the two EvalMod streams on
+    disjoint GPUs.
+  - Next step: A7 (E1, E2, E3, E5, E6 figures).
+
 ## 2026-11-24 19:50  A5 fixes  Staging sizes, switch policy, zero_copy  [done]
 - Implemented (A5 review fixes):
   - Staging copy sizes follow what Cerium copies: real limbs only, per rank, with the
@@ -30,7 +83,7 @@ first.
 - Files:
   - simfhe/netsim/{analytic,scheduler,topology}.py, simfhe/obs/{metrics,sweep}.py
   - tests/test_obs_invariants.py, tests/test_run.py
-- Tests: pytest: 172 passed, 1 skipped.
+- Tests: pytest: 170 passed, 1 skipped.
 - Report-ready: no
 - Commit: A5 was d1bf749; this entry's hash goes in the next entry.
 - Open issues / next: A6 (bootstrap builder).
