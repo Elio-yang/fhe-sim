@@ -1,6 +1,6 @@
 {
   "experiment": "e10_switch_whatifs",
-  "git": "892948589934390edf4c782752cd23c093236da0",
+  "git": "d3ca5b8bb133b5c3ecb3fcfb3fb11b1c3a688f68",
   "calibration": {
     "gpu_preset": "<gpu>_cerium",
     "kernel_fixed_us": 4.274,

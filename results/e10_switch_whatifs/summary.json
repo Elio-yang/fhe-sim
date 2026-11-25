@@ -1,6 +1,7 @@
 {
   "experiment": "e10_switch_whatifs",
   "alpha_beta F1-F4 ": 0.9922119029702386,
+  "alpha_beta agg KS: RS(L+K) + AG(K), no switch ": 0.9977201144208234,
   "alpha_beta F8 bound: BConv kernels ": 0.63210541204224,
   "alpha_beta F8 bound: + key mult ": 0.49383827396784336,
   "alpha_beta F5 1x": 1.1246896411955445,
@@ -19,6 +20,7 @@
   "alpha_beta F5 + F6 + F7 10x": 0.908041782902256,
   "alpha_beta F5 + F6 + F7 free": 0.908041782902256,
   "nccl F1-F4 ": 0.9936180744255311,
+  "nccl agg KS: RS(L+K) + AG(K), no switch ": 1.0233768522713886,
   "nccl F8 bound: BConv kernels ": 0.6888973208984633,
   "nccl F8 bound: + key mult ": 0.5719744889388226,
   "nccl F5 1x": 1.3056317382044966,
