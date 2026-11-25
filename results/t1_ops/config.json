@@ -1,0 +1,20 @@
+{
+  "experiment": "t1_ops_table",
+  "git": "aae98c0381a8e9ef670f72d69c758855f4b47f24",
+  "calibration": {
+    "gpu_preset": "<gpu>_cerium",
+    "kernel_fixed_us": 4.274,
+    "scale": 1.560775155506923,
+    "fit_on_ms": {
+      "1": 14.5,
+      "8": 7.5
+    }
+  },
+  "command": "python -m experiments.t1_ops_table",
+  "baseline": "cerium_as_implemented",
+  "level": 51,
+  "P": [
+    1,
+    8
+  ]
+}
