@@ -4,7 +4,33 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
-## 2026-11-24 20:20  A6  Cerium bootstrap builder  [done]
+## 2026-11-24 20:10  A6 fix  AllReduce merge as implemented; BConv metadata  [done]
+- Implemented (A6 review):
+  - `workload.allreduce_merge` is now off | cross_partition | all.
+    - Default cross_partition: Cerium as implemented, with exactly 1 AllReduce per
+      bootstrap, at the EvalMod exit. The rewrite runs before splitting
+      (compiler_fusion.cc:622-649) and skips Ags with 2 destinations (:508, :568).
+      The agg-KS Ags has 2 (compiler.cc:2757-2762), while the cross-partition reduce
+      emits one Ags3 per polynomial (compiler_partition.cc:208-218).
+    - "all" is the what-if with 6 AllReduces.
+    - Counts at P = 8 are pinned for both.
+  - `ComputeEvent.meta`: mod_up and mod_down record their basis conversions
+    ([in_limbs, out_limbs] each) and their NTT / INTT limbs, so a later pass can move
+    BConv into the switch.
+  - `GpuModel.small_kernel_k`: sensitivity knob, efficiency = limbs / (limbs + k),
+    off by default.
+  - `run.build` accepts `gpu: {preset: <name>, ...}` as documented (this was a bug).
+  - Fixed the A6 entry: 186 tests, timestamp 19:52.
+- Files:
+  - simfhe/workloads/bootstrap_cerium.py, simfhe/multigpu/{lowering,events,gpu_model}.py
+  - simfhe/run.py, experiments/common.py, configs/bootstrap_p8.yaml
+  - tests/test_bootstrap_cerium.py, tests/test_run.py, tests/test_obs_invariants.py
+- Tests: pytest: 190 passed, 1 skipped.
+- Report-ready: no
+- Commit: A6 was 3299775; this entry's hash goes in the next entry.
+- Open issues / next: A7.
+
+## 2026-11-24 19:52  A6  Cerium bootstrap builder  [done]
 - Implemented:
   - `simfhe/workloads/bootstrap_cerium.py` replays Cerium's
     benchmarks/bootstrap_32K/bootstrap.py, with file:line references:
@@ -35,7 +61,7 @@ first.
   - simfhe/workloads/bootstrap_cerium.py, simfhe/multigpu/lowering.py, simfhe/run.py
   - configs/bootstrap_p8.yaml
   - tests/test_bootstrap_cerium.py
-- Tests: pytest: 185 passed, 1 skipped.
+- Tests: pytest: 186 passed, 1 skipped.
   - Collective counts per bootstrap at P = 8, without the merge: 1 ModRaise AG, 31
     bcast AGs, 7 agg RSs, 28 rescale AGs, 1 sub-group AG and 1 sub-group RS.
   - With the merge: 6 AllReduces replace 6 AGs.

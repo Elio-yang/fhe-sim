@@ -44,7 +44,7 @@ def test_collective_counts_p8_without_merge():
     # angles = 12 broadcast key switches, and 1 + 9 + 3 = 13 double rescales.
     # CTS 4 and STC 3 BSGS stages: 1 hoisted AllGather + 1 ReduceScatter each.
     # Plus ModRaise, the CTS and STC rescales, and the sub-group entry and exit.
-    tr, _ = build(8, allreduce_merge=False)
+    tr, _ = build(8, allreduce_merge="off")
     assert counts(tr) == {
         ("allgather", "modraise"): 1,
         ("allgather", "bcast_ks"): len(CTS_MULTI) + len(STC) + 2 * 12,
@@ -58,10 +58,22 @@ def test_collective_counts_p8_without_merge():
     assert groups == {(0, 1, 2, 3), (4, 5, 6, 7)}
 
 
-def test_allreduce_merge_p8():
-    # Merge where a ReduceScatter feeds the next BSGS: CTS 1->2->3->4 (3), the
-    # EvalMod exit (1) and STC 1->2->3 (2). Each removes that stage's AllGather.
-    tr, _ = build(8, allreduce_merge=True)
+def test_allreduce_merge_as_implemented_p8():
+    # Cerium as implemented: the rewrite skips Ags with 2 destinations
+    # (compiler_fusion.cc:508, :568), which the agg KS emits (compiler.cc:2757-2762);
+    # only the per-polynomial cross-partition reduce (compiler_partition.cc:208-218)
+    # is rewritten. So 1 AllReduce, at the EvalMod exit, replacing STC.1's AllGather.
+    tr, _ = build(8)
+    c = counts(tr)
+    assert c[("allreduce", "cross_partition")] == 1
+    assert ("allreduce", "agg_ks") not in c
+    assert c[("allgather", "bcast_ks")] == len(CTS_MULTI) + len(STC) - 1 + 2 * 12
+
+
+def test_allreduce_merge_all_p8():
+    # What-if "all": also CTS 1->2->3->4 (3) and STC 1->2->3 (2): 6 AllReduces,
+    # each removing that stage's AllGather.
+    tr, _ = build(8, allreduce_merge="all")
     c = counts(tr)
     assert c[("allreduce", "agg_ks")] == 5 and c[("allreduce", "cross_partition")] == 1
     assert c[("allgather", "bcast_ks")] == 1 + 2 * 12
@@ -73,14 +85,14 @@ def test_allreduce_merge_p8():
 def test_two_gpus_streams_are_single_gpu():
     # P = 2: CeriumStream(max(1, P // 2), 2) gives one GPU per stream, so EvalMod has
     # no collectives inside the streams.
-    tr, _ = build(2, allreduce_merge=False)
+    tr, _ = build(2, allreduce_merge="off")
     inside = [e for e in tr.comm_events if e.scope.startswith("EvalMod/stream")]
     assert inside == []
 
 
 def test_single_stream_option():
     # evalmod_streams = 1: both stream computations on all GPUs, no sub-group moves.
-    tr, _ = build(8, evalmod_streams=1, allreduce_merge=False)
+    tr, _ = build(8, evalmod_streams=1, allreduce_merge="off")
     c = counts(tr)
     assert ("allgather", "cross_partition") not in c
     assert {e.group for e in tr.comm_events} == {tuple(range(8))}

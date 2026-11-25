@@ -229,3 +229,12 @@ def test_hypothetical_gpu_count_is_flagged():
     res = schedule(mixed_trace(16))
     assert any("hypothetical: 16 GPUs" in w for w in metrics.summary(res)["warnings"])
     assert not metrics.summary(schedule(mixed_trace(8)))["warnings"]
+
+
+def test_small_kernel_efficiency_knob():
+    # Sensitivity knob: efficiency = limbs / (limbs + k); off by default.
+    tr = mixed_trace(8)
+    e = next(e for e in tr.compute_events if e.kind == "mod_up")
+    base = GpuModel(kernel_launch_us=0.0)
+    slow = GpuModel(kernel_launch_us=0.0, small_kernel_k=e.limbs)
+    assert slow.kernel_time_us(e) == pytest.approx(2 * base.kernel_time_us(e))

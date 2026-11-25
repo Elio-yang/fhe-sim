@@ -136,3 +136,9 @@ def test_force_policy_can_be_slower(tmp_path):
     # rates slower than ring there (review of A5).
     rows = _ladder(tmp_path, "force", "force")
     assert float(rows[1]["makespan_us"]) > float(rows[0]["makespan_us"])
+
+
+def test_gpu_preset_dict():
+    cfg = run.load_config(None, ["system.gpu={preset: h100, ops_eff: 0.5}"])
+    _, _, gpu, _ = run.build(cfg)
+    assert gpu.name == "h100" and gpu.ops_eff == 0.5

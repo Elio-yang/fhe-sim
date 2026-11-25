@@ -33,6 +33,9 @@ class GpuModel:
     kernel_launch_us: float = 0.5  # with CUDA graphs; see the module docstring
     launch_per: str = "event"  # "event" (fused group) or "kernel" (every sub-kernel)
     comm_sm_fraction: float = 0.0  # SMs taken by NCCL kernels (reserved; not used yet)
+    # Sensitivity knob, not a fit: small kernels underuse the GPU. With k > 0 a kernel
+    # over `limbs` limbs runs at efficiency limbs / (limbs + k). Default 0 (off).
+    small_kernel_k: float = 0.0
 
     def __post_init__(self):
         if self.launch_per not in ("event", "kernel"):
@@ -45,8 +48,11 @@ class GpuModel:
         """Duration of ComputeEvent ``ev`` (all ``ev.count`` repeats), in us."""
         mem_us = ev.dram_bytes / (1e3 * self.hbm_bw_GBps * self.hbm_bw_eff)
         ops_us = (ev.mults + ev.adds) / (self.mod_ops_per_s * self.ops_eff) * 1e6
+        eff = 1.0
+        if self.small_kernel_k > 0 and ev.limbs > 0:
+            eff = ev.limbs / (ev.limbs + self.small_kernel_k)
         return ev.count * (
-            self.launches(ev) * self.kernel_launch_us + max(mem_us, ops_us)
+            self.launches(ev) * self.kernel_launch_us + max(mem_us, ops_us) / eff
         )
 
     def bound(self, ev) -> str:

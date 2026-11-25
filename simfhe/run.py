@@ -145,7 +145,11 @@ def build(cfg: dict):
         raise ValueError("only fidelity L1 is implemented")
     cp = CeriumParams(P=int(sysc["gpus"]), **sysc.get("cerium", {}))
     g = sysc.get("gpu", "b200")
-    gpu = gpu_model(g) if isinstance(g, str) else gpu_model(**g)
+    if isinstance(g, str):
+        gpu = gpu_model(g)
+    else:
+        g = dict(g)
+        gpu = gpu_model(g.pop("preset", "b200"), **g)
     ca = sysc.get("collective_algorithm", {})
     net = NetConfig(
         fabric=fabric(sysc.get("topology", "b200x8"), **sysc.get("fabric", {})),

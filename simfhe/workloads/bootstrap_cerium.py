@@ -18,11 +18,21 @@ Simplifications (our assumptions):
   plaintexts, and the zero giant step's ct1 sum is folded into the Pmu.
 - ``evalmod_streams = 1`` (a what-if, the "single stream" baseline) runs both stream
   computations one after the other on the full group, with no sub-group traffic.
-- ``allreduce_merge`` applies Cerium's AllReduce rewrite wherever a ReduceScatter
-  result feeds the next BSGS stage's broadcast key switch: between CTS stages, at
-  the EvalMod exit, and between STC stages. Cerium turns it on for bootstrap
-  (CERIUM_CROSS_CHIP_OPTIMIZE=1, :367).
+- ``allreduce_merge`` selects where Cerium's AllReduce rewrite applies (Cerium turns
+  the pass on for bootstrap, CERIUM_CROSS_CHIP_OPTIMIZE=1, :367):
+  - "cross_partition" (default; Cerium as implemented): only at the EvalMod exit.
+    The pass runs first in finish() (compiler_fusion.cc:622-626, before horizontal
+    fusion and splitting at :632-649) and skips any Ags with more than one
+    destination (:508, :568). The aggregation key switch emits ONE Ags with two
+    operand pairs (compiler.cc:2757-2762), so it is never rewritten; the
+    cross-partition reduce emits one Ags3 per polynomial
+    (compiler_partition.cc:208-218), and its ct1 qualifies.
+  - "all" (what-if): also between CTS stages and between STC stages, as if the
+    key-switch Ags were split per polynomial.
+  - "off": no AllReduce.
 """
+
+MERGE_MODES = ("off", "cross_partition", "all")
 
 from simfhe.multigpu.lowering import (
     ROTATION,
@@ -158,7 +168,9 @@ def evalmod(tr, x, streams=2, merge_next=False):
         return reduce(tr, zs, x.group, merge_ct1=merge_next and streams == 2 and P > 1)
 
 
-def bootstrap(tr, evalmod_streams=None, allreduce_merge=True, refresh_level=None):
+def bootstrap(
+    tr, evalmod_streams=None, allreduce_merge="cross_partition", refresh_level=None
+):
     """One Cerium bootstrap on all of the trace's GPUs; returns the output ciphertext.
 
     Phases are scoped ModRaise, CTS (CTS.1-4), EvalMod (receive, stream0/1, reduce)
@@ -169,7 +181,12 @@ def bootstrap(tr, evalmod_streams=None, allreduce_merge=True, refresh_level=None
     streams = cp.evalmod_streams if evalmod_streams is None else evalmod_streams
     refresh = REFRESH_LEVEL if refresh_level is None else refresh_level
     top = refresh + MODRAISE_EXTRA
-    merge = bool(allreduce_merge) and P > 1
+    if allreduce_merge is True or allreduce_merge is False:  # legacy booleans
+        allreduce_merge = "all" if allreduce_merge else "off"
+    if allreduce_merge not in MERGE_MODES:
+        raise ValueError(f"allreduce_merge must be one of {MERGE_MODES}")
+    merge_ks = allreduce_merge == "all" and P > 1
+    merge_exit = allreduce_merge in ("cross_partition", "all") and P > 1
 
     ct = tr.ciphertext(INPUT_LEVEL)
     with tr.scope("ModRaise"):
@@ -180,14 +197,14 @@ def bootstrap(tr, evalmod_streams=None, allreduce_merge=True, refresh_level=None
         for k, (bs, gs) in enumerate(stages):
             with tr.scope(f"CTS.{k + 1}"):
                 last = k == len(stages) - 1
-                ct = bsgs(tr, ct, bs, gs, CTS_RESCALE_LEVELS, merge and not last)
+                ct = bsgs(tr, ct, bs, gs, CTS_RESCALE_LEVELS, merge_ks and not last)
         ct = rescale(tr, ct, drop=1)
     with tr.scope("EvalMod"):
-        z = evalmod(tr, ct, streams, merge_next=merge)
+        z = evalmod(tr, ct, streams, merge_next=merge_exit)
     with tr.scope("STC"):
         for k, (bs, gs) in enumerate(STC):
             with tr.scope(f"STC.{k + 1}"):
                 last = k == len(STC) - 1
-                z = bsgs(tr, z, bs, gs, STC_RESCALE_LEVELS, merge and not last)
+                z = bsgs(tr, z, bs, gs, STC_RESCALE_LEVELS, merge_ks and not last)
         z = rescale(tr, z, drop=1)
     return z

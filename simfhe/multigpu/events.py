@@ -18,7 +18,7 @@ first within each polynomial's section of the chunk, padding after, as in Cerium
 
 import csv
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Optional, Sequence, Tuple
 
@@ -67,6 +67,9 @@ class ComputeEvent:
     scope: str = ""  # hierarchical label, e.g. "bootstrap/CTS.2/agg_ks"
     count: int = 1  # identical repeats represented by this one event
     kernels: int = 1  # GPU kernel launches this event stands for (launch overhead)
+    # Structured detail for later passes, e.g. the basis conversions inside a ModUp
+    # or ModDown: {"bconv": [[in_limbs, out_limbs], ...], "op": "bcast_ks"}.
+    meta: dict = field(default_factory=dict)
 
     def to_dict(self):
         d = dict(self.__dict__)

@@ -157,6 +157,7 @@ class Trace:
         key_rd: int = 0,
         deps: Sequence[int] = (),
         kernels: int = 1,
+        meta: Optional[dict] = None,
     ) -> int:
         """Append one ComputeEvent; ``fn`` calls the SimFHE primitives it costs.
 
@@ -177,6 +178,7 @@ class Trace:
             deps=tuple(deps),
             scope=self.scope_path,
             kernels=kernels,
+            meta=dict(meta or {}),
         )
         self.events.append(ev)
         return ev.id
@@ -247,6 +249,11 @@ def _mod_down(tr: Trace, gpu, ext_limbs: int, out_limbs: int, polys: int, deps):
         wr=polys * out_limbs,
         deps=deps,
         kernels=3,
+        meta={
+            "bconv": [[ext_limbs, out_limbs]] * polys,
+            "intt_limbs": polys * ext_limbs,
+            "ntt_limbs": polys * out_limbs,
+        },
     )
 
 
@@ -366,6 +373,10 @@ def _mod_up(tr: Trace, gpu, digit_sizes, target_sizes, rd: int, deps):
         wr=sum(target_sizes),
         deps=deps,
         kernels=2,
+        meta={
+            "bconv": [[d, t] for d, t in zip(digit_sizes, target_sizes)],
+            "ntt_limbs": sum(target_sizes),
+        },
     )
 
 
