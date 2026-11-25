@@ -1,0 +1,16 @@
+description: >
+  Branch p4-switch (research prototype): as baseline_p4_rmt, plus modular MAC units
+  next to the P4 pipeline ("P4 + extern": FPGA / Trio / SmartNIC-like) at
+  mac_rate_per_s, so F5 (BConv in the switch) is available. The rate here is 10
+  B200-equivalents (one = 3.2e12 MACs/s on the C0-calibrated B200).
+system:
+  gpus: 8
+  gpu: b200_cerium
+  topology: b200x8
+  collective_algorithm: {allgather: nccl_like, reducescatter: nccl_like, allreduce: nccl_like}
+  switch: {F1: true, F2: true, F3: false, F4: true, F5: true, F7: true, policy: available}
+  p4: {enabled: true, where: scaleup, call_latency_us: 3.0, payload_bytes: 256,
+       header_bytes: 64, mtu_bytes: 4096, agg_rate_fraction: 1.0, modadd_passes: 2,
+       reg_bytes: 16777216, skew_us: 0.0, mac_rate_per_s: 3.2e+13}
+  net: {latency_model: nccl, protocol: simple}
+  schedule: {serialize_collectives: true, staging_copies: true}

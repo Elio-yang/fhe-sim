@@ -33,6 +33,7 @@ run:
 
 import argparse
 import copy
+import warnings
 from dataclasses import replace
 from pathlib import Path
 
@@ -43,6 +44,7 @@ from simfhe.multigpu.events import write_jsonl
 from simfhe.multigpu.gpu_model import gpu_model
 from simfhe.multigpu.lowering import Trace
 from simfhe.netsim.analytic import NetConfig, SwitchFeatures
+from simfhe.netsim.p4 import P4Switch
 from simfhe.netsim.scheduler import ScheduleConfig, schedule
 from simfhe.netsim.security import SecurityConfig
 from simfhe.netsim.switch_compute import SwitchCompute
@@ -176,6 +178,7 @@ def build(cfg: dict):
         security=SecurityConfig(**sysc.get("security", {})),
         switch=SwitchFeatures(**sysc.get("switch", {})),
         switch_compute=SwitchCompute(**sysc.get("switch_compute", {})),
+        p4=P4Switch(**sysc.get("p4", {})),
         **{k: ca[k] for k in ("allgather", "reducescatter", "allreduce") if k in ca},
         **sysc.get("net", {}),
     )
@@ -185,6 +188,14 @@ def build(cfg: dict):
     # F5 needs the switch to see plaintext residues: like F1-F4 it is off under
     # confidential computing unless NVLS stays on or FHE flows are exempt (the
     # scheduler then records a warning).
+    if net.p4.scaleup and not net.p4.extern and (net.switch.F5 or net.switch.F6):
+        # A2: pure RMT has no modular multiplier: F5 / F6 fall back to the GPUs
+        warnings.warn(
+            "P4-RMT switch has no modular multiplier: F5 / F6 fall back to the GPUs "
+            "(set system.p4.mac_rate_per_s for the P4 + extern variant)",
+            stacklevel=2,
+        )
+        net = replace(net, switch=replace(net.switch, F5=False, F6=False))
     if net.security.switch_features_available():
         sw = net.switch
         cp = replace(

@@ -88,12 +88,19 @@ def time_switch_op(ev, net, sc: SwitchCompute) -> SwitchOpTiming:
     from simfhe.netsim.analytic import switch_step
 
     lat, bw = switch_step(net, len(ev.group))
-    lat *= sc.step_latency_scale
+    p4 = net.p4
+    if not p4.scaleup:  # a P4 call has its own latency (p4.call_latency_us)
+        lat *= sc.step_latency_scale
     up = [n * ev.limb_bytes for n in ev.up_limbs]
     down = [n * ev.limb_bytes for n in ev.down_limbs]
     t_up = max(up) / (1e3 * bw)
     t_down = max(down) / (1e3 * bw)
-    t_comp = ev.macs / (sc.mac_rate_per_s / sc.lanes) * 1e6
+    if p4.scaleup and ev.kind == "accumulate" and not p4.extern:
+        t_comp = 0.0  # F7's adds run in the P4 pipeline at the aggregation rate
+    elif p4.scaleup and p4.extern:
+        t_comp = ev.macs / (p4.mac_rate_per_s / sc.lanes) * 1e6
+    else:
+        t_comp = ev.macs / (sc.mac_rate_per_s / sc.lanes) * 1e6
     fixed = lat + sc.op_latency_us
     if sc.streaming:
         t = fixed + max(t_up, t_comp, t_down)

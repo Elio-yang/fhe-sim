@@ -190,12 +190,63 @@ def topo_time(
         la, b, k, nc = cost
         lat, bw, nsteps, nccl = lat + la, bw + b, nsteps + k, nccl + nc
 
+    p4 = getattr(net, "p4", None)
+    p4_stages = 0
+
+    def p4_cost(i, dim, up, down, reduce):
+        """One P4 in-network call on dimension i (p4.py): the scale-out ToR (i >= 1,
+        SHARP-like, + the NIC hop) or the scale-up switch (i = 0); None if P4 is
+        not on that dimension."""
+        if p4 is None or dim.kind != SWITCH or len(dims) < 2:
+            return None
+        if not (p4.scaleout if i >= 1 else p4.scaleup):
+            return None
+        bw = p4.agg_GBps(dim.bw_GBps) if reduce else p4.multicast_GBps(dim.bw_GBps)
+        la = p4.call_latency_us + (dim.latency_us if i >= 1 else 0.0)
+        return (la, max(up, down) / (1e3 * bw), 1, la)
+
+    def ring_cost(i, dim, stage, buf):
+        return _flat_cost([dim], _steps_on([dim], "ring", stage, buf), sw, hw, base=i)
+
+    def total(c):  # the stage time under the run's latency model
+        return (c[3] if model == "nccl" else c[0]) + c[1]
+
+    def stage(ring, p4c):
+        """The faster of the ring stage and the P4 call (a P4 runtime offers both;
+        for reductions over few servers the ring sends fewer bytes)."""
+        nonlocal p4_stages
+        if p4c is not None and total(p4c) < total(ring):
+            p4_stages += 1
+            add(p4c)
+        else:
+            add(ring)
+
     if alg == "hierarchical":
+        top = len(dims) - 1
+        # AllReduce: the top dimension's ReduceScatter + AllGather may run as one
+        # in-network AllReduce on the shard (SHARP-like: up and down once)
+        merge = None
+        if coll == Collective.ALLREDUCE and len(dims) > 1:
+            shard = S / math.prod(d.size for d in dims[:top])
+            two = [
+                ring_cost(top, dims[top], c, shard)
+                for c in (Collective.REDUCESCATTER, Collective.ALLGATHER)
+            ]
+            ring = tuple(x + y for x, y in zip(two[0], two[1]))
+            p4c = p4_cost(top, dims[top], shard, shard, True)
+            if p4c is not None and total(p4c) < total(ring):
+                merge = p4c
         if coll in (Collective.REDUCESCATTER, Collective.ALLREDUCE):
             buf = S
             for i, dim in enumerate(dims):  # fast dimension first, full buffer
-                rs = _steps_on([dim], "ring", Collective.REDUCESCATTER, buf)
-                add(_flat_cost([dim], rs, sw, hw, base=i))
+                if merge is not None and i == top:
+                    p4_stages += 1
+                    add(merge)
+                    break
+                stage(
+                    ring_cost(i, dim, Collective.REDUCESCATTER, buf),
+                    p4_cost(i, dim, buf, buf / dim.size, True),
+                )
                 buf /= dim.size
         if coll in (Collective.ALLGATHER, Collective.ALLREDUCE):
             # mirror of the ReduceScatter: slow dimension first on the small chunk
@@ -203,12 +254,17 @@ def topo_time(
             for i in reversed(range(len(dims))):
                 dim = dims[i]
                 buf *= dim.size
-                ag = _steps_on([dim], "ring", Collective.ALLGATHER, buf)
-                add(_flat_cost([dim], ag, sw, hw, base=i))
+                if merge is not None and i == top:
+                    continue
+                stage(
+                    ring_cost(i, dim, Collective.ALLGATHER, buf),
+                    p4_cost(i, dim, buf / dim.size, buf, False),
+                )
     else:
         add(_flat_cost(dims, _steps_on(dims, alg, coll, S), sw, hw))
     if model == "nccl":
-        lat = NCCL_BASE[key] + nccl
-    else:
+        # NCCL's base latency once, unless every stage is a P4 call
+        lat = (NCCL_BASE[key] if p4_stages < nsteps else 0.0) + nccl
+    elif p4_stages < nsteps:
         lat += net.collective_sync_us
     return lat, bw, nsteps

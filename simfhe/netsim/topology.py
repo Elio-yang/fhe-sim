@@ -177,6 +177,17 @@ PRESETS.update(
             max_gpus=16,
             dims=(Dim(SWITCH, 8, _NV, 1.0), Dim(SWITCH, 2, 50.0, 5.0)),
         ),
+        # What-ifs (branch p4-switch): 4 and 8 such servers, for the scale-out trend.
+        "b200x32": Fabric(
+            name="b200x32",
+            max_gpus=32,
+            dims=(Dim(SWITCH, 8, _NV, 1.0), Dim(SWITCH, 4, 50.0, 5.0)),
+        ),
+        "b200x64": Fabric(
+            name="b200x64",
+            max_gpus=64,
+            dims=(Dim(SWITCH, 8, _NV, 1.0), Dim(SWITCH, 8, 50.0, 5.0)),
+        ),
         # What-if: one larger NVLink domain (a single switch: the Milestone A model).
         "nvl16": Fabric(name="nvl16", max_gpus=16),
         "nvl32": Fabric(name="nvl32", max_gpus=32),

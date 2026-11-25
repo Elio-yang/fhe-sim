@@ -31,6 +31,7 @@ from typing import Dict, List, Optional, Tuple
 from simfhe.multigpu.cerium_params import CeriumParams
 from simfhe.multigpu.events import Collective, CommEvent
 from simfhe.netsim.collectives import SUPPORTED, Algorithm, Volume, volume
+from simfhe.netsim.p4 import P4Switch
 from simfhe.netsim.security import SecurityConfig
 from simfhe.netsim.switch_compute import SwitchCompute
 from simfhe.netsim.topo_time import topo_time
@@ -103,6 +104,8 @@ class NetConfig:
     security: SecurityConfig = field(default_factory=SecurityConfig)
     switch: SwitchFeatures = field(default_factory=SwitchFeatures)
     switch_compute: SwitchCompute = field(default_factory=SwitchCompute)
+    # branch p4-switch: a P4-programmable switch (simfhe/netsim/p4.py); off by default
+    p4: P4Switch = field(default_factory=P4Switch)
     latency_model: str = NCCL
     protocol: str = "simple"
     # Algorithm used when no switch feature applies (or one falls back): ring,
@@ -230,15 +233,18 @@ SWITCH_ALGS = (Algorithm.SWITCH_MULTICAST, Algorithm.SWITCH_REDUCE)
 TOPO_ALGS = (Algorithm.HALVING_DOUBLING, Algorithm.TREE, Algorithm.HIERARCHICAL)
 
 
-def _switch_ok(fabric: Fabric, P: int) -> bool:
-    """NVLS-like switch algorithms need a group inside one switch dimension."""
-    if not fabric.nvls:
+def _switch_ok(fabric: Fabric, P: int, p4: P4Switch = None) -> bool:
+    """NVLS-like switch algorithms need a group inside one switch dimension (a P4
+    scale-up switch offers them without NVLS)."""
+    if not (fabric.nvls or (p4 is not None and p4.scaleup)):
         return False
     dims = fabric.group_dims(P)
     return len(dims) <= 1 and (not dims or dims[0].kind == "switch")
 
 
-def _best_candidates(coll: Collective, P: int, fabric: Fabric, fits: bool, model=NCCL):
+def _best_candidates(
+    coll: Collective, P: int, fabric: Fabric, fits: bool, model=NCCL, p4=None
+):
     # Direct (one shot) is not an NCCL algorithm: priced at baseLat + 1 hwLat it is
     # not NCCL's cost, so "best" offers it only under the alpha_beta model.
     cands = [Algorithm.RING] if model == NCCL else [Algorithm.RING, Algorithm.DIRECT]
@@ -248,7 +254,7 @@ def _best_candidates(coll: Collective, P: int, fabric: Fabric, fits: bool, model
         cands.append(Algorithm.TREE)
     if len(fabric.group_dims(P)) > 1:
         cands.append(Algorithm.HIERARCHICAL)
-    if _switch_ok(fabric, P) and (coll == Collective.ALLGATHER or fits):
+    if _switch_ok(fabric, P, p4) and (coll == Collective.ALLGATHER or fits):
         cands.append(
             Algorithm.SWITCH_MULTICAST
             if coll == Collective.ALLGATHER
@@ -285,11 +291,13 @@ def candidate_algorithms(event: CommEvent, net: NetConfig, cp: CeriumParams = No
     def fallback():
         if default == NCCL_LIKE:
             cands = [Algorithm.RING]
-            if net.fabric.nvls and fits and _switch_ok(net.fabric, P):
+            if fits and _switch_ok(net.fabric, P, net.p4):
                 cands.append(switch_alg)
             return cands
         if default == BEST:
-            return _best_candidates(coll, P, net.fabric, fits, net.latency_model)
+            return _best_candidates(
+                coll, P, net.fabric, fits, net.latency_model, net.p4
+            )
         return [Algorithm(default)]
 
     wanted = feat.F1 if coll == Collective.ALLGATHER else (feat.F2 or feat.F3)
@@ -380,7 +388,9 @@ def switch_step(net: NetConfig, P: int):
     latency and NVLS link efficiency (nccl), or one alpha-beta step. CC and the
     sensitivity knobs apply as for collectives."""
     fab = net.fabric
-    if net.latency_model == NCCL:
+    if net.p4.scaleup:  # one P4 call; up / down at the aggregation bandwidth
+        lat, bw = net.p4.call_latency_us, net.p4.agg_GBps(fab.bus_bw_GBps)
+    elif net.latency_model == NCCL:
         lat = NCCL_HW_LAT_NVLINK["nvls"]["simple"]
         bw = fab.bus_bw_GBps * fab.nvls_efficiency
     else:
@@ -457,7 +467,13 @@ def _time_with(event: CommEvent, alg: Algorithm, net: NetConfig, notes):
             bw_us /= net.security.cc_bw_factor
             lat += steps * net.security.crypto_latency_us
     else:
-        if net.latency_model == NCCL:
+        if alg in SWITCH_ALGS and net.p4.scaleup:  # P4 in-network call (p4.py)
+            lat = net.p4.call_latency_us
+            if alg == Algorithm.SWITCH_MULTICAST:
+                link_bw = net.p4.multicast_GBps(net.fabric.bus_bw_GBps)
+            else:
+                link_bw = net.p4.agg_GBps(net.fabric.bus_bw_GBps, mod=net.switch.F3)
+        elif net.latency_model == NCCL:
             plain = volume(event, alg) if f4 else vol
             lat, link_bw = _nccl_model(alg, coll, P, S, steps, plain, net, notes)
         else:
