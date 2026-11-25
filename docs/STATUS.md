@@ -4,6 +4,58 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 00:09  C3 (follow-up)  GPU-to-GPU hiding: per-stream receives, pipelining; T2 kernels  [in progress]
+- Implemented (fhe-sim review of C3: Llama comm_hidden_fraction was 0% vs
+  Cerium's 58% on 4 GPUs):
+  - The cause:
+    - every receive between the P-partition and the streams was a barrier: it
+      waited for all streams, and every stream waited for all receives;
+    - each stream's work was one block, so its outputs left only when all of its
+      calls were done.
+  - Fix (inventory._phase):
+    - a move carrying one stream's ciphertexts waits only for that stream (as a
+      Drm node depends on its producer in Cerium's graph);
+    - each stream is cut into K sequential chunks (pipeline_chunks, default 8).
+      Chunk k waits for its share of the inputs; multicast inputs come in K chained
+      parts shared by all streams. Chunk k's outputs leave when it ends;
+    - program order interleaves streams chunk by chunk;
+    - serialize_collectives still orders all moves (prev_nccl);
+    - moves of a phase run by one all-GPU group, and multicast moves of outputs,
+      stay barriers.
+  - T2 transformer kernels in the suite, each one step of an inventory, run
+    standalone:
+    - llama_matmul (QKV), llama_softmax, llama_rmsnorm and llama_silu;
+    - bert_gelu and bert_layernorm.
+  - c_validation:
+    - validation.csv gains comm_hidden_fraction and exposed_comm_share;
+    - new sensitivity rows: pipeline_chunks 1 and 32.
+- Files:
+  - simfhe/workloads/{inventory,suite}.py
+  - experiments/c_validation.py
+  - tests/test_transformer.py
+- Tests: pytest: 302 passed, 1 skipped. Pinned: Llama comm_hidden_fraction at P = 4
+  in [0.5, 0.65], and below 0.15 with pipeline_chunks = 1. The two-block test is
+  relaxed to rel 1e-3: block 2's first moves can overlap block 1's last ones, by
+  0.5 ms per boundary (under 0.05% for 32 blocks).
+- Experiments (scratch; results regenerated at the next clean commit):
+  - Llama, GPU-to-GPU communication hidden at P = 2/4/8: 59.6 / 57.7 / 48.1%
+    (Cerium: 58% at P = 4). Before the fix: 5.4 / 7.6 / 17.8% with per-stream moves
+    only, and 0 / 0 / 0% as committed.
+  - Not tuned: as the chunk count K grows, the hidden share at P = 4 converges, at
+    7.6 / 37.4 / 50.4 / 57.7 / 59.0 / 59.4% for K = 1/2/4/8/16/32. K = 8 is within
+    2 points of the limit and keeps a block at about 105 k events (P = 4).
+  - Exposed GPU-to-GPU communication as a share of Llama's makespan: 0.13 / 0.46 /
+    1.9% at P = 2/4/8. BERT hides 14.8 / 13.7 / 6.9%.
+  - Times move by under 1.5%. Llama at P = 1/2/4/8: 207.9 / 109.5 / 59.7 / 36.7 s
+    (-13.7 / -25.5 / -16.0 / -14.6%). BERT: 29.08 / 18.22 / 11.83 / 8.77 s
+    (+2.7 / -7.1 / +9.6 / -0.3%).
+  - T2 kernels, speedup at P = 8:
+    - matmul 4.86x, softmax 7.79x, RMSNorm 1.78x and SiLU 6.81x (Llama);
+    - GELU 5.99x and LayerNorm 0.98x (BERT; LayerNorm runs on GPU 0).
+- Report-ready: not yet (E8 next).
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: E8 suite figures; C2 mappings.
+
 ## 2026-11-24 23:45  C3  Host weight streaming (Llama)  [in progress]
 - Implemented:
   - HostCopyEvent (simfhe/multigpu/events.py) and Trace.host_copy(). Each GPU has a
@@ -57,7 +109,7 @@ first.
     of -6.0 / -12.7 / -2.3 / -1.6%. Cerium reports the transfer hidden, so prefetch
     stays the default and exposed is an upper bound.
 - Report-ready: not yet (E8 suite figures next).
-- Commit: this entry's hash goes in the next entry.
+- Commit: ec5de57; results 270fd58.
 - Open issues / next: E8 suite figures over all apps, with cross-partition padding
   labeled as inferred; then C2 mappings.
 

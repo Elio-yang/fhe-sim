@@ -8,7 +8,8 @@ the pooler.
 Outputs (results/c_validation/):
 - validation.csv: app, P, model / published time, error, bootstraps, bytes (wire,
   real, padding share), the bootstrap share of the busy time, host weight bytes and
-  the share of host copies hidden (Cerium: 99% on 4 GPUs for Llama);
+  the share of host copies hidden (Cerium: 99% on 4 GPUs for Llama), and of
+  GPU-to-GPU communication hidden (Cerium: 58% on 4 GPUs for Llama);
 - sensitivity.csv: one assumption changed at a time (inventory OPTIONS);
 - variants.csv: each bootstrap variant's 1-GPU time next to bootstrap_32K;
 - fig_validation.pdf: model vs published time per app (published hollow).
@@ -50,6 +51,8 @@ SENSITIVITY = [  # (knob, value, meaning, apps)
         ("llama_block",),
     ),
     ("host_weights", "off", "no host weight streaming", ("llama_block",)),
+    ("pipeline_chunks", 1, "whole streams (receives do not overlap compute)", APPS),
+    ("pipeline_chunks", 32, "finer pipelining of stream receives", APPS),
 ]
 PHASES = ("ModRaise", "CTS", "EvalMod", "STC")
 
@@ -100,6 +103,9 @@ def validation_rows():
                     "real_GB": b["real"] * app.repeat / 1e9,
                     "padding_share": b["padding"] / b["wire"] if b["wire"] else 0.0,
                     "bootstrap_share": bootstrap_share(tr, res),
+                    "comm_hidden_fraction": s["comm_hidden_fraction"],
+                    "exposed_comm_share": s["breakdown_mean_us"]["exposed_comm"]
+                    / res.makespan,
                     "host_GB": s["host"]["bytes"] * app.repeat / 1e9,
                     "host_hidden_fraction": s["host"]["hidden_fraction"],
                     "host_compute_overlap": s["host"]["compute_overlap_fraction"],

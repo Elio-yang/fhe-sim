@@ -45,9 +45,12 @@ n = the group's share of the count; a stream's ops form an in-order chain):
   copied over the host link on each GPU's copy stream before their kernels;
 - receive: a cross-partition move (Cerium ReceiveInstruction, a Drm: one AllGather of
   ct0 + ct1 over the larger partition). A source partition smaller than the group
-  holds all limbs on its ranks and the others pad. Moves whose larger partition spans
-  all P GPUs are barriers: leading ones run before the phase's streams, the others
-  after. Smaller moves run inside the stream, over the aligned block that holds it.
+  holds all limbs on its ranks and the others pad. A move whose larger partition
+  spans all P GPUs carries one stream's ciphertexts (into the stream if it leads the
+  phase's ops, out of it otherwise), so it waits only for that stream and the stream
+  only for its own inputs (Cerium's graph); multicast inputs and moves of a phase run
+  by one all-GPU group are barriers. Smaller moves run inside the stream, over the
+  aligned block that holds it.
   Receives tagged ``modeled_in`` (a bootstrap's internal EvalMod moves, which
   bootstrap() emits) are skipped;
 - modswitch: free.
@@ -87,6 +90,9 @@ OPTIONS = {
     # Cerium's 119x). Separate from pt_limb_fraction (what a MAC product reads from
     # HBM), so the HBM sensitivity row does not also inflate the transfer.
     "host_pt_fraction": PT_LIMB_FRACTION,
+    # Cut each stream into up to this many sequential chunks so its receives overlap
+    # its other chunks' compute (see _phase); 1 = whole streams (no pipelining).
+    "pipeline_chunks": 8,
 }
 
 HOISTED = ("input_hoisted", "hoisted_input", "hoisted")
@@ -599,6 +605,27 @@ def _global_receive(c, op, cur, scale):
         cur[gpu] = deps
 
 
+def _multicast(op, P):
+    """A receive whose ciphertexts each go to several destinations (one AllGather
+    serves all of them)."""
+    if int(op.get("destinations_per_ct", 1) or 1) > 1:
+        return True
+    d = (op.get("deliveries_by_P") or {}).get(str(P), op.get("deliveries"))
+    d = _eval(d, P) if d is not None else None
+    return d is not None and d > count_of(op, P)
+
+
+def _stream_moves(c, op, deps, n, lv):
+    """n all-GPU moves of one stream's ciphertexts (into or out of its stream),
+    chained in program order; returns the last id (or deps when P = 1)."""
+    tr, P = c.tr, c.P
+    if P == 1 or n <= 0:
+        return deps
+    f, _ = _receive_span(op, P)
+    with tr.repeat(n):
+        return tuple(_move(tr, tuple(range(P)), f, lv, deps))
+
+
 def _local_receive(c, op, g, cur, n, lv):
     """A move inside a stream, over the aligned block of its larger partition."""
     tr, P = c.tr, c.P
@@ -613,6 +640,114 @@ def _local_receive(c, op, g, cur, n, lv):
 
 
 # ---------------------------------------------------------------- build
+
+
+def _chunks_for(c, pre, post, plan, scale):
+    """Pipeline chunks per stream: the most receives any stream takes or sends in
+    this phase, capped at the pipeline_chunks option."""
+    P = c.P
+    total = sum(n for _, n in plan)
+    most = 1
+    for o in pre + post:
+        cnt = sum(n for _, n in level_groups(o, P, scale=scale))
+        per = cnt if _multicast(o, P) else -(-cnt // total)
+        most = max(most, per)
+    return max(1, min(int(c.opts["pipeline_chunks"]), most))
+
+
+def _phase(c, ph, plan, pre, body, post, cur, scale, default_level):
+    """One phase: its streams' receives and work.
+
+    A move between the P-partition and the streams carries each stream's own
+    ciphertexts, so it waits only for that stream and the stream only for its own
+    inputs, as in Cerium's graph (a Drm node depends on its producer). Each stream is
+    cut into K sequential chunks (pipeline_chunks): chunk k waits for its share of
+    the inputs (multicast inputs: the first k+1 K-ths, shared by every stream) and
+    its outputs leave as soon as it ends, so moves overlap other chunks' compute.
+    Moves of a phase run by one all-GPU group, and their multicast outputs, are
+    barriers. Program order interleaves the streams chunk by chunk."""
+    P = c.P
+    per_stream = len(plan) > 1 or plan[0][0] != tuple(range(P))
+    multi_pre = [o for o in pre if per_stream and _multicast(o, P)]
+    own_pre = [o for o in pre if per_stream and not _multicast(o, P)]
+    own_post = [o for o in post if per_stream and not _multicast(o, P)]
+    for o in pre:
+        if not per_stream:
+            _global_receive(c, o, cur, scale)
+    K = _chunks_for(c, multi_pre + own_pre, own_post, plan, scale) if per_stream else 1
+    if P == 1:
+        K = 1
+    pairs, absorbed = mac_pairs(body, P, default_level)
+    _, n_arith, n_boot = roles(ph, P)
+    total = sum(n for _, n in plan)
+    first = [sum(n for _, n in plan[:i]) for i in range(len(plan))]
+    snapshot = tuple(i for v in cur.values() for i in v)
+
+    def share(cnt, gi, k):
+        return split(split(cnt, plan[gi][1], total, first[gi]), 1, K, k)
+
+    # multicast inputs: K chained chunks, shared by every stream
+    mc, deps = [], snapshot
+    for k in range(K):
+        for o in multi_pre:
+            for lv, cnt in level_groups(o, P, default_level, scale):
+                deps = _stream_moves(c, o, deps, split(cnt, 1, K, k), lv)
+        mc.append(deps if deps is not snapshot else ())
+    # each stream's own inputs, chunked
+    own_in = []
+    for gi in range(len(plan)):
+        per, deps = [], snapshot
+        for k in range(K):
+            before = deps
+            for o in own_pre:
+                for lv, cnt in level_groups(o, P, default_level, scale):
+                    deps = _stream_moves(c, o, deps, share(cnt, gi, k), lv)
+            per.append(deps if deps is not before else ())
+        own_in.append(per)
+    for g, _ in plan:
+        base = tuple(i for gpu in g for i in cur[gpu])
+        for gpu in g:
+            cur[gpu] = base
+    out_ids = ()
+    for k in range(K):
+        for gi, (g, _n) in enumerate(plan):
+            ga, gb = g[:n_arith], g[:n_boot]
+            extra = own_in[gi][k] + mc[k]
+            if extra:
+                for gpu in g:
+                    cur[gpu] = tuple(cur[gpu]) + extra
+            for o in body:
+                for lv, cnt in level_groups(o, P, default_level, scale):
+                    if (id(o), lv) in absorbed:
+                        continue
+                    n = share(cnt, gi, k)
+                    if n <= 0:
+                        continue
+                    if o["op"] == "receive":
+                        _local_receive(c, o, g, cur, n, lv)
+                    elif o["op"] == "bootstrap":
+                        _bootstrap_op(c, o, ga, gb, cur, n, lv)
+                    else:
+                        ca = pairs.get((id(o), lv))
+                        na = (
+                            None if ca is None else share(int(round(ca * scale)), gi, k)
+                        )
+                        _emit(c, o, ga, cur, n, lv, na)
+        for gi, (g, _n) in enumerate(plan):  # this chunk's outputs
+            end = tuple(i for gpu in g for i in cur[gpu])
+            ids = end
+            for o in own_post:
+                for lv, cnt in level_groups(o, P, default_level, scale):
+                    ids = _stream_moves(c, o, ids, share(cnt, gi, k), lv)
+            if ids is not end:
+                out_ids += ids
+    if out_ids:
+        everything = tuple(i for v in cur.values() for i in v) + out_ids
+        for gpu in range(P):
+            cur[gpu] = everything
+    for o in post:
+        if o not in own_post:
+            _global_receive(c, o, cur, scale)
 
 
 def build(tr, inv: dict, steps=None, default_level=DEFAULT_LEVEL, **options):
@@ -656,40 +791,8 @@ def build(tr, inv: dict, steps=None, default_level=DEFAULT_LEVEL, **options):
                 rest = [o for o in ops if o not in pre]
                 body = [o for o in rest if not is_global(o)]
                 post = [o for o in rest if is_global(o)]
-                for o in pre:
-                    _global_receive(c, o, cur, scale)
-                pairs, absorbed = mac_pairs(body, P, default_level)
                 plan = groups_for(ph, P)
-                _, n_arith, n_boot = roles(ph, P)
-                total = sum(n for _, n in plan)
-                k0 = 0
-                for g, n_streams in plan:
-                    ga, gb = g[:n_arith], g[:n_boot]
-                    base = tuple(i for gpu in g for i in cur[gpu])
-                    for gpu in g:
-                        cur[gpu] = base
-                    for o in body:
-                        for lv, cnt in level_groups(o, P, default_level, scale):
-                            if (id(o), lv) in absorbed:
-                                continue
-                            n = split(cnt, n_streams, total, k0)
-                            if n <= 0:
-                                continue
-                            if o["op"] == "receive":
-                                _local_receive(c, o, g, cur, n, lv)
-                            elif o["op"] == "bootstrap":
-                                _bootstrap_op(c, o, ga, gb, cur, n, lv)
-                            else:
-                                ca = pairs.get((id(o), lv))
-                                na = None
-                                if ca is not None:
-                                    na = split(
-                                        int(round(ca * scale)), n_streams, total, k0
-                                    )
-                                _emit(c, o, ga, cur, n, lv, na)
-                    k0 += n_streams
-                for o in post:
-                    _global_receive(c, o, cur, scale)
+                _phase(c, ph, plan, pre, body, post, cur, scale, default_level)
     return dict(stats)
 
 

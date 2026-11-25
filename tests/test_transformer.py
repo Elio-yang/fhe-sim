@@ -89,10 +89,12 @@ def test_bootstrap_variant_structures(name, variant, rotations):
 
 @pytest.mark.parametrize("name", ["llama3_8b_block", "bert_base_layer"])
 def test_two_blocks_take_twice_one_block(name):
-    # Blocks are structurally identical and separated by all-GPU receives, so the
-    # full model can be simulated as one block times the block count. A GPU that
-    # finishes block 1 early starts block 2 a few us early, so two blocks take
-    # slightly less than twice one block (1.4e-6 relative for Llama at P = 4).
+    # Blocks are structurally identical and joined by all-GPU receives, so the full
+    # model can be simulated as one block times the block count. Block 2 can start
+    # a little early (GPUs that finish block 1 early; output receives of block 1
+    # overlapping block 2's first moves), so two blocks take slightly less than
+    # twice one block: 1.4e-4 relative for Llama at P = 4 (0.5 ms per boundary, so
+    # 32 x block overstates the prefill by under 0.05%).
     cfg = calibrated(baseline(**{"system.gpus": 4}))
     cp, net, gpu, sched = run.build(cfg)
     inv = inventory.load(name)
@@ -104,7 +106,7 @@ def test_two_blocks_take_twice_one_block(name):
     t1 = schedule(one, net, gpu, sched).makespan
     t2 = schedule(two, net, gpu, sched).makespan
     assert t2 <= 2 * t1
-    assert t2 == pytest.approx(2 * t1, rel=1e-5)
+    assert t2 == pytest.approx(2 * t1, rel=1e-3)
 
 
 def test_mapping_groups():
@@ -159,3 +161,13 @@ def test_bert_has_no_host_copies():
     tr = Trace(CeriumParams(P=2))
     suite.build_app(tr, "bert")
     assert tr.host_events == []
+
+
+def test_llama_gpu_to_gpu_hiding():
+    # Cerium: 58% of GPU-to-GPU transfer time hidden for a Llama block on 4 B200.
+    # Stream receives wait only for their own stream and overlap other chunks'
+    # compute (pipeline_chunks); whole-stream barriers hide almost nothing.
+    _, res = _llama(4)
+    assert 0.5 <= metrics.summary(res)["comm_hidden_fraction"] <= 0.65
+    _, res1 = _llama(4, pipeline_chunks=1)
+    assert metrics.summary(res1)["comm_hidden_fraction"] < 0.15

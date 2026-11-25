@@ -67,6 +67,50 @@ for _a in (
         published_ms={1: 14.5, 2: 9.9, 4: 8.2, 8: 7.5},
         note="Cerium Table 1; P = 1 and 8 are the calibration points",
     ),
+    # T2 transformer kernels: single steps of the Cerium inventories, standalone
+    # (inputs arrive through the step's own receives).
+    App(
+        "llama_matmul",
+        "kernel",
+        "Matmul (QKV)",
+        inventory.block_builder("llama3_8b_block", ["attention_qkv"]),
+        note="Llama-3-8B QKV projection: 16 x 4096 -> Q, K, V (BSGS diagonal method)",
+    ),
+    App(
+        "llama_softmax",
+        "kernel",
+        "Softmax",
+        inventory.block_builder("llama3_8b_block", ["attention_softmax"]),
+        note="Llama-3-8B attention softmax, 8 streams, 128 bootstraps",
+    ),
+    App(
+        "llama_rmsnorm",
+        "kernel",
+        "RMSNorm",
+        inventory.block_builder("llama3_8b_block", ["rmsnorm_att"]),
+        note="Llama-3-8B RMSNorm, 14 bootstraps (6 serial on GPU 0)",
+    ),
+    App(
+        "llama_silu",
+        "kernel",
+        "SiLU",
+        inventory.block_builder("llama3_8b_block", ["ffn_silu"]),
+        note="Llama-3-8B SiLU gate on min(P, 7) GPUs, 28 bootstraps",
+    ),
+    App(
+        "bert_gelu",
+        "kernel",
+        "GELU",
+        inventory.block_builder("bert_base_layer", ["gelu"]),
+        note="BERT-base GELU (sign-based), no bootstraps",
+    ),
+    App(
+        "bert_layernorm",
+        "kernel",
+        "LayerNorm",
+        inventory.block_builder("bert_base_layer", ["layernorm_att"]),
+        note="BERT-base LayerNorm on GPU 0, 4 bootstraps",
+    ),
     App(
         "llama_block",
         "app",
