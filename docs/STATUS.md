@@ -4,6 +4,58 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 03:38  D  L2 packet model (one collective, one switch); E7 switch sizing  [done; results follow]
+- Implemented:
+  - simfhe/netsim/packet.py (D1 + D2): a heapq discrete-event model of one
+    collective on one switch.
+    - Per-GPU uplink and downlink ports (721.8 GB/s, 0.5 us per link, 0.3 us
+      switch); MTU 4 KiB with 64 B headers.
+    - One output queue per downlink (1 MiB default, above the credit loop's
+      bandwidth-delay product). Credit flow control: a GPU sends only when every
+      target queue has room, else head-of-line blocking at its uplink.
+    - Multicast replication (group table).
+    - Reduction: entries summed until all contributions arrive, with one adder per
+      output port (1000 GB/s). GPUs send partials interleaved packet by packet.
+    - Ring algorithms forward per packet (pipelined steps).
+    - Algorithms: ring AG / RS, direct AG, switch multicast AG, switch reduce RS.
+    - Per-rank start times (arrival skew); an optional packet log.
+    - Reports: time, per-rank finish, bytes up / down, packets, peak queue, peak
+      reduction buffer, mean credit wait.
+    - Scope: one collective; whole traces stay on L1 / L1.5.
+  - experiments/e7_switch_sizing.py (D3): inputs are the bootstrap's own sizes at
+    P = 8 (RS 24 MiB, AG 14 MiB over 8 GPUs and 2 MiB over 4).
+    - fig_e7_reduction.pdf: the peak reduction buffer and time vs arrival skew.
+    - fig_e7_ports.pdf: time vs output-queue size against the BDP, and vs MTU.
+    - groups.csv: the multicast group table per app.
+- Files:
+  - simfhe/netsim/packet.py
+  - experiments/e7_switch_sizing.py
+  - tests/test_packet.py
+- Tests: pytest: 351 passed, 1 skipped. New pins:
+  - bytes = the analytic volumes plus one header per packet (ring, multicast,
+    reduce);
+  - one-step algorithms within 2% of alpha-beta;
+  - ring between the bandwidth floor and L1;
+  - skew grows the reduction buffer more than 50x;
+  - buffers below the BDP slow senders by more than 1.5x;
+  - packet log; unknown algorithm rejected.
+- Experiments (scratch; results at the next clean commit):
+  - The reduction buffer grows at link bandwidth x skew (about 0.72 MiB per us):
+    0.03 MiB aligned, 3.7 MiB at 5 us, 15 MiB at 20 us (spread). The RS slows by
+    the skew (1.15x at 5 us).
+  - Output queues under about 0.75 MiB throttle every algorithm (direct,
+    multicast, ring alike): 2.1x at 256 KiB, 4.3x at 128 KiB. At 1 MiB and above
+    the time is flat.
+  - MTU: 4-16 KiB is within 0.5-1.5% of alpha-beta; 1 KiB costs 4-6% in
+    headers; 64 KiB costs 2.7% on the 2 MiB P = 4 multicast (pipeline fill).
+  - Multicast group table: 3 groups for the bootstrap, EvalMod, HELR and
+    ResNet-20 (all 8 GPUs and the two halves); 1 for LinTrans and Llama; 5 for
+    BERT.
+- Report-ready: yes, once generated (READY FOR REPORT: E7).
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: Milestone E (trace inputs: op-trace replay, collective-trace
+  replay, Chakra, Cerium instruction-file import machinery).
+
 ## 2026-11-25 03:28  G2 (follow-up)  F7 attribution baseline (GPU-only restructured aggregation KS)  [done; results follow]
 - Implemented (fhe-sim request): CeriumParams.agg_restructured (system.cerium), F7's
   GPU-only counterpart.

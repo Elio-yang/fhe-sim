@@ -1,0 +1,292 @@
+"""L2: packet-level discrete-event model of one collective on one switch (Milestone D).
+
+Scope: a single collective call on a single non-blocking switch (the NVSwitch star of
+PLAN 5.1), for the switch-sizing questions of E7 (reduction buffer vs arrival skew,
+MTU, incast). Whole traces stay on L1 / L1.5; this model checks them at packet
+granularity and sizes the switch.
+
+Topology and flow control (D1):
+- every GPU has an uplink (GPU -> switch) and a downlink (switch -> GPU), each a port
+  that serializes one packet at a time at ``link_GBps`` and adds ``link_latency_us``
+  of propagation;
+- the switch has one output queue per downlink with ``port_buffer_bytes`` of space.
+  Credit-based flow control: a GPU sends a packet only when every output queue it
+  targets has room (credits), else the packet waits at the head of the GPU's uplink
+  queue (head-of-line blocking); credits return when the downlink finishes sending;
+- packets carry ``header_bytes`` on top of at most ``mtu_bytes`` of payload;
+- a packet log (one row per packet delivery) is kept on request.
+
+Switch hardware (D2):
+- multicast group table: a multicast packet is replicated to every member's output
+  queue (switch_multicast, F1);
+- reduction (switch_reduce, F2/F3): packets for the same (destination, offset) are
+  summed in a reduction buffer entry until all contributions have arrived; each
+  output port has an adder of ``adder_GBps`` (payload); the completed sum goes to the
+  destination's output queue. GPUs send their partials interleaved packet by packet
+  (offset outer, destination inner), so entries fill together; the peak
+  reduction-buffer occupancy is reported and grows with the arrival skew.
+
+Algorithms (P ranks, chunk c = S / P bytes):
+- ring AllGather / ReduceScatter: P - 1 steps; rank r forwards packet k of step t
+  once it has received packet k of step t - 1 (per-packet pipelining);
+- direct AllGather: each rank sends its chunk to every peer (incast of P - 1 flows on
+  every downlink);
+- switch_multicast AllGather: each rank sends its chunk once, replicated by the
+  switch;
+- switch_reduce ReduceScatter: each rank sends its P - 1 partial chunks; the switch
+  sums the P - 1 contributions per destination and sends one chunk to each.
+Each rank starts at its own time (``start_us``: arrival skew).
+"""
+
+import heapq
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Sequence
+
+ALGS = ("ring_ag", "ring_rs", "direct_ag", "switch_multicast", "switch_reduce")
+
+
+@dataclass(frozen=True)
+class SwitchHW:
+    link_GBps: float = 18 * 40.1  # per GPU and direction (B200 NVLink, NCCL's number)
+    link_latency_us: float = 0.5  # per link (GPU -> switch or switch -> GPU)
+    switch_latency_us: float = 0.3  # traversal (lookup, crossbar)
+    mtu_bytes: int = 4096
+    header_bytes: int = 64
+    # per output queue; the default covers the credit loop's bandwidth-delay product
+    # (2 link latencies + switch = 1.3 us at 721.8 GB/s, about 0.94 MB)
+    port_buffer_bytes: int = 1024 * 1024
+    adder_GBps: float = 1000.0  # reduction adder throughput per output port (payload)
+    log_packets: bool = False
+
+
+@dataclass
+class PacketResult:
+    alg: str
+    P: int
+    S: int
+    time_us: float  # last delivery
+    finish_us: List[float]  # per rank, when it has all its data
+    wire_bytes: int  # bytes sent on uplinks (headers included)
+    down_bytes: int  # bytes sent on downlinks
+    packets: int
+    max_queue_bytes: int  # peak occupancy of any output queue
+    max_reduction_bytes: int  # peak reduction-buffer occupancy (switch_reduce)
+    hol_wait_us: float  # mean time a packet waited at its GPU for credits
+    log: List[tuple] = field(default_factory=list)
+
+
+class _Sim:
+    def __init__(self, hw: SwitchHW, P: int):
+        self.hw, self.P = hw, P
+        self.t = 0.0
+        self.q: List[tuple] = []
+        self.seq = 0
+        self.up_queue: List[List[tuple]] = [[] for _ in range(P)]  # waiting packets
+        self.up_busy = [False] * P
+        self.down_queue: List[List[tuple]] = [[] for _ in range(P)]
+        self.down_busy = [False] * P
+        self.down_bytes_q = [0] * P  # bytes queued or in flight per output queue
+        self.reserved = [0] * P  # credits granted to packets still on an uplink
+        self.wire = self.down_wire = self.packets = 0
+        self.max_q = 0
+        self.red: Dict[tuple, list] = {}  # (dest, key) -> [count, bytes]
+        self.red_bytes = self.max_red = 0
+        self.adder_free = [0.0] * P  # one adder per output port
+        self.hol = 0.0
+        self.log: List[tuple] = []
+
+    def at(self, t, kind, *args):
+        self.seq += 1
+        heapq.heappush(self.q, (t, self.seq, kind, args))
+
+    def tx_us(self, nbytes):
+        return nbytes / (1e3 * self.hw.link_GBps)
+
+    # -- GPU side --------------------------------------------------------------------
+    def send(self, src, pkt):
+        """pkt = (dests tuple, payload bytes, tag); queued on src's uplink."""
+        self.up_queue[src].append((self.t, pkt))
+        self.try_up(src)
+
+    def _room(self, dests, size):
+        return all(
+            self.down_bytes_q[d] + self.reserved[d] + size <= self.hw.port_buffer_bytes
+            for d in dests
+        )
+
+    def try_up(self, src):
+        if self.up_busy[src] or not self.up_queue[src]:
+            return
+        t0, (dests, payload, tag) = self.up_queue[src][0]
+        size = payload + self.hw.header_bytes
+        targets = dests if tag[0] != "red" else ()
+        if targets and not self._room(targets, size):
+            return  # wait for credits (retried when a downlink frees space)
+        self.up_queue[src].pop(0)
+        self.hol += self.t - t0
+        for d in targets:
+            self.reserved[d] += size
+        self.up_busy[src] = True
+        self.wire += size
+        self.packets += 1
+        done = self.t + self.tx_us(size)
+        self.at(done, "up_done", src)
+        arrive = done + self.hw.link_latency_us + self.hw.switch_latency_us
+        self.at(arrive, "at_switch", src, (dests, payload, tag), size)
+
+    # -- switch side -----------------------------------------------------------------
+    def at_switch(self, src, pkt, size):
+        dests, payload, tag = pkt
+        if tag[0] == "red":  # reduction: accumulate (dest, key) contributions
+            _, key, need = tag
+            d = dests[0]
+            entry = self.red.setdefault((d, key), [0, 0])
+            if entry[0] == 0:
+                entry[1] = payload
+                self.red_bytes += payload
+                self.max_red = max(self.max_red, self.red_bytes)
+            entry[0] += 1
+            start = max(self.t, self.adder_free[d])
+            self.adder_free[d] = start + payload / (1e3 * self.hw.adder_GBps)
+            if entry[0] == need:
+                del self.red[(d, key)]
+                self.at(self.adder_free[d], "red_done", d, payload, key, entry[1])
+            return
+        for d in dests:
+            self.reserved[d] -= size
+            self.enqueue_down(d, payload, tag, size)
+
+    def red_done(self, d, payload, key, held):
+        self.red_bytes -= held
+        size = payload + self.hw.header_bytes
+        self.enqueue_down(d, payload, ("sum", key), size)
+
+    def enqueue_down(self, d, payload, tag, size):
+        self.down_queue[d].append((payload, tag, size))
+        self.down_bytes_q[d] += size
+        self.max_q = max(self.max_q, self.down_bytes_q[d])
+        self.try_down(d)
+
+    def try_down(self, d):
+        if self.down_busy[d] or not self.down_queue[d]:
+            return
+        payload, tag, size = self.down_queue[d].pop(0)
+        self.down_busy[d] = True
+        self.down_wire += size
+        done = self.t + self.tx_us(size)
+        self.at(done, "down_done", d, size)
+        self.at(done + self.hw.link_latency_us, "at_gpu", d, payload, tag)
+
+
+def run_collective(
+    alg: str,
+    P: int,
+    S: int,
+    hw: Optional[SwitchHW] = None,
+    start_us: Optional[Sequence[float]] = None,
+) -> PacketResult:
+    """Simulate one collective of buffer S bytes on P GPUs (see the module docstring)."""
+    if alg not in ALGS:
+        raise ValueError(f"alg must be one of {ALGS}")
+    hw = hw or SwitchHW()
+    sim = _Sim(hw, P)
+    start = list(start_us) if start_us is not None else [0.0] * P
+    c = S // P
+    mtu = hw.mtu_bytes
+    sizes = [mtu] * (c // mtu) + ([c % mtu] if c % mtu else [])
+    npk = len(sizes)
+    finish = [0.0] * P
+    got = [0] * P  # packets received per rank
+    need = [0] * P
+
+    if alg in ("ring_ag", "ring_rs"):
+        need = [(P - 1) * npk] * P
+    elif alg in ("direct_ag", "switch_multicast"):
+        need = [(P - 1) * npk] * P
+    else:  # switch_reduce
+        need = [npk] * P
+
+    def start_rank(r):
+        if alg in ("ring_ag", "ring_rs"):
+            for k, sz in enumerate(sizes):
+                sim.send(r, (((r + 1) % P,), sz, ("ring", 1, k)))
+        elif alg == "direct_ag":  # packets interleaved over the destinations
+            for k, sz in enumerate(sizes):
+                for j in range(1, P):
+                    sim.send(r, (((r + j) % P,), sz, ("p2p", r, k)))
+        elif alg == "switch_multicast":
+            others = tuple(d for d in range(P) if d != r)
+            for k, sz in enumerate(sizes):
+                sim.send(r, (others, sz, ("mc", r, k)))
+        else:  # switch_reduce: P - 1 partial chunks, interleaved packet by packet
+            # (offset k outer), so every reduction entry fills at about the same time
+            for k, sz in enumerate(sizes):
+                for j in range(1, P):
+                    d = (r + j) % P
+                    sim.send(r, ((d,), sz, ("red", k, P - 1)))
+
+    for r in range(P):
+        sim.at(start[r], "start", r)
+
+    while sim.q:
+        t, _, kind, args = heapq.heappop(sim.q)
+        sim.t = t
+        if kind == "start":
+            start_rank(args[0])
+        elif kind == "up_done":
+            src = args[0]
+            sim.up_busy[src] = False
+            sim.try_up(src)
+        elif kind == "at_switch":
+            sim.at_switch(*args)
+        elif kind == "red_done":
+            sim.red_done(*args)
+        elif kind == "down_done":
+            d, size = args
+            sim.down_busy[d] = False
+            sim.down_bytes_q[d] -= size
+            sim.try_down(d)
+            for src in range(P):  # credits freed: senders may proceed
+                sim.try_up(src)
+        elif kind == "at_gpu":
+            d, payload, tag = args
+            got[d] += 1
+            if hw.log_packets:
+                sim.log.append((t, d, payload, tag))
+            if got[d] == need[d]:
+                finish[d] = t
+            if tag[0] == "ring" and tag[1] < P - 1:  # forward on the next step
+                _, step, k = tag
+                sim.send(d, (((d + 1) % P,), payload, ("ring", step + 1, k)))
+
+    return PacketResult(
+        alg=alg,
+        P=P,
+        S=S,
+        time_us=max(finish) if finish else 0.0,
+        finish_us=finish,
+        wire_bytes=sim.wire,
+        down_bytes=sim.down_wire,
+        packets=sim.packets,
+        max_queue_bytes=sim.max_q,
+        max_reduction_bytes=sim.max_red,
+        hol_wait_us=sim.hol / max(1, sim.packets),
+        log=sim.log,
+    )
+
+
+def ideal_time_us(alg: str, P: int, S: int, hw: Optional[SwitchHW] = None) -> float:
+    """The L1 alpha-beta time of the same collective on the same switch (no header,
+    no queueing): steps x (2 link latencies + switch) + bytes on the busiest link."""
+    hw = hw or SwitchHW()
+    c = S / P
+    lat = 2 * hw.link_latency_us + hw.switch_latency_us
+    bw = 1e3 * hw.link_GBps
+    if alg in ("ring_ag", "ring_rs"):
+        return (P - 1) * lat + (P - 1) * c / bw
+    if alg in ("direct_ag", "switch_reduce"):
+        return lat + (P - 1) * c / bw
+    return lat + (P - 1) * c / bw  # multicast: the downlink receives P - 1 chunks
+
+
+__all__ = ["SwitchHW", "PacketResult", "run_collective", "ideal_time_us", "ALGS"]
