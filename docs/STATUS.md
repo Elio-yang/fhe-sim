@@ -4,6 +4,52 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-24 19:30  A5  Config files, runner, sweeps, baselines  [done]
+- Implemented:
+  - `simfhe/run.py`: `python -m simfhe.run <config.yaml> [--set key=value] [--out dir]`.
+    - Config sections: workload / system / run (PLAN 4.10).
+    - Precedence: defaults < `baseline:` (configs/baseline_<name>.yaml) < the file <
+      --set (values parsed as YAML) < sweep point.
+    - Every run writes its run directory. config.json records the merged input, and
+      passing that config.json back to the runner reproduces the run exactly
+      (tested).
+    - `run.dump_trace` writes events.jsonl.
+  - `simfhe/obs/sweep.py`: sweep modes "grid", "one_at_a_time" and "ladder"
+    (cumulative on/off, for the switch-feature ladder). Each point gets its own run
+    directory, and sweep.csv holds the varied knobs plus headline metrics.
+  - `simfhe/workloads/keyswitch_mg.py`: workloads keyswitch (bcast or agg), rescale,
+    modraise and mixed. The scheduler tests now use `mixed`.
+  - configs/:
+    - baseline_cerium_as_implemented: nccl_like for all three collectives, serialized
+      collectives, staging copies;
+    - baseline_ring_only: the same, with ring only;
+    - baseline_idealized_switch: alpha_beta, F1 + F2 + F4, not serialized, no staging;
+    - examples: keyswitch_p8.yaml and sweep_keyswitch.yaml.
+  - From the A4 review:
+    - `kernel_launch_us` now defaults to 0.5 us (with CUDA graphs), derived from Cerium
+      in the gpu_model docstring (7% graph gain over 472 kernels, i.e. 2.1 us removed
+      per kernel).
+    - New knob `launch_per`: "event" (default) charges one launch per ComputeEvent,
+      i.e. per fused kernel group; "kernel" charges every sub-kernel.
+  - `tests/test_paper_numbers.py` pins the numbers the report quotes: Table 3 (ring
+    latency / data / total, NVLS total, NCCL's pick) and compute replication (bcast
+    per-GPU speedup 1.66 / 2.53 / 3.32x, total ops 1.19 / 1.57 / 2.33x; agg g = 8 at
+    4.53x and 1.73x at P = 8).
+- Files:
+  - simfhe/run.py, simfhe/obs/sweep.py, simfhe/workloads/keyswitch_mg.py
+  - simfhe/multigpu/gpu_model.py
+  - configs/*.yaml
+  - tests/test_run.py, tests/test_paper_numbers.py, tests/test_obs_invariants.py
+  - pyproject.toml (adds pyyaml)
+- Tests: pytest: 165 passed, 1 skipped.
+- Experiments: none (example runs go to data/).
+- Report-ready: no
+- Commit: A4 was f4278ad; this entry's hash goes in the next entry.
+- Open issues / next:
+  - The op-trace and collective-trace inputs (JSON Lines) are Milestone E.
+  - Next step: A6, the bootstrap builder replaying Cerium's stage lists, with EvalMod
+    as 2 streams of P/2 GPUs.
+
 ## 2026-11-24 19:15  A4  Scheduler and observability core  [done]
 - Implemented:
   - `multigpu/gpu_model.py`: roofline time per ComputeEvent (PLAN 4.4), computed as

@@ -9,7 +9,7 @@ description = "Analytical simulator for the compute and memory cost of CKKS FHE"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.9"
-dependencies = ["tabulate", "tqdm"]
+dependencies = ["tabulate", "tqdm", "pyyaml"]
 
 [project.optional-dependencies]
 scripts = ["matplotlib", "numpy"]

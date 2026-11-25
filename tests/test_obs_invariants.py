@@ -13,33 +13,20 @@ import pytest
 
 from simfhe.multigpu.cerium_params import CeriumParams
 from simfhe.multigpu.gpu_model import GpuModel
-from simfhe.multigpu.lowering import Trace, agg_ks, bcast_ks, modraise, rescale
+from simfhe.multigpu.lowering import Trace
 from simfhe.netsim.analytic import NetConfig, SwitchFeatures
 from simfhe.netsim.scheduler import ScheduleConfig, schedule
 from simfhe.obs import export, metrics
 from simfhe.obs.log import union
+from simfhe.workloads.keyswitch_mg import mixed
 
 
 def mixed_trace(P=8):
-    """ModRaise, hoisted baby steps, a giant-step aggregation, rescales, and two
-    independent half-group streams (like EvalMod's 2 x P/2)."""
+    """The demo mixed workload (simfhe/workloads/keyswitch_mg.py:mixed): ModRaise,
+    hoisted baby steps, a giant-step aggregation, rescales, and two independent
+    half-group streams (like EvalMod's 2 x P/2)."""
     tr = Trace(CeriumParams(P=P))
-    with tr.scope("ModRaise"):
-        ct = modraise(tr, tr.ciphertext(2), 51)
-    with tr.scope("CTS.1"):
-        babies = bcast_ks(tr, ct, rotations=4)
-        ct = agg_ks(tr, babies[-1], giant_steps=4)
-        ct = rescale(tr, ct, drop=2)
-    if P >= 2:
-        half = P // 2
-        with tr.scope("EvalMod"):
-            for g in (tuple(range(half)), tuple(range(half, P))):
-                sub = tr.ciphertext(49, g)
-                (sub,) = bcast_ks(tr, sub, kind="relin")
-                rescale(tr, sub)
-    with tr.scope("STC.1"):
-        (ct,) = bcast_ks(tr, ct)
-        rescale(tr, ct)
+    mixed(tr)
     return tr
 
 
@@ -155,13 +142,15 @@ def test_half_groups_run_in_parallel():
 
 def test_compute_time_is_the_roofline():
     # PLAN 4.4: kernels * launch + max(HBM bytes / bw, ops / rate).
-    gpu = GpuModel(
-        hbm_bw_GBps=1000.0, hbm_bw_eff=1.0, mod_ops_per_s=1e12, kernel_launch_us=2.0
-    )
+    kw = dict(hbm_bw_GBps=1000.0, hbm_bw_eff=1.0, mod_ops_per_s=1e12)
     tr = mixed_trace(2)
     e = next(e for e in tr.compute_events if e.kind == "mod_up")
-    expect = e.kernels * 2.0 + max(e.dram_bytes / 1e6, (e.mults + e.adds) / 1e6)
-    assert gpu.kernel_time_us(e) == pytest.approx(expect)
+    work = max(e.dram_bytes / 1e6, (e.mults + e.adds) / 1e6)
+    per_kernel = GpuModel(kernel_launch_us=2.0, launch_per="kernel", **kw)
+    assert e.kernels == 2
+    assert per_kernel.kernel_time_us(e) == pytest.approx(2 * 2.0 + work)
+    # Default: one 0.5 us launch per event, i.e. per fused kernel group.
+    assert GpuModel(**kw).kernel_time_us(e) == pytest.approx(0.5 + work)
 
 
 def test_single_gpu_has_no_comm():

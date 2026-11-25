@@ -1,0 +1,12 @@
+description: >
+  8 x B200 links with our idealized computable switch: alpha-beta latency model,
+  multicast (F1), integer-add reduction (F2) and padding elimination (F4) on,
+  collectives not serialized, no staging copies.
+system:
+  gpus: 8
+  gpu: b200
+  topology: b200x8
+  collective_algorithm: {allgather: ring, reducescatter: ring, allreduce: ring}
+  switch: {F1: true, F2: true, F3: false, F4: true}
+  net: {latency_model: alpha_beta}
+  schedule: {serialize_collectives: false, staging_copies: false}

@@ -1,0 +1,10 @@
+description: >
+  8 x B200, Cerium as implemented but with NVLS disabled: every collective on ring.
+system:
+  gpus: 8
+  gpu: b200
+  topology: b200x8
+  collective_algorithm: {allgather: ring, reducescatter: ring, allreduce: ring}
+  switch: {F1: false, F2: false, F3: false, F4: false}
+  net: {latency_model: nccl, protocol: simple}
+  schedule: {serialize_collectives: true, staging_copies: true}

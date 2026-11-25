@@ -1,0 +1,12 @@
+description: >
+  8 x B200, Cerium as implemented. NCCL picks ring or NVLS per collective (nccl_like;
+  Cerium's NCCL config is never applied, NCCL_NVLS_ENABLE=auto, NVLS accepts uint32
+  sum). Collectives are serialized per GPU and copied through the staging buffer.
+system:
+  gpus: 8
+  gpu: b200
+  topology: b200x8
+  collective_algorithm: {allgather: nccl_like, reducescatter: nccl_like, allreduce: nccl_like}
+  switch: {F1: false, F2: false, F3: false, F4: false}
+  net: {latency_model: nccl, protocol: simple}
+  schedule: {serialize_collectives: true, staging_copies: true}

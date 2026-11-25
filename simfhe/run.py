@@ -1,0 +1,215 @@
+"""Run one simulation from a config file (PLAN Section 4.10).
+
+    python -m simfhe.run configs/keyswitch_p8.yaml
+    python -m simfhe.run configs/keyswitch_p8.yaml --set system.gpus=4 --out data/ks4
+    python -m simfhe.run results/<run>/config.json      # rerun a recorded run
+
+A config has three parts, as in ASTRA-sim: what runs (``workload``), on what machine
+(``system``) and how (``run``). Missing keys take the defaults below; ``baseline:``
+names a file in configs/ (``configs/baseline_<name>.yaml``) whose keys come first.
+Order of precedence: defaults < baseline < the file < --set overrides < sweep point.
+
+workload:
+  type: keyswitch | rescale | modraise | mixed     (bootstrap comes with A6)
+  ...                                             builder parameters
+system:
+  gpus: 8                                         P
+  gpu: b200 | {preset: b200, ops_eff: 1.0, ...}   GpuModel
+  topology: b200x8                                Fabric preset
+  fabric: {link_bw_GBps: 900, ...}                Fabric overrides
+  collective_algorithm: {allgather: ring, reducescatter: ring, allreduce: ring}
+  switch: {F1: false, F2: false, F3: false, F4: false}
+  security: {cc_mode: false, ...}                 SecurityConfig
+  net: {latency_model: nccl, protocol: simple, ...}   other NetConfig fields
+  cerium: {L: 51, limb_placement: round_robin, ...}   CeriumParams (P = gpus)
+  schedule: {serialize_collectives: true, staging_copies: false}
+run:
+  fidelity: L1
+  out: results/<name>
+  dump_trace: false                               write events.jsonl
+  sweep: {system.gpus: [2, 4, 8], ...}            grid; see simfhe.obs.sweep
+"""
+
+import argparse
+import copy
+from pathlib import Path
+
+import yaml
+
+from simfhe.multigpu.cerium_params import CeriumParams
+from simfhe.multigpu.events import write_jsonl
+from simfhe.multigpu.gpu_model import gpu_model
+from simfhe.multigpu.lowering import Trace
+from simfhe.netsim.analytic import NetConfig, SwitchFeatures
+from simfhe.netsim.scheduler import ScheduleConfig, schedule
+from simfhe.netsim.security import SecurityConfig
+from simfhe.netsim.topology import fabric
+from simfhe.obs import export, metrics
+from simfhe.workloads import keyswitch_mg
+
+CONFIG_DIR = Path(__file__).resolve().parent.parent / "configs"
+
+WORKLOADS = {
+    "keyswitch": keyswitch_mg.keyswitch,
+    "rescale": keyswitch_mg.rescale_op,
+    "modraise": keyswitch_mg.modraise_op,
+    "mixed": keyswitch_mg.mixed,
+}
+
+DEFAULTS = {
+    "workload": {"type": "keyswitch"},
+    "system": {
+        "gpus": 8,
+        "gpu": "b200",
+        "topology": "b200x8",
+        "fabric": {},
+        "collective_algorithm": {
+            "allgather": "ring",
+            "reducescatter": "ring",
+            "allreduce": "ring",
+        },
+        "switch": {"F1": False, "F2": False, "F3": False, "F4": False},
+        "security": {},
+        "net": {},
+        "cerium": {},
+        "schedule": {},
+    },
+    "run": {"fidelity": "L1", "out": "data/run", "dump_trace": False, "sweep": {}},
+}
+
+
+# -- config handling ---------------------------------------------------------------------
+
+
+def deep_merge(base: dict, over: dict) -> dict:
+    out = copy.deepcopy(base)
+    for k, v in (over or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = deep_merge(out[k], v)
+        else:
+            out[k] = copy.deepcopy(v)
+    return out
+
+
+def set_dotted(cfg: dict, key: str, value):
+    """cfg["a"]["b"]["c"] = value for key "a.b.c" (creating dicts as needed)."""
+    node = cfg
+    parts = key.split(".")
+    for p in parts[:-1]:
+        node = node.setdefault(p, {})
+    node[parts[-1]] = value
+
+
+def get_dotted(cfg: dict, key: str):
+    node = cfg
+    for p in key.split("."):
+        node = node[p]
+    return node
+
+
+def load_config(path=None, overrides=(), base: dict = None) -> dict:
+    """Merge defaults, the named baseline, the file and "key=value" overrides."""
+    raw = {}
+    if path is not None:
+        raw = yaml.safe_load(Path(path).read_text()) or {}
+        if "input" in raw and "net" in raw:  # a recorded run's config.json
+            raw = raw["input"]
+    cfg = deep_merge(DEFAULTS, base or {})
+    name = raw.get("baseline")
+    if name:
+        cfg = deep_merge(cfg, load_baseline(name))
+    cfg = deep_merge(cfg, raw)
+    for item in overrides:
+        key, _, value = item.partition("=")
+        set_dotted(cfg, key.strip(), yaml.safe_load(value))
+    return cfg
+
+
+def load_baseline(name: str) -> dict:
+    path = CONFIG_DIR / f"baseline_{name}.yaml"
+    if not path.exists():
+        known = sorted(
+            p.stem[len("baseline_") :] for p in CONFIG_DIR.glob("baseline_*")
+        )
+        raise KeyError(f"unknown baseline {name!r}; known: {known}")
+    data = yaml.safe_load(path.read_text()) or {}
+    data.pop("description", None)
+    return data
+
+
+def build(cfg: dict):
+    """(CeriumParams, NetConfig, GpuModel, ScheduleConfig) from a merged config."""
+    sysc = cfg["system"]
+    if cfg["run"].get("fidelity", "L1") != "L1":
+        raise ValueError("only fidelity L1 is implemented")
+    cp = CeriumParams(P=int(sysc["gpus"]), **sysc.get("cerium", {}))
+    g = sysc.get("gpu", "b200")
+    gpu = gpu_model(g) if isinstance(g, str) else gpu_model(**g)
+    ca = sysc.get("collective_algorithm", {})
+    net = NetConfig(
+        fabric=fabric(sysc.get("topology", "b200x8"), **sysc.get("fabric", {})),
+        security=SecurityConfig(**sysc.get("security", {})),
+        switch=SwitchFeatures(**sysc.get("switch", {})),
+        **{k: ca[k] for k in ("allgather", "reducescatter", "allreduce") if k in ca},
+        **sysc.get("net", {}),
+    )
+    sched = ScheduleConfig(**sysc.get("schedule", {}))
+    return cp, net, gpu, sched
+
+
+def build_trace(cfg: dict, cp: CeriumParams) -> Trace:
+    w = dict(cfg["workload"])
+    kind = w.pop("type")
+    if kind not in WORKLOADS:
+        raise KeyError(f"unknown workload {kind!r}; known: {sorted(WORKLOADS)}")
+    tr = Trace(cp)
+    WORKLOADS[kind](tr, **w)
+    return tr
+
+
+def run_config(cfg: dict, out=None, write=True):
+    """Build and schedule one run; write its directory. Returns (result, out path)."""
+    cp, net, gpu, sched = build(cfg)
+    tr = build_trace(cfg, cp)
+    res = schedule(tr, net, gpu, sched)
+    out = Path(out or cfg["run"]["out"])
+    if write:
+        export.write_run(res, out, {"input": cfg})
+        if cfg["run"].get("dump_trace"):
+            write_jsonl(tr.events, out / "events.jsonl")
+    return res, out
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Run one simfhe multi-GPU simulation.")
+    ap.add_argument("config", help="YAML (or a recorded config.json)")
+    ap.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="override a config key, e.g. system.gpus=4 (repeatable)",
+    )
+    ap.add_argument("--out", help="output directory (default: run.out)")
+    args = ap.parse_args(argv)
+    cfg = load_config(args.config, args.set)
+    if cfg["run"].get("sweep"):
+        from simfhe.obs.sweep import run_sweep
+
+        out = run_sweep(cfg, args.out)
+        print(f"wrote sweep to {out}")
+        return
+    res, out = run_config(cfg, args.out)
+    s = metrics.summary(res)
+    print(
+        f"makespan {s['makespan_us']:.1f} us on {s['gpus']} GPUs; "
+        f"{s['events']['comm']} collectives, {s['bytes']['wire'] / 2**20:.2f} MiB "
+        f"on the wire ({s['bytes']['padding'] / 2**20:.2f} MiB padding); "
+        f"comm hidden {s['comm_hidden_fraction']:.0%}"
+    )
+    print(f"wrote {out}")
+    return res
+
+
+if __name__ == "__main__":
+    main()

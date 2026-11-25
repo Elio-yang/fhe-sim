@@ -1,0 +1,10 @@
+# Both key-switching schemes at P = 2/4/8, ring only vs NCCL's choice.
+#   python -m simfhe.run configs/sweep_keyswitch.yaml
+baseline: ring_only
+workload: {type: keyswitch, scheme: bcast, level: 51}
+run:
+  out: data/sweep_keyswitch
+  sweep:
+    workload.scheme: [bcast, agg]
+    system.gpus: [2, 4, 8]
+    system.collective_algorithm.allgather: [ring, nccl_like]
