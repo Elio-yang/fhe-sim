@@ -27,8 +27,8 @@ first.
     latencies (the extra AllGather). F7's gain comes from the switch doing the sum
     and the special-limb broadcast in one switch op. The framing "pays when it
     replaces a collective" stands.
-- Report-ready: yes, once E10 is regenerated.
-- Commit: this entry's hash goes in the next entry.
+- Report-ready: yes (E10 report-ready).
+- Commit: d3ca5b8; results ba3a80e.
 - Open issues / next: D (packet level), then E.
 
 ## 2026-11-25 03:18  G2  In-switch what-ifs: F6 rescale assist, F7 accumulators, F8 offload bound  [done; results follow]
