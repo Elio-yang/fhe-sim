@@ -463,7 +463,8 @@ MARK = {
 }
 
 
-def _dots(out, rows, key, labels, name, xlabel, legend_rows=3):
+def _dots(out, rows, key, marks, name, xlabel, legend_rows=2, ncol=3):
+    """Rows = apps, one marker per (variant, label, color, marker) of ``marks``."""
     names = list(dict.fromkeys(r["app"] for r in rows))
     lab = {r["app"]: r["label"] for r in rows}
     n = len(names)
@@ -473,13 +474,12 @@ def _dots(out, rows, key, labels, name, xlabel, legend_rows=3):
     ax.set_ylim(n - 0.5, -0.5)
     ax.tick_params(axis="y", length=0)
     ax.grid(axis="y", visible=False)
-    for v in labels:
-        color, mk = MARK[v]
+    for v, label, color, mk in marks:
         xs = [
             num(next(r for r in rows if r["app"] == a and r["variant"] == v), key)
             for a in names
         ]
-        ax.plot(xs, range(n), mk, color=color, markersize=4, label=v)
+        ax.plot(xs, range(n), mk, color=color, markersize=4, label=label)
     ax.axvline(1.0, color=TEXT, linewidth=0.6)
     ax.set_xlabel(xlabel)
     h_, l_ = ax.get_legend_handles_labels()
@@ -488,26 +488,38 @@ def _dots(out, rows, key, labels, name, xlabel, legend_rows=3):
         l_,
         loc="upper center",
         bbox_to_anchor=(0.5, 1.0),
-        ncol=2,
+        ncol=ncol,
         borderaxespad=0.0,
         handlelength=1.0,
+        handletextpad=0.3,
         columnspacing=0.8,
-        fontsize=6.0,
+        fontsize=5.5,
     )
     save_fig(fig, out / name, rect=(0, 0, 1, 1 - (0.06 + 0.13 * legend_rows) / h))
     plt.close(fig)
 
 
+# the figure's six variants (the CSV keeps all eleven); short labels
+PROFILE_FIG = (
+    ("ring only", "ring only", TEXT, "|"),
+    (IDEAL, "ideal switch (same host)", TEAL, "D"),
+    (MAIN, "P4 main (F1+F2+F4+F7, 3 us)", BRICK, "^"),
+    ("P4-RMT F1-F4 (F3 2-pass)", "P4 F1-F4 (F3 2-pass)", NAVY, "v"),
+    ("P4+extern +F5 10x", "P4+extern +F5 10x", OCHRE, "s"),
+    (MAIN + ", agg 0.1", "P4 main, agg 0.1", PLUM, "x"),
+)
+
+
 def plot_profiles(out, rows):
-    labels = [v for v in MARK if v != "NVLS (as implemented)"]
     _dots(
         out,
         rows,
         "rel_nvls",
-        labels,
+        PROFILE_FIG,
         "fig_e11_profiles.pdf",
         "Time vs NCCL as implemented (NVLS), P = 8",
-        legend_rows=5,
+        legend_rows=3,
+        ncol=2,
     )
 
 
@@ -619,7 +631,7 @@ def plot_suite(out, rows):
         "D",
         color=TEAL,
         ms=3.5,
-        label="ideal switch F1+F2+F4",
+        label="ideal switch (same host)",
     )
     ax.plot(
         [num(r, "p4_rel_nvls") for r in rows],
@@ -627,13 +639,13 @@ def plot_suite(out, rows):
         "^",
         color=BRICK,
         ms=4,
-        label="P4-RMT F1+F2+F4+F7 (3 us)",
+        label="P4 main (3 us)",
     )
     for i in range(1, n):  # bands as in suite_all: Cerium kernels / apps, extra
         if rows[i]["tier"] != rows[i - 1]["tier"]:
             ax.axhline(i - 0.5, color=TEXT, lw=0.5)
     ax.axvline(1.0, color=TEXT, lw=0.6)
-    ax.set_xlabel("Time vs NCCL as implemented (NVLS), P = 8")
+    ax.set_xlabel("Time vs NCCL as implemented (NVLS), P = 8", loc="right")
     legend_top(ax, 2, fontsize=6)
     save_fig(fig, out / "fig_e11_suite.pdf")
     plt.close(fig)
