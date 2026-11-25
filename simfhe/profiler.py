@@ -84,6 +84,25 @@ class Profiler:
         self.data: Optional[Frame] = None
         _instrument_modules()
 
+    def record(self, fn, name: str = "record") -> Frame:
+        """Run ``fn()`` and return a root Frame whose children are the profiled calls.
+
+        Unlike ``profile``, ``fn`` need not be an instrumented function: everything it
+        calls in the instrumented modules is recorded under one root, so
+        ``report.accumulate`` gives the inclusive cost of the whole call.
+        """
+        global _active
+        root = Frame(name=name, stats=PerfCounter())
+        self.stack.append(root)
+        previous, _active = _active, self
+        try:
+            fn()
+        finally:
+            _active = previous
+            self.stack.pop()
+        self.data = root
+        return root
+
     def profile(self, target: str, *args, **kwargs):
         """Run ``target`` ("module.function") and store its call tree in ``self.data``."""
         global _active

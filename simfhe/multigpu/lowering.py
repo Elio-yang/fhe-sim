@@ -20,6 +20,9 @@ Cost model of a ComputeEvent (our assumption, PLAN 4.4):
 - HBM bytes follow a kernel IO model: each kernel reads its input limbs and writes its
   output limbs once, and key-multiply kernels also read their key limbs. SimFHE's own
   DRAM counters (built for its cache styles) are not used here.
+- Automorphisms (0 modular ops) are placed by assumption, since Cerium's key-switch
+  code has none: a plain rotation permutes its input before the key switch, a hoisted
+  rotation permutes the raised digits. Only HBM bytes depend on this choice.
 """
 
 from contextlib import contextmanager
@@ -50,17 +53,10 @@ KS_INPUTS = (ROTATION, RELIN)
 def measure(fn) -> PerfCounter:
     """Inclusive SimFHE cost of everything ``fn()`` calls.
 
-    Records the calls under a private root frame of SimFHE's call-tree profiler (the
-    same mechanism ``runner`` uses), then sums the tree.
+    Records the calls with SimFHE's call-tree profiler (``Profiler.record``, the same
+    mechanism ``runner`` uses), then sums the tree.
     """
-    prof = profiler.Profiler("multigpu")
-    root = profiler.Frame(name="kernel", stats=PerfCounter())
-    prof.stack.append(root)
-    previous, profiler._active = profiler._active, prof
-    try:
-        fn()
-    finally:
-        profiler._active = previous
+    root = profiler.Profiler("multigpu").record(fn, name="kernel")
     return report.accumulate(root).stats
 
 
@@ -250,7 +246,11 @@ def _mod_down(tr: Trace, gpu, ext_limbs: int, out_limbs: int, polys: int, deps):
 
 
 def _pmul(tr: Trace, gpu, limbs: int, polys: int, deps):
-    """Fold the input's ct0 (and ct1 for relinearization) in, times P (Cerium Pmu)."""
+    """Fold the input's ct0 (and ct1 for relinearization) in, times P (Cerium Pmu).
+
+    Charged over all `limbs`. For aggregation (L + K) this is an upper bound: ct0 is
+    only nonzero on the GPU's own limbs.
+    """
     a = tr.arch
 
     def fn():
@@ -424,7 +424,8 @@ def bcast_ks(
                 ext = len(own[r]) + K
                 deps = raised[r]
                 if hoisted:
-                    # Permute the raised digits and the input's ct0.
+                    # Permute the raised digits (the input's ct0 is permuted too, at
+                    # 0 modular ops; its HBM bytes are not counted here).
                     deps = (_automorph(tr, g, ext, len(digits), 0, deps),)
                 deps = (_key_mult(tr, g, len(digits), ext, False, deps),)
                 deps = (_pmul(tr, g, ext, pmul_polys, deps),)

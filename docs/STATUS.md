@@ -4,6 +4,60 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-24 19:01  A3  Analytic network model L1  [done]
+- Implemented:
+  - `netsim/topology.py`: a switch `Fabric` with presets b200x8 and h100x8. Per-link
+    bandwidths follow NCCL (18 x 40.1 and 18 x 20.6 GB/s), plus the NVLS efficiency,
+    the Blackwell plateau flag, and hop and switch latency knobs.
+  - `netsim/security.py`: `SecurityConfig` with knobs cc_mode, cc_bw_factor
+    (156 / 185), crypto_latency_us, nvls_in_cc and fhe_flows_exempt. Also
+    `payload_bytes`: what the switch sees (ciphertext, zero padding, plaintext).
+  - `netsim/analytic.py`: `NetConfig` and `SwitchFeatures` (F1 to F4), plus
+    `select_algorithm`:
+    - F2 falls back when P * q >= 2^32;
+    - switch features fall back under CC unless a what-if knob keeps them.
+  - `time_collective` returns a `CollectiveTiming`:
+    - latency and bandwidth parts, bound, algBW and busBW;
+    - bytes per uplink and downlink;
+    - a collectives.csv row.
+  - Latency models:
+    - "nccl" reproduces NCCL 2.32's ring formula (base + steps * hw latency,
+      Blackwell plateau, protocol factors, LL clamp) and its NVLS formula;
+    - "alpha_beta" is our idealized fabric (sync + steps * (2 hops + switch)).
+  - Review notes from A2:
+    - `Profiler.record(fn)`, a public helper in simfhe/profiler.py (additive; the
+      full-tree hash is unchanged), now used by `lowering.measure`;
+    - the hoisted-automorph comment, the Pmu upper-bound note, and the automorphism
+      assumption are documented in lowering.py.
+  - CSV writers use LF line endings.
+- Files:
+  - simfhe/netsim/{topology,security,analytic,__init__}.py
+  - simfhe/profiler.py, simfhe/multigpu/{lowering,events}.py
+  - experiments/table2_sizes.py
+  - tests/test_analytic.py
+- Tests: pytest: 115 passed, 1 skipped. Each NCCL check restates the formula with its
+  source file. Ring AllGather at P = 8 on B200 takes 62.873 us; NVLS ReduceScatter
+  takes 92.009 us.
+- Experiments: none yet (E5 and E6 come in A7).
+- Key observations (NCCL model, 8 x B200, L = 51):
+  - At NCCL's constants, every FHE collective of one key switch or rescale is
+    latency-bound or close to it:
+    - bcast AG: 45.1 us of latency vs 17.8 us of bandwidth;
+    - agg RS: 45.1 vs 35.6 us;
+    - rescale AG: 45.1 vs 5.1 us.
+  - Switch features shorten the step count, not the busiest link. Each GPU's
+    downlink (AllGather) or uplink (ReduceScatter) still carries (P - 1) m limbs. So
+    F1 and F2 pay off through latency, plus F4 for padding.
+  - Under NCCL's NVLS model (25 us, efficiency 0.74), the agg RS gets slower than ring
+    (92 vs 81 us). In the alpha_beta model, F1 + F2 + F4 cuts agg RS from 53.7 to
+    37.0 us and rescale from 23.2 to 5.0 us.
+- Report-ready: no (feeds E5 and E6 in A7)
+- Commit: A2 was 592a1ec (results 179f717); this entry's hash goes in the next entry.
+- Open issues / next:
+  - The F2 ALU rate and the reduction buffer are not modeled yet (L2, Milestone D).
+  - Topologies other than one switch come in B1.
+  - Next step: A4 (scheduler and observability core).
+
 ## 2026-11-24 18:47  A2  Lowering: key switching, rescale, ModRaise  [done]
 - Implemented:
   - `simfhe/multigpu/lowering.py`: a `Trace` builder with ids, hierarchical scopes, and

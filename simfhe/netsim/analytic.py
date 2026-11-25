@@ -1,0 +1,308 @@
+"""L1 analytic timing of one collective on a switch fabric (PLAN Sections 4.5, 5.3).
+
+time = latency part + (bytes on the busiest link) / (effective link bandwidth)
+
+Two latency/bandwidth models, chosen by ``NetConfig.latency_model``:
+
+- "nccl" (default): NCCL 2.32's own tuning model, so defaults trace back to a real
+  library (src/tuning/ring.cc, nvls.cc, cost_model.cc, model.h).
+  - ring: lat = baseLat + steps * hwLat (times the Blackwell ring plateau factor),
+    bandwidth = busBW (* protocol factor); this equals NCCL's lat + S / algBW with
+    algBW = busBW * P / steps, since the ring's busiest link carries S * steps / P.
+  - switch algorithms use NCCL's NVLS model: lat = 25 us; AllGather / ReduceScatter
+    bandwidth busBW * eff * (nCh - 1) / nCh * (P - 1) / P against S; AllReduce
+    2 * busBW * eff * (nCh - 1) / nCh, times P / (2 (P - 1)). The NVLS bandwidth is
+    turned into an effective per-link bandwidth, so F4 (fewer bytes on the links)
+    shortens the bandwidth part proportionally (our assumption).
+  - direct is not an NCCL algorithm: ring constants with 1 step (2 for AllReduce)
+    (our assumption).
+- "alpha_beta": our idealized fabric. Each step costs 2 hops + one switch traversal;
+  lat = collective_sync_us + steps * (2 * hop_latency_us + switch_latency_ns / 1000);
+  bandwidth = link bandwidth * link_efficiency.
+
+Confidential computing (security.SecurityConfig) scales link bandwidth by cc_bw_factor,
+adds crypto_latency_us per step, and removes the switch features unless a what-if
+knob keeps them.
+"""
+
+from dataclasses import asdict, dataclass, field
+from typing import Dict, List, Optional, Tuple
+
+from simfhe.multigpu.cerium_params import CeriumParams
+from simfhe.multigpu.events import Collective, CommEvent
+from simfhe.netsim.collectives import Algorithm, Volume, volume
+from simfhe.netsim.security import SecurityConfig
+from simfhe.netsim.topology import Fabric
+
+NCCL = "nccl"
+ALPHA_BETA = "alpha_beta"
+LATENCY_MODELS = (NCCL, ALPHA_BETA)
+
+PROTOCOLS = ("ll", "ll128", "simple")
+
+# NCCL 2.32 src/tuning/cost_model.cc:148-170 (ncclTunerConstantsDefaults), in us.
+NCCL_BASE_LAT = {"ring": {"ll": 6.6, "ll128": 14.0, "simple": 8.4}}
+NCCL_HW_LAT_NVLINK = {
+    "ring": {"ll": 0.6, "ll128": 1.9, "simple": 3.4},
+    "nvls": {"simple": 25.0},
+}
+# src/tuning/ring.cc: LL halves the bus bandwidth (clamped to llMaxBw), LL128 * 0.92.
+NCCL_RING_PROTO_FACTOR = {"ll": 0.5, "ll128": 0.92, "simple": 1.0}
+# src/tuning/cost_model.cc llMaxBws, single node: Hopper 141.0, Blackwell 2 * 141.2.
+NCCL_LL_MAX_BW = {True: 2 * 141.2, False: 141.0}  # keyed by Fabric.blackwell_nvlink
+
+
+@dataclass(frozen=True)
+class SwitchFeatures:
+    """The computable switch (PLAN 4.7). All off by default.
+
+    F1: multicast (AllGather in one step). F2: integer-add reduction
+    (ReduceScatter / AllReduce in the switch; needs P * q < 2^32, else the call falls
+    back). F3: mod-aware reduction (no overflow limit). F4: padding elimination
+    (only real limbs cross the links, for the switch algorithms).
+    """
+
+    F1: bool = False
+    F2: bool = False
+    F3: bool = False
+    F4: bool = False
+
+
+@dataclass(frozen=True)
+class NetConfig:
+    """Network knobs of one run (PLAN 5.4 and 7.5)."""
+
+    fabric: Fabric = field(default_factory=Fabric)
+    security: SecurityConfig = field(default_factory=SecurityConfig)
+    switch: SwitchFeatures = field(default_factory=SwitchFeatures)
+    latency_model: str = NCCL
+    protocol: str = "simple"
+    # Algorithm used when no switch feature applies (or one falls back).
+    allgather: str = "ring"
+    reducescatter: str = "ring"
+    allreduce: str = "ring"
+    # NCCL details: ring channels for the plateau rule, NVLS channels for its
+    # (nCh - 1) / nCh bandwidth factor. Our guesses for 8 x B200; knobs.
+    nccl_channels: int = 16
+    nvls_channels: int = 16
+    # alpha_beta model only (our assumptions).
+    collective_sync_us: float = 2.0
+    link_efficiency: float = 1.0
+
+    def __post_init__(self):
+        if self.latency_model not in LATENCY_MODELS:
+            raise ValueError(f"latency_model must be one of {LATENCY_MODELS}")
+        if self.protocol not in PROTOCOLS:
+            raise ValueError(f"protocol must be one of {PROTOCOLS}")
+
+    def to_dict(self):
+        return asdict(self)
+
+
+@dataclass
+class CollectiveTiming:
+    """Timing and traffic of one collective call (one row of collectives.csv)."""
+
+    event_id: int
+    collective: str
+    origin: str
+    algorithm: str
+    protocol: str
+    P: int
+    steps: int
+    chunk_limbs: int
+    buffer_bytes: int  # S, as in nccl-tests
+    wire_bytes: int  # bytes the GPUs sent
+    real_bytes: int  # of which not padding
+    max_link_bytes: int
+    latency_us: float
+    bandwidth_us: float
+    encrypted: bool
+    eliminate_padding: bool
+    volume: Volume
+    group: Tuple[int, ...]
+    notes: List[str] = field(default_factory=list)
+
+    @property
+    def time_us(self) -> float:
+        return self.latency_us + self.bandwidth_us
+
+    @property
+    def bound(self) -> str:
+        """ "latency" or "bandwidth": which part dominates."""
+        return "latency" if self.latency_us >= self.bandwidth_us else "bandwidth"
+
+    @property
+    def algbw_GBps(self) -> float:
+        """S / time, as nccl-tests reports it."""
+        return self.buffer_bytes / (1e3 * self.time_us) if self.time_us else 0.0
+
+    @property
+    def busbw_GBps(self) -> float:
+        """algBW times NCCL's bus factor: 2 (P - 1) / P for AllReduce, else (P - 1) / P."""
+        P = self.P
+        factor = 2 * (P - 1) / P if self.collective == "allreduce" else (P - 1) / P
+        return self.algbw_GBps * factor
+
+    def links(self, fabric: Fabric) -> Dict[str, Tuple[int, int]]:
+        """Bytes per link and direction: {link name: (bytes, real bytes)}."""
+        out = {}
+        v = self.volume
+        for r, g in enumerate(self.group):
+            out[fabric.uplink(g)] = (v.send[r], v.send_real[r])
+            out[fabric.downlink(g)] = (v.recv[r], v.recv_real[r])
+        return out
+
+    def to_row(self) -> dict:
+        return {
+            "id": self.event_id,
+            "collective": self.collective,
+            "origin": self.origin,
+            "algorithm": self.algorithm,
+            "protocol": self.protocol,
+            "P": self.P,
+            "steps": self.steps,
+            "chunk_limbs": self.chunk_limbs,
+            "buffer_bytes": self.buffer_bytes,
+            "wire_bytes": self.wire_bytes,
+            "real_bytes": self.real_bytes,
+            "padding_bytes": self.wire_bytes - self.real_bytes,
+            "max_link_bytes": self.max_link_bytes,
+            "latency_us": self.latency_us,
+            "bandwidth_us": self.bandwidth_us,
+            "time_us": self.time_us,
+            "bound": self.bound,
+            "algbw_GBps": self.algbw_GBps,
+            "busbw_GBps": self.busbw_GBps,
+            "encrypted": self.encrypted,
+            "eliminate_padding": self.eliminate_padding,
+            "notes": "; ".join(self.notes),
+        }
+
+
+def select_algorithm(event: CommEvent, net: NetConfig, cp: CeriumParams = None):
+    """(algorithm, eliminate_padding, notes) for ``event`` under ``net``."""
+    cp = cp or CeriumParams()
+    coll, P, notes = event.collective, event.P, []
+    sw_ok = net.security.switch_features_available()
+    feat = net.switch
+    default = {
+        Collective.ALLGATHER: net.allgather,
+        Collective.REDUCESCATTER: net.reducescatter,
+        Collective.ALLREDUCE: net.allreduce,
+    }[coll]
+    alg = Algorithm(default)
+
+    if coll == Collective.ALLGATHER and feat.F1:
+        alg = Algorithm.SWITCH_MULTICAST
+    elif coll != Collective.ALLGATHER and (feat.F2 or feat.F3):
+        if feat.F3 or cp.int_add_fits(P):
+            alg = Algorithm.SWITCH_REDUCE
+        else:
+            notes.append(
+                f"F2 integer add would overflow (P={P}, P*q >= 2^32): fell back to "
+                f"{default}"
+            )
+    if alg in (Algorithm.SWITCH_MULTICAST, Algorithm.SWITCH_REDUCE) and not sw_ok:
+        notes.append(f"switch features unavailable under CC: fell back to {default}")
+        alg = Algorithm(default)
+        if alg in (Algorithm.SWITCH_MULTICAST, Algorithm.SWITCH_REDUCE):
+            alg = Algorithm.RING
+    is_switch = alg in (Algorithm.SWITCH_MULTICAST, Algorithm.SWITCH_REDUCE)
+    return alg, bool(feat.F4 and is_switch), notes
+
+
+def _ring_plateau(net: NetConfig, coll: Collective, P: int, S: int, steps: int):
+    """NCCL's Blackwell single-NVLink-domain ring/Simple latency factor (ring.cc)."""
+    if not (net.fabric.blackwell_nvlink and net.protocol == "simple"):
+        return 1.0
+    per_rank_channel = S / (net.nccl_channels * P)
+    if per_rank_channel < 64:
+        return 1.0
+    max_delta, delta = 0.4, 0.1  # plateauFactor 1.4 for compCap >= 80
+    step_scale = 1.0 - (delta / max_delta) ** max(0, steps - 1)
+    eff = max_delta
+    if per_rank_channel > 256 * 1024:
+        eff -= delta * min(1.0, (per_rank_channel - 256 * 1024) / (256.0 * 1024))
+    return 1.0 + step_scale * eff
+
+
+def _nccl_model(alg, coll, P, S, steps, plain: Volume, net: NetConfig, notes):
+    """(latency_us, effective link bandwidth GB/s) under NCCL's tuning model."""
+    fab, proto = net.fabric, net.protocol
+    bus = fab.bus_bw_GBps
+    if alg in (Algorithm.SWITCH_MULTICAST, Algorithm.SWITCH_REDUCE):
+        if proto != "simple":
+            notes.append("NVLS runs the Simple protocol only")
+        lat = NCCL_HW_LAT_NVLINK["nvls"]["simple"]
+        ch = (net.nvls_channels - 1) / net.nvls_channels
+        if coll == Collective.ALLREDUCE:
+            nvls_bw = 2 * bus * fab.nvls_efficiency * ch * P / (2 * (P - 1))
+        else:
+            nvls_bw = bus * fab.nvls_efficiency * ch * (P - 1) / P
+        t_bw = S / (1e3 * nvls_bw)  # NCCL's bandwidth time for the padded call
+        max_link = max(max(plain.send), max(plain.recv))
+        return lat, max_link / (1e3 * t_bw)
+    base = NCCL_BASE_LAT["ring"][proto]
+    hw = NCCL_HW_LAT_NVLINK["ring"][proto]
+    lat = base + steps * hw
+    if alg == Algorithm.RING:
+        lat *= _ring_plateau(net, coll, P, S, steps)
+    link_bw = bus * NCCL_RING_PROTO_FACTOR[proto]
+    if proto == "ll":
+        link_bw = min(link_bw, NCCL_LL_MAX_BW[fab.blackwell_nvlink])
+    return lat, link_bw
+
+
+def _alpha_beta_model(steps, net: NetConfig):
+    fab = net.fabric
+    step = 2 * fab.hop_latency_us + fab.switch_latency_ns / 1000.0
+    return net.collective_sync_us + steps * step, fab.bus_bw_GBps * net.link_efficiency
+
+
+def time_collective(
+    event: CommEvent, net: Optional[NetConfig] = None, cp: CeriumParams = None
+) -> CollectiveTiming:
+    """L1 timing of one collective call (see the module docstring)."""
+    net = net or NetConfig()
+    alg, f4, notes = select_algorithm(event, net, cp)
+    vol = volume(event, alg, eliminate_padding=f4)
+    P, S, coll = event.P, event.buffer_bytes, event.collective
+    steps = vol.steps
+    max_link = max(max(vol.send), max(vol.recv)) if P > 1 else 0
+    encrypted = net.security.link_encrypted() and P > 1
+
+    if P == 1:
+        lat, bw_us = 0.0, 0.0
+    else:
+        if net.latency_model == NCCL:
+            plain = volume(event, alg) if f4 else vol
+            lat, link_bw = _nccl_model(alg, coll, P, S, steps, plain, net, notes)
+        else:
+            lat, link_bw = _alpha_beta_model(steps, net)
+        if encrypted:
+            link_bw *= net.security.cc_bw_factor
+            lat += steps * net.security.crypto_latency_us
+        bw_us = max_link / (1e3 * link_bw)
+
+    return CollectiveTiming(
+        event_id=event.id,
+        collective=coll.value,
+        origin=event.origin.value,
+        algorithm=alg.value,
+        protocol="simple" if alg.value.startswith("switch") else net.protocol,
+        P=P,
+        steps=steps,
+        chunk_limbs=event.chunk_limbs,
+        buffer_bytes=S,
+        wire_bytes=vol.wire_bytes,
+        real_bytes=sum(vol.send_real),
+        max_link_bytes=max_link,
+        latency_us=lat,
+        bandwidth_us=bw_us,
+        encrypted=encrypted,
+        eliminate_padding=f4,
+        volume=vol,
+        group=event.group,
+        notes=notes,
+    )

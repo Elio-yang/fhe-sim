@@ -144,7 +144,7 @@ def main(argv=None):
     out.mkdir(parents=True, exist_ok=True)
     columns = COLUMNS[:5] + [f"m_P{P}" for P in gpus] + COLUMNS[5:]
     with open(out / "table2.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=columns)
+        w = csv.DictWriter(f, fieldnames=columns, lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
 
