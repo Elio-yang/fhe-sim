@@ -44,6 +44,12 @@ re-run at the current HEAD reproduces its committed CSVs.
 |---|---|---|---|
 | `e9_switch_bconv` | `python -m experiments.e9_switch_bconv` | F5, BConv in the switch. MAC-rate sweeps (0.1-100x B200-equivalents, nccl and alpha-beta, streaming / store-forward / half step latency) with break-even rates and the infinite-rate floor. One KS at P = 8: break-even 1.45x (nccl) / 1.34x (alpha-beta), floor 0.757 / 0.603. Hoisted groups and the bootstrap lose under nccl (every rotation's ModDown is a switch round trip); bootstrap under alpha-beta: break-even 1.68x, floor 0.919. Total work = 1.00x the 1-GPU work at every P. `fig_e9_{ks,bootstrap,breakdown,suite,total_work}.pdf`, `break_even.csv`, `bytes_table.tex` | report-ready |
 
+## Topology (Milestone B)
+
+| Dir | Command | What it shows | Status |
+|---|---|---|---|
+| `e4_topology` | `python -m experiments.e4_topology` | E4: bootstrap at P = 8 on switch / mesh / ring / PCIe at equal per-GPU bandwidth (ring only equal everywhere; best 0.90-0.99; PCIe at its real 48 GB/s 1.86x), bootstrap and QKV projection at P = 16 on one 16-GPU NVLink domain vs two B200 servers (rings 1.63x slower across the NIC; hierarchical / HD recover to 0.86x), crossover map with the bootstrap's AllGather sizes, busBW curves, switch features vs extra bandwidth (F1-F4 0.994x vs 2x bandwidth 0.956x), scaling to P = 16. `fig_e4_fabrics.pdf`, `fig_e4_crossover.pdf` | ready |
+
 ## Caveats that every use must carry
 
 - Cross-partition padding (Llama: 71% of its collective payload, 84% of wire bytes at
@@ -56,6 +62,10 @@ re-run at the current HEAD reproduces its committed CSVs.
 - Llama-3-8B is simulated as one block x 32; two blocks take 2x one block to within
   1e-3 (tests/test_transformer.py).
 - Everything except the C0 calibration (bootstrap at P = 1 and 8) is a prediction.
+- E4: halving-doubling and direct are not NCCL algorithms (direct is left out of
+  "best" under the nccl model); halving-doubling is topology-unaware recursive
+  doubling. L1.5 queues only GPU ports (links through other GPUs on a ring are not
+  separate queues); with Cerium's serialized collectives it equals L1.
 
 ## Reproducibility record
 
