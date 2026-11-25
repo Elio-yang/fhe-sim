@@ -1,0 +1,81 @@
+{
+  "experiment": "talk",
+  "git": "a8d56b21b72356b95dd8a200d28a2a184b7dd6cc",
+  "calibration": {
+    "gpu_preset": "<gpu>_cerium",
+    "kernel_fixed_us": 4.631,
+    "scale": 1.5982469359699063,
+    "fit_on_ms": {
+      "1": 14.5,
+      "8": 7.5
+    }
+  },
+  "command": "python -m experiments.talk",
+  "figures": [
+    [
+      "fig_suite_summary",
+      "suite_eval",
+      [],
+      "suite_eval",
+      "fig_suite_summary.pdf"
+    ],
+    [
+      "fig_validation",
+      "c_validation",
+      [],
+      "c_validation",
+      "fig_validation.pdf"
+    ],
+    [
+      "fig_e9_ks",
+      "e9_switch_bconv",
+      [],
+      "e9_switch_bconv",
+      "fig_e9_ks.pdf"
+    ],
+    [
+      "fig_e4_fabrics",
+      "e4_topology",
+      [],
+      "e4_topology",
+      "fig_e4_fabrics.pdf"
+    ],
+    [
+      "fig_e10_bootstrap",
+      "e10_switch_whatifs",
+      [],
+      "e10_switch_whatifs",
+      "fig_e10_bootstrap.pdf"
+    ],
+    [
+      "fig_switch_ladder",
+      "e5_switch_ladder",
+      [],
+      "e5_switch_ladder",
+      "fig_switch_ladder.pdf"
+    ],
+    [
+      "fig_breakdown",
+      "e3_bootstrap_scaling",
+      [],
+      "e3_bootstrap_scaling",
+      "fig_breakdown.pdf"
+    ],
+    [
+      "fig_ks_speedup",
+      "e1_keyswitch",
+      [],
+      "e1_keyswitch",
+      "fig_ks_speedup.pdf"
+    ],
+    [
+      "fig_suite_all",
+      "suite_eval",
+      [
+        "--combined"
+      ],
+      "suite_all",
+      "fig_suite_summary.pdf"
+    ]
+  ]
+}

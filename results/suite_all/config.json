@@ -1,0 +1,18 @@
+{
+  "experiment": "suite_all",
+  "git": "a8d56b21b72356b95dd8a200d28a2a184b7dd6cc",
+  "calibration": {
+    "gpu_preset": "<gpu>_cerium",
+    "kernel_fixed_us": 4.631,
+    "scale": 1.5982469359699063,
+    "fit_on_ms": {
+      "1": 14.5,
+      "8": 7.5
+    }
+  },
+  "command": "python -m experiments.suite_all --combined",
+  "sources": [
+    "results/suite_eval",
+    "results/suite_extra"
+  ]
+}

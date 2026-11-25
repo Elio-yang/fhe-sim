@@ -1,0 +1,26 @@
+{
+  "experiment": "suite_all",
+  "apps": [
+    "linear_transform",
+    "evalmod",
+    "bootstrap",
+    "llama_matmul",
+    "llama_softmax",
+    "llama_rmsnorm",
+    "llama_silu",
+    "bert_gelu",
+    "bert_layernorm",
+    "llama_block",
+    "bert",
+    "resnet20",
+    "helr",
+    "gemv",
+    "gemm_ctpt",
+    "gemm_ctct",
+    "enc_stats",
+    "llama_decode",
+    "gpt2",
+    "simplepir",
+    "simplepir_b64"
+  ]
+}

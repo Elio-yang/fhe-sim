@@ -1,0 +1,64 @@
+app,label,tier,variant,time_us,slowdown
+linear_transform,LinTrans,kernel,CC on,887.4781079044636,1.015269896151268
+linear_transform,LinTrans,kernel,NVLS kept,886.029795986618,1.0136130355737178
+linear_transform,LinTrans,kernel,FHE exempt,874.1302300686315,1.0
+evalmod,EvalMod,kernel,CC on,2827.082619449613,1.0197211214116468
+evalmod,EvalMod,kernel,NVLS kept,2814.75402217426,1.0152742294274633
+evalmod,EvalMod,kernel,FHE exempt,2772.4076319375954,1.0
+bootstrap,Bootstrap,kernel,CC on,8104.073735985134,1.080537899269668
+bootstrap,Bootstrap,kernel,NVLS kept,7604.575087826574,1.0139384040586734
+bootstrap,Bootstrap,kernel,FHE exempt,7500.036547966204,1.0
+llama_matmul,Matmul (QKV),kernel,CC on,64887.70035079327,1.0379427884807884
+llama_matmul,Matmul (QKV),kernel,NVLS kept,63208.809078533384,1.01108726610498
+llama_matmul,Matmul (QKV),kernel,FHE exempt,62515.68108659228,1.0
+llama_softmax,Softmax,kernel,CC on,308966.45114898274,1.0002203136074916
+llama_softmax,Softmax,kernel,NVLS kept,308966.45114898274,1.0002203136074916
+llama_softmax,Softmax,kernel,FHE exempt,308898.3966288731,1.0
+llama_rmsnorm,RMSNorm,kernel,CC on,122601.96854677208,1.006952804337373
+llama_rmsnorm,RMSNorm,kernel,NVLS kept,122352.35640964002,1.004902693360681
+llama_rmsnorm,RMSNorm,kernel,FHE exempt,121755.42688661611,1.0
+llama_silu,SiLU,kernel,CC on,206879.6136471957,1.0001919284777805
+llama_silu,SiLU,kernel,NVLS kept,206879.6136471957,1.0001919284777805
+llama_silu,SiLU,kernel,FHE exempt,206839.91517713154,1.0
+bert_gelu,GELU,kernel,CC on,34184.03025654956,1.0
+bert_gelu,GELU,kernel,NVLS kept,34184.03025654956,1.0
+bert_gelu,GELU,kernel,FHE exempt,34184.03025654956,1.0
+bert_layernorm,LayerNorm,kernel,CC on,65806.61350388978,1.0
+bert_layernorm,LayerNorm,kernel,NVLS kept,65806.61350388978,1.0
+bert_layernorm,LayerNorm,kernel,FHE exempt,65806.61350388978,1.0
+llama_block,Llama-3-8B,app,CC on,1171103.3569329071,1.0040823739755456
+llama_block,Llama-3-8B,app,NVLS kept,1168434.0366655889,1.0017937481125565
+llama_block,Llama-3-8B,app,FHE exempt,1166341.9130604411,1.0
+bert,BERT-base,app,CC on,8877201.439863257,1.0014879371325793
+bert,BERT-base,app,NVLS kept,8873753.359492566,1.0010989394376522
+bert,BERT-base,app,FHE exempt,8864012.346748888,1.0
+resnet20,ResNet-20,app,CC on,355109.55158029584,1.0331072825773167
+resnet20,ResNet-20,app,NVLS kept,345953.4379714659,1.0064697347915916
+resnet20,ResNet-20,app,FHE exempt,343729.5986283204,1.0
+helr,HELR,app,CC on,64340.19152731893,1.14318118305302
+helr,HELR,app,NVLS kept,57119.414749027776,1.014884142835729
+helr,HELR,app,FHE exempt,56281.709742186045,1.0
+gemv,GEMV (ext.),kernel,CC on,4516.870656245366,1.0065796087028513
+gemv,GEMV (ext.),kernel,NVLS kept,4492.684268351498,1.001189699025344
+gemv,GEMV (ext.),kernel,FHE exempt,4487.345677572508,1.0
+gemm_ctpt,GEMM ct x pt,kernel,CC on,28763.875801655122,1.0026434698004276
+gemm_ctpt,GEMM ct x pt,kernel,NVLS kept,28735.579881336136,1.001657138197362
+gemm_ctpt,GEMM ct x pt,kernel,FHE exempt,28688.03983471858,1.0
+gemm_ctct,GEMM ct x ct,kernel,CC on,55984.64182838488,1.0
+gemm_ctct,GEMM ct x ct,kernel,NVLS kept,55984.64182838488,1.0
+gemm_ctct,GEMM ct x ct,kernel,FHE exempt,55984.64182838488,1.0
+enc_stats,Stats (ext.),kernel,CC on,15675.589046714862,1.2030237220488795
+enc_stats,Stats (ext.),kernel,NVLS kept,13314.882734041907,1.0218512196011147
+enc_stats,Stats (ext.),kernel,FHE exempt,13030.157892495785,1.0
+llama_decode,Llama decode (what-if),app,CC on,377837.179462438,1.099821860064444
+llama_decode,Llama decode (what-if),app,NVLS kept,349003.6101931941,1.0158920841987809
+llama_decode,Llama decode (what-if),app,FHE exempt,343543.9803317772,1.0
+gpt2,GPT-2 small (ext.),app,CC on,9253477.908028038,1.001594020630147
+gpt2,GPT-2 small (ext.),app,NVLS kept,9248726.388039626,1.0010797173534114
+gpt2,GPT-2 small (ext.),app,FHE exempt,9238751.148101171,1.0
+simplepir,SimplePIR (non-FHE),app,CC on,87.14193244742805,1.2972222378612224
+simplepir,SimplePIR (non-FHE),app,NVLS kept,67.23140326038255,1.0008278327382654
+simplepir,SimplePIR (non-FHE),app,FHE exempt,67.17579293976807,1.0
+simplepir_b64,SimplePIR x64 (non-FHE),app,CC on,1063.103987516497,1.012371082477345
+simplepir_b64,SimplePIR x64 (non-FHE),app,NVLS kept,1053.6720140768352,1.003389216852596
+simplepir_b64,SimplePIR x64 (non-FHE),app,FHE exempt,1050.1129535575087,1.0

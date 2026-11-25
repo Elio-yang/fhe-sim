@@ -1,0 +1,169 @@
+app,label,tier,model,step,time_us,relative
+linear_transform,LinTrans,kernel,alpha_beta,ring,824.5449811191188,1.0
+linear_transform,LinTrans,kernel,alpha_beta,+F1,810.7449811191188,0.9832634964544084
+linear_transform,LinTrans,kernel,alpha_beta,+F2,796.9449811191189,0.9665269929088166
+linear_transform,LinTrans,kernel,alpha_beta,+F4,794.7658954998337,0.9638842194165476
+linear_transform,LinTrans,kernel,nccl,ring,878.4986920566189,1.0
+linear_transform,LinTrans,kernel,nccl,+F1,874.1302300686315,0.9950273551600167
+linear_transform,LinTrans,kernel,nccl,+F2,874.1302300686315,0.9950273551600167
+linear_transform,LinTrans,kernel,nccl,+F4,870.0276676965999,0.9903573853477371
+evalmod,EvalMod,kernel,alpha_beta,ring,2294.4396201299205,1.0
+evalmod,EvalMod,kernel,alpha_beta,+F1,2151.8396201299197,0.9378497482570816
+evalmod,EvalMod,kernel,alpha_beta,+F2,2138.0396201299195,0.9318352077658313
+evalmod,EvalMod,kernel,alpha_beta,+F4,2122.0596589218303,0.9248705611183923
+evalmod,EvalMod,kernel,nccl,ring,2792.2451865361704,1.0
+evalmod,EvalMod,kernel,nccl,+F1,2779.0201501371203,0.9952636550461903
+evalmod,EvalMod,kernel,nccl,+F2,2772.4076319375954,0.9928954825692855
+evalmod,EvalMod,kernel,nccl,+F4,2764.2025071935323,0.9899569423638525
+bootstrap,Bootstrap,kernel,alpha_beta,ring,7006.43012520101,1.0
+bootstrap,Bootstrap,kernel,alpha_beta,+F1,6808.630125201012,0.9717687900306686
+bootstrap,Bootstrap,kernel,alpha_beta,+F2,6477.063441909239,0.9244455915734143
+bootstrap,Bootstrap,kernel,alpha_beta,+F4,6430.9394629677,0.9178624988832241
+bootstrap,Bootstrap,kernel,nccl,ring,8018.668013823301,1.0
+bootstrap,Bootstrap,kernel,nccl,+F1,7920.8867439963515,0.9878057964666469
+bootstrap,Bootstrap,kernel,nccl,+F2,7500.036547966204,0.9353219930089345
+bootstrap,Bootstrap,kernel,nccl,+F4,7440.549393571747,0.9279034099859301
+llama_matmul,Matmul (QKV),kernel,alpha_beta,ring,59151.398220227464,1.0
+llama_matmul,Matmul (QKV),kernel,alpha_beta,+F1,56584.59822022745,0.9566062666778642
+llama_matmul,Matmul (QKV),kernel,alpha_beta,+F2,56584.59822022745,0.9566062666778642
+llama_matmul,Matmul (QKV),kernel,alpha_beta,+F4,56177.83557129423,0.9497296304330404
+llama_matmul,Matmul (QKV),kernel,nccl,ring,64491.593337414924,1.0
+llama_matmul,Matmul (QKV),kernel,nccl,+F1,62515.68108659228,0.9693617082697147
+llama_matmul,Matmul (QKV),kernel,nccl,+F2,62515.68108659228,0.9693617082697147
+llama_matmul,Matmul (QKV),kernel,nccl,+F4,61768.779096985956,0.9577803229921237
+llama_softmax,Softmax,kernel,alpha_beta,ring,308685.8009989901,1.0
+llama_softmax,Softmax,kernel,alpha_beta,+F1,308575.40099899017,0.9996423547839174
+llama_softmax,Softmax,kernel,alpha_beta,+F2,308575.40099899017,0.9996423547839174
+llama_softmax,Softmax,kernel,alpha_beta,+F4,308261.6126698131,0.9986258249397796
+llama_softmax,Softmax,kernel,nccl,ring,308898.3966288731,1.0
+llama_softmax,Softmax,kernel,nccl,+F1,308898.3966288731,1.0
+llama_softmax,Softmax,kernel,nccl,+F2,308898.3966288731,1.0
+llama_softmax,Softmax,kernel,nccl,+F4,308473.37611187866,0.9986240766490444
+llama_rmsnorm,RMSNorm,kernel,alpha_beta,ring,120567.35557846575,1.0
+llama_rmsnorm,RMSNorm,kernel,alpha_beta,+F1,119766.95557846568,0.9933613871171026
+llama_rmsnorm,RMSNorm,kernel,alpha_beta,+F2,119766.95557846568,0.9933613871171026
+llama_rmsnorm,RMSNorm,kernel,alpha_beta,+F4,117132.44106475005,0.9715104101169387
+llama_rmsnorm,RMSNorm,kernel,nccl,ring,122022.55992416907,1.0
+llama_rmsnorm,RMSNorm,kernel,nccl,+F1,121755.42688661611,0.9978107897611805
+llama_rmsnorm,RMSNorm,kernel,nccl,+F2,121755.42688661611,0.9978107897611805
+llama_rmsnorm,RMSNorm,kernel,nccl,+F4,118758.77058602455,0.9732525744405559
+llama_silu,SiLU,kernel,alpha_beta,ring,206651.0771888504,1.0
+llama_silu,SiLU,kernel,alpha_beta,+F1,206554.4771888503,0.9995325453836766
+llama_silu,SiLU,kernel,alpha_beta,+F2,206554.4771888503,0.9995325453836766
+llama_silu,SiLU,kernel,alpha_beta,+F4,206371.4339968304,0.9986467857035922
+llama_silu,SiLU,kernel,nccl,ring,206839.91517713154,1.0
+llama_silu,SiLU,kernel,nccl,+F1,206839.91517713154,1.0
+llama_silu,SiLU,kernel,nccl,+F2,206839.91517713154,1.0
+llama_silu,SiLU,kernel,nccl,+F4,206543.2626713688,0.9985657869492516
+bert_gelu,GELU,kernel,alpha_beta,ring,34184.03025654956,1.0
+bert_gelu,GELU,kernel,alpha_beta,+F1,34184.03025654956,1.0
+bert_gelu,GELU,kernel,alpha_beta,+F2,34184.03025654956,1.0
+bert_gelu,GELU,kernel,alpha_beta,+F4,34184.03025654956,1.0
+bert_gelu,GELU,kernel,nccl,ring,34184.03025654956,1.0
+bert_gelu,GELU,kernel,nccl,+F1,34184.03025654956,1.0
+bert_gelu,GELU,kernel,nccl,+F2,34184.03025654956,1.0
+bert_gelu,GELU,kernel,nccl,+F4,34184.03025654956,1.0
+bert_layernorm,LayerNorm,kernel,alpha_beta,ring,65806.61350388978,1.0
+bert_layernorm,LayerNorm,kernel,alpha_beta,+F1,65806.61350388978,1.0
+bert_layernorm,LayerNorm,kernel,alpha_beta,+F2,65806.61350388978,1.0
+bert_layernorm,LayerNorm,kernel,alpha_beta,+F4,65806.61350388978,1.0
+bert_layernorm,LayerNorm,kernel,nccl,ring,65806.61350388978,1.0
+bert_layernorm,LayerNorm,kernel,nccl,+F1,65806.61350388978,1.0
+bert_layernorm,LayerNorm,kernel,nccl,+F2,65806.61350388978,1.0
+bert_layernorm,LayerNorm,kernel,nccl,+F4,65806.61350388978,1.0
+llama_block,Llama-3-8B,app,alpha_beta,ring,1159653.3087243305,1.0
+llama_block,Llama-3-8B,app,alpha_beta,+F1,1154793.0630383017,0.9958088804218777
+llama_block,Llama-3-8B,app,alpha_beta,+F2,1154793.0630383017,0.9958088804218777
+llama_block,Llama-3-8B,app,alpha_beta,+F4,1148623.8171421757,0.9904889750245376
+llama_block,Llama-3-8B,app,nccl,ring,1169414.2140374389,1.0
+llama_block,Llama-3-8B,app,nccl,+F1,1166341.9130604411,0.9973727863573759
+llama_block,Llama-3-8B,app,nccl,+F2,1166341.9130604411,0.9973727863573759
+llama_block,Llama-3-8B,app,nccl,+F4,1158899.112250388,0.9910082315908003
+bert,BERT-base,app,alpha_beta,ring,8801973.837422112,1.0
+bert,BERT-base,app,alpha_beta,+F1,8794190.637422109,0.9991157437929533
+bert,BERT-base,app,alpha_beta,+F2,8793197.03742211,0.999002860021841
+bert,BERT-base,app,alpha_beta,+F4,8786110.65098819,0.998197769417755
+bert,BERT-base,app,nccl,ring,8867750.773469402,1.0
+bert,BERT-base,app,nccl,+F1,8864012.346748888,0.9995784244713217
+bert,BERT-base,app,nccl,+F2,8864012.346748888,0.9995784244713217
+bert,BERT-base,app,nccl,+F4,8853551.864478549,0.9983988150599211
+resnet20,ResNet-20,app,alpha_beta,ring,332928.61921352526,1.0
+resnet20,ResNet-20,app,alpha_beta,+F1,328144.61921352515,0.9856305534462573
+resnet20,ResNet-20,app,alpha_beta,+F2,322526.50782532844,0.9687557308447389
+resnet20,ResNet-20,app,alpha_beta,+F4,321509.60120299563,0.965701302466863
+resnet20,ResNet-20,app,nccl,ring,353357.55277389515,1.0
+resnet20,ResNet-20,app,nccl,+F1,350780.77066423156,0.9927077202979374
+resnet20,ResNet-20,app,nccl,+F2,343729.5986283204,0.9727529408385521
+resnet20,ResNet-20,app,nccl,+F4,342362.07783764286,0.9688828642548133
+helr,HELR,app,alpha_beta,ring,50875.401001113954,1.0
+helr,HELR,app,alpha_beta,+F1,44550.401001114085,0.8756766556029429
+helr,HELR,app,alpha_beta,+F2,44218.83431782234,0.869159425728244
+helr,HELR,app,alpha_beta,+F4,43289.45430119722,0.8508916578416623
+helr,HELR,app,nccl,ring,63865.36271786135,1.0
+helr,HELR,app,nccl,+F1,56702.559938216196,0.8878452658088182
+helr,HELR,app,nccl,+F2,56281.709742186045,0.8812556188058043
+helr,HELR,app,nccl,+F4,54559.31730632841,0.8542865018610424
+gemv,GEMV (ext.),kernel,alpha_beta,ring,4460.0813403032835,1.0
+gemv,GEMV (ext.),kernel,alpha_beta,+F1,4446.281340303283,0.9969058860260468
+gemv,GEMV (ext.),kernel,alpha_beta,+F2,4432.481340303283,0.9938117720520937
+gemv,GEMV (ext.),kernel,alpha_beta,+F4,4428.849530937809,0.992997479870322
+gemv,GEMV (ext.),kernel,nccl,ring,4514.035051240783,1.0
+gemv,GEMV (ext.),kernel,nccl,+F1,4498.446308195108,0.996546605671263
+gemv,GEMV (ext.),kernel,nccl,+F2,4487.345677572508,0.9940874686693142
+gemv,GEMV (ext.),kernel,nccl,+F4,4480.508073619122,0.9925727254571395
+gemm_ctpt,GEMM ct x pt,kernel,alpha_beta,ring,28565.516619774866,1.0
+gemm_ctpt,GEMM ct x pt,kernel,alpha_beta,+F1,28482.716619774856,0.9971014002266393
+gemm_ctpt,GEMM ct x pt,kernel,alpha_beta,+F2,28482.716619774856,0.9971014002266393
+gemm_ctpt,GEMM ct x pt,kernel,alpha_beta,+F4,28308.38977023205,0.9909986977317674
+gemm_ctpt,GEMM ct x pt,kernel,nccl,ring,28721.34172658638,1.0
+gemm_ctpt,GEMM ct x pt,kernel,nccl,+F1,28688.03983471858,0.9988405175431978
+gemm_ctpt,GEMM ct x pt,kernel,nccl,+F2,28688.03983471858,0.9988405175431978
+gemm_ctpt,GEMM ct x pt,kernel,nccl,+F4,28480.676689050713,0.9916206895963746
+gemm_ctct,GEMM ct x ct,kernel,alpha_beta,ring,55984.64182838488,1.0
+gemm_ctct,GEMM ct x ct,kernel,alpha_beta,+F1,55984.64182838488,1.0
+gemm_ctct,GEMM ct x ct,kernel,alpha_beta,+F2,55984.64182838488,1.0
+gemm_ctct,GEMM ct x ct,kernel,alpha_beta,+F4,55984.64182838488,1.0
+gemm_ctct,GEMM ct x ct,kernel,nccl,ring,55984.64182838488,1.0
+gemm_ctct,GEMM ct x ct,kernel,nccl,+F1,55984.64182838488,1.0
+gemm_ctct,GEMM ct x ct,kernel,nccl,+F2,55984.64182838488,1.0
+gemm_ctct,GEMM ct x ct,kernel,nccl,+F4,55984.64182838488,1.0
+enc_stats,Stats (ext.),kernel,alpha_beta,ring,11208.059904803793,1.0
+enc_stats,Stats (ext.),kernel,alpha_beta,+F1,9000.059904803797,0.8029989116088108
+enc_stats,Stats (ext.),kernel,alpha_beta,+F2,9000.059904803797,0.8029989116088108
+enc_stats,Stats (ext.),kernel,alpha_beta,+F4,8607.824493332504,0.7680030769324472
+enc_stats,Stats (ext.),kernel,nccl,ring,15524.356779803788,1.0
+enc_stats,Stats (ext.),kernel,nccl,+F1,13030.157892495785,0.8393364103463018
+enc_stats,Stats (ext.),kernel,nccl,+F2,13030.157892495785,0.8393364103463018
+enc_stats,Stats (ext.),kernel,nccl,+F4,12291.696665530084,0.7917684990028578
+llama_decode,Llama decode (what-if),app,alpha_beta,ring,308432.04216020904,1.0
+llama_decode,Llama decode (what-if),app,alpha_beta,+F1,279028.8421602394,0.9046687892929857
+llama_decode,Llama decode (what-if),app,alpha_beta,+F2,276379.24216023943,0.8960782421454111
+llama_decode,Llama decode (what-if),app,alpha_beta,+F4,271712.00394466735,0.880946097693481
+llama_decode,Llama decode (what-if),app,nccl,ring,374421.69323442,1.0
+llama_decode,Llama decode (what-if),app,nccl,+F1,344270.1901314295,0.9194718050588137
+llama_decode,Llama decode (what-if),app,nccl,+F2,343543.9803317772,0.9175322545125325
+llama_decode,Llama decode (what-if),app,nccl,+F4,335603.7835932683,0.8963256928148969
+gpt2,GPT-2 small (ext.),app,alpha_beta,ring,9175392.36974933,1.0
+gpt2,GPT-2 small (ext.),app,alpha_beta,+F1,9166215.369749326,0.9989998247889366
+gpt2,GPT-2 small (ext.),app,alpha_beta,+F2,9165221.769749327,0.9988915351420246
+gpt2,GPT-2 small (ext.),app,alpha_beta,+F4,9157680.680782849,0.9980696532363155
+gpt2,GPT-2 small (ext.),app,nccl,ring,9243893.968198963,1.0
+gpt2,GPT-2 small (ext.),app,nccl,+F1,9238751.148101171,0.9994436521972793
+gpt2,GPT-2 small (ext.),app,nccl,+F2,9238751.148101171,0.9994436521972793
+gpt2,GPT-2 small (ext.),app,nccl,+F4,9227444.052642457,0.998220456053142
+simplepir,SimplePIR (non-FHE),app,alpha_beta,ring,60.135539426546984,1.0
+simplepir,SimplePIR (non-FHE),app,alpha_beta,+F1,46.33553942654698,0.7705183967484632
+simplepir,SimplePIR (non-FHE),app,alpha_beta,+F2,46.33553942654698,0.7705183967484632
+simplepir,SimplePIR (non-FHE),app,alpha_beta,+F4,46.33553942654698,0.7705183967484632
+simplepir,SimplePIR (non-FHE),app,nccl,ring,87.11239489529699,1.0
+simplepir,SimplePIR (non-FHE),app,nccl,+F1,67.17579293976807,0.7711393197318095
+simplepir,SimplePIR (non-FHE),app,nccl,+F2,67.17579293976807,0.7711393197318095
+simplepir,SimplePIR (non-FHE),app,nccl,+F4,67.17579293976807,0.7711393197318095
+simplepir_b64,SimplePIR x64 (non-FHE),app,alpha_beta,ring,1034.2367287113586,1.0
+simplepir_b64,SimplePIR x64 (non-FHE),app,alpha_beta,+F1,1020.4367287113586,0.9866568266075847
+simplepir_b64,SimplePIR x64 (non-FHE),app,alpha_beta,+F2,1020.4367287113586,0.9866568266075847
+simplepir_b64,SimplePIR x64 (non-FHE),app,alpha_beta,+F4,1020.4367287113586,0.9866568266075847
+simplepir_b64,SimplePIR x64 (non-FHE),app,nccl,ring,1061.2135841801087,1.0
+simplepir_b64,SimplePIR x64 (non-FHE),app,nccl,+F1,1050.1129535575087,0.9895396828799772
+simplepir_b64,SimplePIR x64 (non-FHE),app,nccl,+F2,1050.1129535575087,0.9895396828799772
+simplepir_b64,SimplePIR x64 (non-FHE),app,nccl,+F4,1050.1129535575087,0.9895396828799772

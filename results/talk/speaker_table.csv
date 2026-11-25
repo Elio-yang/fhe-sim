@@ -1,0 +1,18 @@
+observation,claim,value,source
+1,"Bootstrap traffic is three uint32 collectives, fixed by program and parameters","60 calls (46 AG, 8 RS, 6 AR), 459.0 MiB; identical to Cerium's compiled program (60 calls, 459.0 MiB)",e2_bootstrap_traffic/summary.json; e4_cerium_groundtruth/summary.json
+2,Zero padding at P = 8; F4 recovers it,"rescale 87.5%, key switch 8.9%; bootstrap payload 13.3%",table2_sizes/table2.csv:ring_zero_fraction; e2 summary
+3,"Collectives are latency-bound, more so with P",all 60 bootstrap calls below the ring crossover; 51 latency-bound,e2_bootstrap_traffic/summary.json
+4,"In-switch multicast / reduction cut steps, not busiest-link bytes; NVLS wins 3 of 4 collective types as shipped",analytic (tab:nccltime),paper Table
+5,Amdahl's law for limbs (broadcast KS),r = 0.19; total work 2.33x at P = 8; cap 1/r = 5.3x,"e1_keyswitch/keyswitch.csv:r_fit_p2,total_ops_growth"
+6,Transformers add whole-ciphertext moves and GB-scale weight streaming,"31.7 GB of weights per Llama block; block payload 11.21 GiB at P = 8, 67.9% padding (compiled)",c_validation/validation.csv:host_GB; e4_cerium_groundtruth/llama_by_function.csv
+7,"An untrusted switch sees residues, padding and data-oblivious headers; reduction is exact 32-bit add for P <= 16",analysis (fig:inswitch),-
+8,"Bootstrap at P = 8: all collectives below S*, most from EvalMod's 4-GPU groups","42 of 60 calls, 64% of payload in EvalMod",e2_bootstrap_traffic/phase_bytes.csv
+9,"T = W + c_fix n + X, about even at P = 8","2.88 / 2.44 / 2.18 ms; cap 6.0x; levers: alpha-beta -13.6%, c_fix = 2 us -21.6%","e3_bootstrap_scaling/analysis.csv, sensitivity.csv"
+10,Fabric shape barely matters at equal bandwidth,"2x bandwidth 3.8%; HD 12% on one switch; two servers 1.9x slower with flat rings, hierarchical 7.63 ms","e4_topology/workloads.csv, switch_vs_bw.csv"
+11,The switch halves per-GPU bytes; small time gain beyond NVLS,"316 -> 156 MiB sent per GPU (every collective in the switch); 7.2% (nccl) / 8.2% (ideal) vs rings, 0.8% beyond NVLS; CP bound 30 us",e5_switch_ladder/ladder.csv; e3_bootstrap_scaling/analysis.csv
+12,CC costs the bootstrap; exempting FHE flows removes it,"8.1% (1.4% encryption, 6.7% losing NVLS)",e6_cc/cc.csv
+13,F5 (BConv in the switch): break-even and floor for one KS at P = 8,total work 1.00x at every P (max deviation 0e+00); break-even 1.355 (nccl) / 1.250 (alpha-beta) B200-eq; floors 0.764 / 0.614,"e9_switch_bconv/break_even.csv, total_work.csv"
+14,In-switch compute pays when it replaces a collective,F7 2.5% (nccl); GPU-only restructure +3.7%; F8 bound 36% (31%),e10_switch_whatifs/bootstrap.csv
+15,Switch state is small,3-5 multicast groups per app (1 for a lone LinTrans); queues of one BDP (0.94 MB); reduction buffer 3.7 MiB at 5 us of skew (about 0.75 MiB/us),"e7_switch_sizing/groups.csv, reduction.csv"
+16,"Across 21 workloads (headline: Switch features help up to 23% across 21 workloads, including 12% for a modeled decoding step, but about 1% for transformer prefill.)","Stats (ext.) 23%; SimplePIR (non-FHE) 23%; HELR 15%; EvalMod 13%; Llama decode (what-if) 12%; bootstrap kernels 7%-13% (incl. F5 on EvalMod); Llama-3-8B 1%, BERT-base 0%",suite_all/switch.csv:relative (best step and model); e9_switch_bconv/suite.csv
+17,Transformers scale through task-parallel streams,limb only at most 1.13x (transformers); Llama task only 5.56x vs Cerium 5.61x with 162 vs 1815 GiB,c2_mappings/mappings.csv
