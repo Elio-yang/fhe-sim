@@ -4,6 +4,64 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 23:32  S2 (branch simai-scale)  Scale-out network: rail topologies, NCCL flows, max-min contention  [done]
+- Implemented (ported from SimAI's ideas, natively; new modules, so nothing collides
+  with p4-switch's Fabric / Dim / hierarchical path):
+  - simfhe/netsim/cluster.py: Cluster(servers, gpus_per_server, nvlink_GBps,
+    nic_GBps 50 (400 Gb/s per GPU), nic_lat_us 2, template "rail" (Spectrum-X /
+    HPN: NIC i of every server on rail i's leaf, servers_per_leaf, spines,
+    oversubscription) or "tor"). Directed links with capacity and latency.
+    Paths: NVLink in-server; rail-aligned across servers, or PXN (NVLink to the
+    GPU on the destination's rail first); spine by an ECMP-like hash. ECMP pins
+    a flow to one spine.
+  - simfhe/netsim/flowsim.py: a flow-level simulator. Flows have paths, sizes,
+    release times and dependencies; link capacity is shared max-min fairly
+    (progressive filling), recomputed at every release and completion.
+  - simfhe/netsim/nccl_flows.py: NCCL collectives as flows.
+    - ring: `channels` rails-aligned rings (the in-server order is rotated per
+      channel and alternates direction, so server boundaries stay on one rail),
+      P - 1 steps (AllReduce 2 (P - 1)), each rank sending S / P / channels per
+      step after receiving the previous one.
+    - hierarchical: in-server RS, per-rail rings across servers, in-server AG.
+    - auto: the faster of the two.
+    - Per-step latency from NCCL's tuning constants (cost_model.cc, Simple): 3.4
+      us NVLink, 14.0 us NET, base 8.4 us.
+    - Groups above flow_limit (64) use a symmetric fast path: one ring step
+      solved, times the step count.
+  - simfhe/netsim/cosim.py: schedule_on_cluster.
+    - Collectives that span servers get flow-model times (isolated, then
+      contended: all such collectives' flows released at their scheduled starts
+      and simulated together; the schedule is redone until no time moves by
+      more than 1%).
+    - Collectives inside one server keep the calibrated L1 time (NVLS / ring).
+    - merge_traces puts several jobs on one cluster (offset or GPU map);
+      job_spans.
+  - ScheduleConfig.comm_time_us: per-event collective times from another model.
+    Default None, so nothing changes.
+- First numbers:
+  - bootstrap P = 16 on 2 x 8 B200s (50 GB/s NICs): flow model 8.19 ms vs L1
+    best 7.63 ms (NCCL's 14 us per network step vs the L1 NIC latency);
+  - QKV P = 16: 60.3 vs 56.5 ms.
+- Files:
+  - simfhe/netsim/cluster.py
+  - simfhe/netsim/flowsim.py
+  - simfhe/netsim/nccl_flows.py
+  - simfhe/netsim/cosim.py
+  - simfhe/netsim/scheduler.py
+  - tests/test_scaleout.py
+- Tests: pytest: 410 passed, 1 skipped. New:
+  - NVLink / rail / spine / PXN paths;
+  - max-min rates and flow times;
+  - rail-aligned rings;
+  - a ring on one server against its closed form;
+  - oversubscription slows cross-pod rings;
+  - two interleaved jobs contend on shared leaf uplinks.
+- Report-ready: machinery; E12 follows.
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next:
+  - S3 workloads: encrypted big LLMs, SimAI/AICB import, mixed tenancy;
+  - the E12 experiment.
+
 ## 2026-11-25 23:10  S1 (branch simai-scale)  GPU memory model, validated on Cerium's compiled inputs  [done]
 - Implemented (user: "what i want from simAI is like more large scale workloads and
   NCCL/network simulations, also memory model"; port natively; branch simai-scale

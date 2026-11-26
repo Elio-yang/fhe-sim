@@ -74,6 +74,10 @@ class ScheduleConfig:
     link_queues: bool = False
     chunk_bytes: int = 512 * 1024  # one NCCL Simple step
     max_chunks: int = 64  # per event (larger chunks beyond that)
+    # Branch simai-scale: per-event collective times (us, one call) from another
+    # network model (simfhe/netsim/cosim.py: the scale-out flow model); events not
+    # listed keep the analytic L1 time.
+    comm_time_us: Optional[Dict[int, float]] = None
 
 
 @dataclass
@@ -334,7 +338,10 @@ def schedule(
                     key = (g, COMM)
                     if free.get(key, 0.0) > start:
                         start, pred = free[key], last[key]
-            dur = (timing.time_us + stage) * ev.count
+            base = timing.time_us
+            if config.comm_time_us is not None and ev.id in config.comm_time_us:
+                base = config.comm_time_us[ev.id]
+            dur = (base + stage) * ev.count
             queued = None
             if config.link_queues and timing.bandwidth_us > 0 and timing.max_link_bytes:
                 queued = _queue_chunks(
