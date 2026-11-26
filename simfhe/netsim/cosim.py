@@ -64,6 +64,7 @@ def _contended(trace, res, cluster, cfg, algs) -> Dict[int, float]:
             cfg.channels,
             t0=res.start[e.id],
             ids=ids,
+            one_way=e.one_way,
         )
         for f in fl:
             owner[f.id] = e.id

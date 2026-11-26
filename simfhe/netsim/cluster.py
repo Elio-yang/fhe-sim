@@ -19,7 +19,8 @@ the list of link ids a flow takes:
   NVLink to the GPU of the destination's rail in the source server (NCCL's PXN), then
   that rail;
 - different servers, tor: GPU -> ToR (-> spine -> ToR) -> GPU.
-Spine choice is a deterministic hash of the endpoints (ECMP-like). First order: no
+Spine choice is a deterministic hash of the endpoints and a ``salt`` (ECMP-like; the
+NCCL channel, since each channel is its own connection and hashes separately). First order: no
 packet-level congestion control (SimAI uses ns-3 for that); the flow model shares
 link capacity max-min fairly (simfhe/netsim/flowsim.py).
 """
@@ -112,7 +113,7 @@ def build_links(c: Cluster) -> LinkGraph:
     return lg
 
 
-def path(lg: LinkGraph, src: int, dst: int) -> Tuple[int, ...]:
+def path(lg: LinkGraph, src: int, dst: int, salt: int = 0) -> Tuple[int, ...]:
     """Link ids from GPU src to GPU dst (see the module docstring)."""
     c = lg.cluster
     if src == dst:
@@ -133,7 +134,7 @@ def path(lg: LinkGraph, src: int, dst: int) -> Tuple[int, ...]:
     else:
         a, b, pa, pb = ss, ds, 0, 0
     if (a, pa) != (b, pb):  # through the spine
-        k = (src * 7919 + dst) % c.spines
+        k = (src * 7919 + dst + salt * 104729) % c.spines
         out += [lg.link(f"leaf{a}.{pa}>sp{k}"), lg.link(f"sp{k}>leaf{b}.{pb}")]
     out.append(lg.link(f"net>g{dst}"))
     return tuple(out)

@@ -85,7 +85,7 @@ def _ring_flows(c, lg, group, steps, chunk, channels, after, ids, t0=0.0):
                 flows.append(
                     Flow(
                         fid,
-                        path(lg, src, dst),
+                        path(lg, src, dst, ch),
                         chunk,
                         release_us=t0,
                         after=tuple(dep),
@@ -116,12 +116,27 @@ def flows_for(
     channels: int,
     t0: float = 0.0,
     ids=None,
+    one_way: bool = False,
 ):
-    """Flows of one collective of buffer S (bytes, nccl-tests convention)."""
+    """Flows of one collective of buffer S (bytes, nccl-tests convention). A
+    ``one_way`` call (CommEvent.one_way: a 2-rank AllGather whose second rank sends
+    nothing) is one send from group[0] to group[1], split over the channels."""
     ids = ids or _counter()
     P = len(group)
     if P < 2:
         return []
+    if one_way and P == 2:
+        a, b = group
+        return [
+            Flow(
+                next(ids),
+                path(lg, a, b, ch),
+                S / 2 / channels,
+                release_us=t0,
+                delay_us=_step_us(c, a, b),
+            )
+            for ch in range(channels)
+        ]
     if alg == "ring":
         steps = 2 * (P - 1) if coll == Collective.ALLREDUCE else P - 1
         chunk = S / P / channels
@@ -138,8 +153,6 @@ def flows_for(
         stages += [("in", S), ("out", S / n_in)]
     if coll in (Collective.ALLGATHER, Collective.ALLREDUCE):
         stages += [("out", S / n_in), ("in", S)]
-    if coll == Collective.ALLGATHER:
-        stages = [("out", S / n_in), ("in", S)]
     flows: List[Flow] = []
     after: Dict = {}
     for where, buf in stages:
@@ -162,14 +175,14 @@ def flows_for(
     return flows
 
 
-def _algorithm_time(c, lg, coll, group, S, alg, cfg) -> float:
+def _algorithm_time(c, lg, coll, group, S, alg, cfg, one_way=False) -> float:
     P = len(group)
-    if P <= cfg.flow_limit or alg == "hierarchical":
-        flows = flows_for(c, lg, coll, group, S, alg, cfg.channels)
-        if P > cfg.flow_limit:  # hierarchical on a huge group: per-stage fast path
-            return _fast_hier(c, lg, coll, group, S, cfg)
-        return NCCL_BASE_US + simulate(flows, lg.cap, lg.lat)
-    return NCCL_BASE_US + _fast_ring(c, lg, coll, group, S, cfg)
+    if P > cfg.flow_limit:  # symmetric fast paths
+        if alg == "hierarchical":
+            return NCCL_BASE_US + _fast_hier(c, lg, coll, group, S, cfg)
+        return NCCL_BASE_US + _fast_ring(c, lg, coll, group, S, cfg)
+    flows = flows_for(c, lg, coll, group, S, alg, cfg.channels, one_way=one_way)
+    return NCCL_BASE_US + simulate(flows, lg.cap, lg.lat)
 
 
 def _fast_ring(c, lg, coll, group, S, cfg) -> float:
@@ -183,7 +196,7 @@ def _fast_ring(c, lg, coll, group, S, cfg) -> float:
         ring = ring_order(c, group, ch)
         for i in range(P):
             a, b = ring[i], ring[(i + 1) % P]
-            p = path(lg, a, b)
+            p = path(lg, a, b, ch)
             flows.append(Flow(len(flows), p, chunk))
             step_lat = max(step_lat, _step_us(c, a, b) + sum(lg.lat[x] for x in p))
     rates = max_min_rates(flows, lg.cap)
@@ -237,9 +250,11 @@ def collective_time(
     group = [gpu_map[g] if gpu_map else g for g in ev.group]
     S = ev.buffer_bytes
     algs = ("ring", "hierarchical") if cfg.algorithm == "auto" else (cfg.algorithm,)
+    if ev.one_way and len(group) == 2:
+        algs = ("ring",)
     best = None
     for alg in algs:
-        t = _algorithm_time(c, lg, ev.collective, group, S, alg, cfg)
+        t = _algorithm_time(c, lg, ev.collective, group, S, alg, cfg, ev.one_way)
         if best is None or t < best[0]:
             best = (t, alg)
     return best

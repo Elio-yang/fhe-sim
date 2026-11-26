@@ -104,6 +104,11 @@ OPTIONS = {
     # inventory's simfhe_allreduce_merge ("off" if absent). Cerium enables it only
     # where a benchmark sets CERIUM_CROSS_CHIP_OPTIMIZE=1 (resnet.py:828).
     "allreduce_merge": None,
+    # Branch simai-scale (big encrypted LLMs, simfhe/workloads/big_llm.py): {step
+    # name: factor, {op name: factor, "*": default} or a function of the op} multiplies the
+    # step's op counts (receives and bootstraps included) on the same mapping, e.g.
+    # a wider model's matmul with more ciphertext pairs. Counts round to integers.
+    "step_scale": None,
 }
 
 HOISTED = ("input_hoisted", "hoisted_input", "hoisted")
@@ -149,12 +154,13 @@ def _size(x, P, default=None):
 
 def count_of(op, P):
     by = op.get("count_by_P") or {}
+    f = op.get("_scale", 1.0)  # step_scale (big_llm.py)
     if str(P) in by:
-        return int(by[str(P)])
+        return int(round(int(by[str(P)]) * f))
     c = _eval(op.get("count", 1), P)
     if c is None and by:
         c = by[min(by, key=lambda k: abs(int(k) - P))]
-    return int(round(c or 0))
+    return int(round((c or 0) * f))
 
 
 def level_groups(op, P, default=DEFAULT_LEVEL, scale=1.0):
@@ -893,6 +899,9 @@ def build(tr, inv: dict, steps=None, default_level=DEFAULT_LEVEL, **options):
         m = step.get("mapping", {})
         phases = m.get("phases") or [dict(m, phase=None)]
         names = [ph.get("phase") for ph in phases]
+        f = (opts["step_scale"] or {}).get(step["name"])
+        if f is not None:
+            step = {**step, "ops": [_scaled(o, f) for o in step.get("ops", [])]}
         with tr.scope(step["name"]):
             for ph in phases:
                 ops = [
@@ -923,6 +932,18 @@ def build(tr, inv: dict, steps=None, default_level=DEFAULT_LEVEL, **options):
                 plan = groups_for(ph, P)
                 _phase(c, ph, plan, pre, body, post, cur, scale, default_level)
     return dict(stats)
+
+
+def _scaled(op, f):
+    """A copy of op whose counts are multiplied (count_of honors ``_scale``); f is a
+    number, {op name: number, "*": default} or a function of the op."""
+    if callable(f):
+        k = f(op)
+    elif isinstance(f, dict):
+        k = f.get(op["op"], f.get("*", 1.0))
+    else:
+        k = f
+    return {**op, "_scale": op.get("_scale", 1.0) * float(k)}
 
 
 def block_builder(name: str, steps=None):

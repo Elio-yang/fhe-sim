@@ -4,6 +4,72 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-26 00:25  S3 (branch simai-scale)  Large-scale workloads: big encrypted LLMs, SimAI/AICB import, mixed tenancy; E12 script  [done]
+- Implemented:
+  - simfhe/workloads/simai_import.py: reads SimAI's workload format
+    (HYBRID_TRANSFORMER_FWD_IN_BCKWD, as AICB writes it). Semantics are SimAI's
+    own (SimAI a57d765, astra-sim workload/Workload.cc L793- and L1270-1520):
+    - forward: compute, then the TP collective (blocking; sizes below 4096 B are
+      rounded up to 4096);
+    - backward: input-gradient compute and its TP collective (blocking), then
+      weight-gradient compute and its DP collective (non-blocking; it must finish
+      before that row's next forward);
+    - one representative DP replica (DP groups = the same TP rank of every
+      replica);
+    - pp / ep > 1, ALLTOALL, BROADCAST and _EP suffixes raise, or are skipped and
+      counted with skip_unsupported.
+  - simfhe/workloads/simai/: four AICB Megatron workloads (GPT-13B, GPT-175B,
+    Llama-65B tp 8; Llama-7B tp 2) copied unmodified from AICB 23eec3c (Apache-2.0).
+    README lists the sha256 of each file. Compute times are AICB's A100 numbers.
+  - simfhe/workloads/big_llm.py (WHAT-IF): Llama-3 70B / 405B blocks from Cerium's
+    8B block inventory.
+    - Op counts are scaled per step by the ciphertexts each op touches:
+      - a = d_model / 4096, f = d_ffn / 14336, h = query heads / 32;
+      - MAC chains in proportion to input x output ciphertexts (a^2, a f);
+      - input-side work by the input ciphertexts, per-output work by the outputs;
+      - the inverse square root of RMSNorm's one mean ciphertext unscaled;
+      - attention by h.
+    - pipeline(): requests x stages of a whole model over servers. Rail-aligned
+      one-way hand-offs between stages (16 a ciphertexts at level 2).
+  - inventory.build option step_scale ({step: number | {op: number} | function
+    of the op}); count_of honors an op's _scale. Default None, so nothing changes.
+  - Network:
+    - one-way CommEvents are one-directional flows in the flow model;
+    - ECMP hashes each NCCL channel separately (path salt);
+    - the hierarchical fast path no longer builds the full flow list first.
+- E12 script (experiments/e12_scale_out.py): enc_llm, fhe_tp, plain_llm, mixed;
+  results follow in a separate commit. Every CSV row carries a ``basis`` column
+  (ground truth vs assumption).
+- Checks:
+  - big_llm.block("llama3_8b") is the suite's Llama block (same events and
+    makespan, 1166 ms);
+  - a pipeline of R requests over S stages takes (R + S - 1) stage times + one
+    hand-off (68 us; exact to 1e-3);
+  - GPT-13B dp 1 iteration within 1-2x its compute.
+- Finding for the report (not changed on master):
+  - one bootstrap at P = 16 on 2 x 8 B200 takes 8.48 ms in the flow model
+    (1.13x one server) but 14.03 ms in master's L1 b200x16 model (1.87x);
+  - the flow model's 8 rail-aligned NCCL channels cross the server boundary on 8
+    different NICs (about 400 GB/s per server), while the L1 ring is bounded by one
+    GPU's NIC;
+  - E4-topology-style cross-server L1 numbers are therefore pessimistic for NCCL's
+    multi-rail rings.
+- Files:
+  - simfhe/workloads/simai_import.py
+  - simfhe/workloads/simai/*
+  - simfhe/workloads/big_llm.py
+  - simfhe/workloads/inventory.py
+  - simfhe/netsim/cluster.py
+  - simfhe/netsim/nccl_flows.py
+  - simfhe/netsim/cosim.py
+  - experiments/e12_scale_out.py
+  - tests/test_scale_workloads.py
+- Tests: pytest: 417 passed, 1 skipped (7 new: AICB parse; SimAI semantics; GPT-13B
+  bounds; step-scale counts; 8B identity and 70B growth; pipeline algebra; one-way
+  flows).
+- Report-ready: after the E12 results commit.
+- Commit: S2 was 1d45e9f; this entry's hash goes in the next entry.
+
 ## 2026-11-25 23:32  S2 (branch simai-scale)  Scale-out network: rail topologies, NCCL flows, max-min contention  [done]
 - Implemented (ported from SimAI's ideas, natively; new modules, so nothing collides
   with p4-switch's Fabric / Dim / hierarchical path):
