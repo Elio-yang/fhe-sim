@@ -35,5 +35,15 @@
     "GPT-13B training 2.0": 1.0098372947661174,
     "FHE bootstraps (P = 16) 4.0": 1.0657541905884498,
     "GPT-13B training 4.0": 1.0161777637378433
+  },
+  "min_servers_exact": {
+    "llama3_8b": 1,
+    "llama3_70b": 10,
+    "llama3_405b": 63
+  },
+  "min_servers_exact_cerium_packing": {
+    "llama3_8b": 1,
+    "llama3_70b": 5,
+    "llama3_405b": 26
   }
 }
