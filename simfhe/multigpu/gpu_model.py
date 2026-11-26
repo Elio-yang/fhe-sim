@@ -49,10 +49,13 @@ class GpuModel:
     # F8 upper bound (G2 what-if): kernels of these kinds run elsewhere (e.g. in a
     # switch) and take no GPU time at all; e.g. ("mod_up", "mod_down", "key_mult").
     offload_kinds: Tuple[str, ...] = ()
-    # Memory model (simfhe/obs/memory.py; branch simai-scale): HBM capacity per GPU
-    # and what the runtime keeps for itself (CUDA context, NCCL buffers; our guess).
-    hbm_GB: float = 192.0  # B200 HBM3e
-    hbm_reserved_GB: float = 4.0
+    # Memory model (simfhe/obs/memory.py; branch simai-scale): HBM capacity per GPU in
+    # decimal GB as vendors state it, and what the runtime keeps for itself (CUDA
+    # context, NCCL buffers; our guess) in GiB. B200 in a DGX B200 / HGX B200 server:
+    # 1,440 GB for 8 GPUs = 180 GB each (NVIDIA DGX B200 datasheet; 192 GB is the
+    # chip's HBM3e figure).
+    hbm_GB: float = 180.0
+    hbm_reserved_GiB: float = 4.0
     kernel_launch_us: Optional[float] = None  # deprecated alias of kernel_fixed_us
 
     def __post_init__(self):
@@ -85,6 +88,11 @@ class GpuModel:
         if ev.meta and "duration_us" in ev.meta:  # trace replay (Milestone E)
             return ev.meta["duration_us"] * ev.count
         return self.fixed_us(ev) + self.work_us(ev)
+
+    @property
+    def hbm_usable_GiB(self) -> float:
+        """Capacity the memory model checks against: hbm_GB in GiB minus the reserve."""
+        return self.hbm_GB * 1e9 / 2**30 - self.hbm_reserved_GiB
 
     def host_copy_us(self, nbytes: float, gpus: int = 1) -> float:
         """One host-to-GPU copy of ``nbytes`` while ``gpus`` GPUs stream (each uplink

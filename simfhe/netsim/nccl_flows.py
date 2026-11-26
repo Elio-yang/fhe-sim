@@ -66,7 +66,11 @@ def _step_us(c: Cluster, a: int, b: int) -> float:
 
 
 def _ring_flows(c, lg, group, steps, chunk, channels, after, ids, t0=0.0):
-    """Flows of a ring collective; returns (flows, last flow id per rank & channel)."""
+    """Flows of a ring collective; returns (flows, last flow id per rank & channel).
+
+    ``after`` chains a hierarchical stage onto the previous one by each rank's LAST
+    SEND of that stage (not its last receive, which is its predecessor's last send);
+    in a symmetric ring the two end within one step of each other."""
     flows: List[Flow] = []
     last: Dict[Tuple[int, int], int] = {}
     for ch in range(channels):

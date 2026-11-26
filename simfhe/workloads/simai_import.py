@@ -157,7 +157,7 @@ def build(tr, path, dp=1, passes=1, skip_unsupported=False) -> dict:
                 tp_group,
                 size,
                 dep,
-                f"p{p}/fwd",
+                f"p{p}/fwd/{r['name']}",
                 stats,
                 skip_unsupported,
             )
@@ -173,7 +173,7 @@ def build(tr, path, dp=1, passes=1, skip_unsupported=False) -> dict:
                 tp_group,
                 r["bwd_bytes"],
                 dep,
-                f"p{p}/ig",
+                f"p{p}/ig/{r['name']}",
                 stats,
                 skip_unsupported,
             )
@@ -187,7 +187,7 @@ def build(tr, path, dp=1, passes=1, skip_unsupported=False) -> dict:
                     dp_group(t),
                     r["dp_bytes"],
                     (wg,),
-                    f"p{p}/dp",
+                    f"p{p}/dp/{r['name']}",
                     stats,
                     skip_unsupported,
                 )

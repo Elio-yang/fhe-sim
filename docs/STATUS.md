@@ -4,6 +4,45 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-26 00:47  S3 review fixes (branch simai-scale; fhe-sim REVIEW of 45d30a9)  [done]
+- FIX 1, memory capacity (units and value).
+  - GpuModel.hbm_GB is decimal GB as vendors state it. B200 is now 180 GB: a
+    DGX/HGX B200 has 1,440 GB for 8 GPUs; 192 GB is the chip's HBM3e figure.
+  - The reserve is renamed hbm_reserved_GiB (4 GiB).
+  - New property GpuModel.hbm_usable_GiB = hbm_GB * 1e9 / 2^30 - reserve, used by
+    memory.memory_rows:
+    - B200: 163.6 GiB (was 188, about 13% less);
+    - H100 and A100 (80 GB): 70.5 GiB.
+  - E12 reads the capacity from GpuModel (column capacity_GiB) instead of
+    hard-coding it.
+- FIX 2: cosim.isolated_times caches on (collective, group, buffer, one_way).
+  Test: one-way and two-way calls of equal size each get their own time.
+- E12 fhe_tp adds:
+  - L1 hierarchical and L1 best;
+  - the flow model with rings only (NcclFlowConfig(algorithm="ring"), 400G);
+  - a flow_algorithms_picked column.
+  The L1 default row is labeled nccl_like (single-channel flat rings).
+- E12 plain_llm adds large_tp_collectives, large_tp_ms and large_tp_share: TP
+  collectives of 1 GB or more, which SimAI's semantics put on NVLink and
+  Megatron's distributed optimizer would put on DP. The importer's collective
+  scopes now carry the row name (p<pass>/<fwd|ig|dp>/<row>).
+- E12 caveats in the docstring:
+  - contention treats count > 1 events as one call;
+  - the AICB TP placement above;
+  - in plain_llm, 4:1 oversubscription equals 1:1: a rail-aligned DP ring crosses
+    the spine on 2 of its hops, and concurrent rings are not contended.
+- Why S2's 8.19 ms became 8.48 ms (bootstrap, P = 16, 2 x 8, flow model):
+  - S2 priced the in-server collectives with L1 "best"; S3 / E12 use the default
+    nccl_like.
+  - Rerun at this commit: best 8.190 ms, nccl_like 8.479 ms. The flow model
+    itself is unchanged; the ECMP salt does not matter with 2 servers under one
+    leaf.
+- Doc: _ring_flows chains hierarchical stages on a rank's last send, not its last
+  receive.
+- Tests: pytest: 418 passed, 1 skipped.
+- Commit: this entry's hash goes in the next entry. E12 results are regenerated at
+  this commit.
+
 ## 2026-11-26 00:25  S3 (branch simai-scale)  Large-scale workloads: big encrypted LLMs, SimAI/AICB import, mixed tenancy; E12 script  [done]
 - Implemented:
   - simfhe/workloads/simai_import.py: reads SimAI's workload format

@@ -40,7 +40,7 @@ def isolated_times(trace, cluster: Cluster, cfg: NcclFlowConfig):
     for e in trace.comm_events:
         if len({cluster.server(g) for g in e.group}) < 2:
             continue  # inside one server: the L1 model
-        key = (e.collective, e.group, e.buffer_bytes)
+        key = (e.collective, e.group, e.buffer_bytes, e.one_way)
         if key not in cache:
             cache[key] = collective_time(e, cluster, cfg)
         out[e.id] = cache[key]

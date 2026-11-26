@@ -23,7 +23,7 @@ Per GPU, the bytes an FHE run needs, checked against HBM capacity:
   one buffer.
 
 ``memory_rows`` returns one row per GPU; ``fits`` compares against
-GpuModel.hbm_GB - hbm_reserved_GB. Ground truth for Cerium's compiled programs:
+GpuModel.hbm_usable_GiB (hbm_GB, decimal GB, in GiB, minus hbm_reserved_GiB). Ground truth for Cerium's compiled programs:
 traces.cerium_inputs (keys, plaintexts and scalars each partition loads).
 """
 
@@ -95,7 +95,7 @@ def memory_rows(
     lb = tr.cp.limb_bytes
     st = static_limbs(tr)
     live = live_peak_bytes(res)
-    cap = gpu.hbm_GB - gpu.hbm_reserved_GB
+    cap = gpu.hbm_usable_GiB
     rows = []
     for g in res.gpus:
         s = st.get(g, {})

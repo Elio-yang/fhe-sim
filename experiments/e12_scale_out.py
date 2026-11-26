@@ -11,17 +11,20 @@ Parts and what each number rests on (column ``basis`` in the CSVs):
      (memory model validated on the compiled per-partition inputs, S1).
    - 70B and 405B: WHAT-IF; op counts scaled from the 8B block (big_llm.py).
    - Per-GPU memory with every layer's weights resident on S pipeline stages:
-     keys + plaintext constants + live peak + weights x layers per stage, vs 188 GiB
-     (192 GB HBM - 4 reserved). Weights at our plaintext packing
+     keys + plaintext constants + live peak + weights x layers per stage, vs
+     GpuModel.hbm_usable_GiB (B200 in a DGX/HGX B200: 180 GB = 167.6 GiB, minus a
+     4 GiB runtime reserve: 163.6 GiB). Weights at our plaintext packing
      (pt_limb_fraction 1/119) and at the packing Cerium's compiled program uses
      (inputs_remapable period 256: 1/256 limb per weight; ground truth).
    - Latency and throughput of pipeline parallelism over S servers (stage = layers
      / S blocks; a request's hand-off between stages over the rail network, flow
      model); checked against a simulated pipeline (meta: pipeline_check).
 2. fhe_tp.csv: one bootstrap (Cerium's lowering, compiled ground truth) limb-split
-   over P = 16 GPUs: one NVLink domain (what-if), two servers (the L1 analytic
-   model, and the flow model at 200 / 400 / 800 Gb/s per GPU) and four servers of
-   four GPUs, next to P = 8 on one server.
+   over P = 16 GPUs: one NVLink domain (what-if); two servers in the L1 analytic
+   model (nccl_like, the default: single-channel flat rings, so one NIC per step;
+   hierarchical; best) and in the flow model (auto = the faster of 8-channel
+   rail-aligned rings and hierarchical, at 200 / 400 / 800 Gb/s per GPU, and rings
+   only at 400 Gb/s); four servers of four GPUs; next to P = 8 on one server.
 3. plain_llm.csv: AICB's Megatron training workloads (files copied in
    simfhe/workloads/simai/, AICB commit 23eec3c; A100 compute times from the files)
    at data parallelism 1 .. 128 on an A100-class rail-optimized cluster (NVLink 240
@@ -36,7 +39,20 @@ Parts and what each number rests on (column ``basis`` in the CSVs):
 
 Assumptions are named knobs: Cluster fields (nic_GBps, nic_lat_us, ...), NCCL step
 latencies (NCCL 2.32.7 tuning constants), NcclFlowConfig.channels (8),
-big_llm.step_scale, the inventory's pt_limb_fraction.
+big_llm.step_scale, the inventory's pt_limb_fraction, GpuModel.hbm_GB /
+hbm_reserved_GiB.
+
+Caveats:
+- Contention (cosim) treats an event repeated ``count`` times as one call.
+- AICB's files under SimAI's semantics put some large collectives on the TP group
+  (NVLink): e.g. GPT-13B's grad_norm forward AllGather and layernorm
+  input-gradient AllReduce (3.25 GB each). Megatron's distributed optimizer would
+  run them on the DP group. We keep SimAI's semantics; plain_llm.csv lists every TP
+  collective of 1 GB or more (large_tp_collectives) and its share of the iteration
+  (large_tp_share).
+- plain_llm: contention between concurrent DP rings is not simulated (isolated
+  collective times); in the rail topology each TP rank's ring stays on its own rail
+  and crosses the spine on 2 of its hops, so 4:1 oversubscription equals 1:1 here.
 
     python -m experiments.e12_scale_out [--out DIR] [--plot-only] [--quick]
 """
@@ -88,7 +104,6 @@ AICB_FILES = {
     "Llama-65B": "L65B-M1-C05_Llama65B_megatron_tp8_pp1_mbs1_A100.txt",
     "Llama-7B (tp 2)": "L7B-M1-C04_Llama7B_megatron_tp2_pp1_mbs1_A100.txt",
 }
-CAPACITY_GIB = 188.0  # B200: 192 GB HBM - 4 GB reserved (GpuModel)
 CERIUM_WEIGHT_FRACTION = 1 / 256  # compiled inputs_remapable period (S1 finding)
 STAGES = (1, 2, 4, 8, 16, 32, 64)
 DPS = (1, 2, 8, 32, 128)
@@ -141,6 +156,7 @@ def enc_rows(models=tuple(big_llm.MODELS)):
         w_c = w * CERIUM_WEIGHT_FRACTION / PT_LIMB_FRACTION
         coll_bytes = sum(e.buffer_bytes * e.count for e in tr.comm_events)
         hand_us, hand_bytes = _handoff_us(m, cp)
+        cap = gpu.hbm_usable_GiB
         basis = (
             "Cerium inventory + compiled memory"
             if name == "llama3_8b"
@@ -165,8 +181,9 @@ def enc_rows(models=tuple(big_llm.MODELS)):
                     "weights_per_layer_GiB": w,
                     "gpu_GiB_weights_resident": resident + w * per,
                     "gpu_GiB_weights_resident_cerium_packing": resident + w_c * per,
-                    "fits": resident + w * per <= CAPACITY_GIB,
-                    "fits_cerium_packing": resident + w_c * per <= CAPACITY_GIB,
+                    "capacity_GiB": cap,
+                    "fits": resident + w * per <= cap,
+                    "fits_cerium_packing": resident + w_c * per <= cap,
                     "latency_s": (m.layers * T + (S - 1) * hand_us) / 1e6,
                     "prefills_per_hour": 3600.0 / (per * T / 1e6),
                     "handoff_us": hand_us,
@@ -209,10 +226,13 @@ def _boot_trace(cp):
 def fhe_rows():
     rows = []
 
-    def build(P, topo):
-        return run.build(
-            calibrated(baseline(**{"system.gpus": P, "system.topology": topo}))
-        )
+    def build(P, topo, alg=None):
+        sets = {"system.gpus": P, "system.topology": topo}
+        if alg:
+            sets["system.collective_algorithm"] = {
+                c: alg for c in ("allgather", "reducescatter", "allreduce")
+            }
+        return run.build(calibrated(baseline(**sets)))
 
     cp, net, gpu, sched = build(8, "b200x8")
     t8 = schedule(_boot_trace(cp), net, gpu, sched).makespan
@@ -229,35 +249,45 @@ def fhe_rows():
     cp, net, gpu, sched = build(16, "b200x16")
     tr = _boot_trace(cp)
     t = schedule(tr, net, gpu, sched).makespan
-    rows.append(_fhe_row("2 servers x 8", 16, 2, 50.0, "L1 analytic", t, t8, 0, 0))
-    for servers, per, nic in ((2, 8, 25.0), (2, 8, 50.0), (2, 8, 100.0), (4, 4, 50.0)):
+    rows.append(_fhe_row("2 servers x 8", 16, 2, 50.0, "L1 nccl_like", t, t8, 0, 0))
+    for alg in ("hierarchical", "best"):
+        cpa, neta, gpua, scheda = build(16, "b200x16", alg)
+        ta = schedule(_boot_trace(cpa), neta, gpua, scheda).makespan
+        rows.append(_fhe_row("2 servers x 8", 16, 2, 50.0, f"L1 {alg}", ta, t8, 0, 0))
+    runs = [(2, 8, 25.0, "auto"), (2, 8, 50.0, "auto"), (2, 8, 100.0, "auto")]
+    runs += [(2, 8, 50.0, "ring"), (4, 4, 50.0, "auto")]
+    for servers, per, nic, alg in runs:
         c = Cluster(servers=servers, gpus_per_server=per, nic_GBps=nic)
-        res, info = schedule_on_cluster(tr, net, gpu, sched, c, contention=True)
+        fc = NcclFlowConfig(algorithm=alg)
+        res, info = schedule_on_cluster(tr, net, gpu, sched, c, cfg=fc, contention=True)
         n = len(info["algorithms"])
         b = sum(e.buffer_bytes for e in tr.comm_events if e.id in info["algorithms"])
+        picked = sorted(set(info["algorithms"].values()))
         rows.append(
             _fhe_row(
                 f"{servers} servers x {per}",
                 16,
                 servers,
                 nic,
-                "flow model",
+                f"flow {alg}",
                 res.makespan,
                 t8,
                 n,
                 b,
+                "/".join(picked),
             )
         )
     return rows
 
 
-def _fhe_row(label, P, servers, nic, model, t, t8, n, b):
+def _fhe_row(label, P, servers, nic, model, t, t8, n, b, picked=""):
     return {
         "config": label,
         "P": P,
         "servers": servers,
         "nic_GBps": "" if nic is None else nic,
         "network_model": model,
+        "flow_algorithms_picked": picked,
         "basis": "Cerium compiled bootstrap lowering; cluster knobs assumed",
         "bootstrap_ms": t / 1e3,
         "vs_1_server_x8": t / t8,
@@ -308,6 +338,20 @@ def plain_rows(dps=DPS, fabrics=tuple(PLAIN_FABRICS)):
                     / 2
                 )
                 it = res.makespan / 2
+                big = [
+                    e
+                    for e in tr.comm_events
+                    if ("/fwd/" in e.scope or "/ig/" in e.scope)
+                    and e.buffer_bytes >= 1e9
+                ]
+                big_us = sum(res.end[e.id] - res.start[e.id] for e in big) / 2
+                names = sorted(
+                    {
+                        f"{e.scope.split('/', 1)[1]} {e.collective.value} "
+                        f"{e.buffer_bytes / 1e9:.2f} GB"
+                        for e in big
+                    }
+                )
                 rows.append(
                     {
                         "model": label,
@@ -323,6 +367,9 @@ def plain_rows(dps=DPS, fabrics=tuple(PLAIN_FABRICS)):
                         "exposed_comm_ms": (it - comp) / 1e3,
                         "vs_compute": it / comp,
                         "collectives_per_iteration": st["collectives"] / 2,
+                        "large_tp_collectives": "; ".join(names),
+                        "large_tp_ms": big_us / 1e3,
+                        "large_tp_share": big_us / it,
                         "skipped": ";".join(
                             f"{k}={v}" for k, v in st.items() if k.startswith("skipped")
                         ),
@@ -408,7 +455,7 @@ def mixed_rows(oversubs=(1.0, 2.0, 4.0), boots=8):
         dp_start = min(
             g_alone.start[e.id]
             for e in g_alone.trace.comm_events
-            if e.scope.endswith("/dp") and e.id in g_alone.start
+            if "/dp/" in e.scope and e.id in g_alone.start
         )
         fhe_d = _delayed(merge_traces([(fhe, fhe_map)], cp), dp_start, fhe_gpus)
         f_alone, _ = schedule_on_cluster(fhe_d, net, gpu, sched, c)
@@ -440,7 +487,8 @@ def mixed_rows(oversubs=(1.0, 2.0, 4.0), boots=8):
 
 
 def plot_enc(out, rows):
-    plt, fig, ax = fig_col(2.0)
+    cap = num(rows[0], "capacity_GiB")
+    plt, fig, ax = fig_col(2.2)
     for name in MODEL_LABEL:
         rs = [r for r in rows if r["model"] == name]
         if not rs:
@@ -462,7 +510,7 @@ def plot_enc(out, rows):
             color=MODEL_COLOR[name],
             lw=1.2,
         )
-    ax.axhline(CAPACITY_GIB, color=TEXT, lw=0.8, ls="--")
+    ax.axhline(cap, color=TEXT, lw=0.8, ls="--")
     ax.set_xscale("log", base=2)
     ax.set_yscale("log")
     xs = sorted({int(num(r, "servers")) for r in rows})
@@ -476,13 +524,13 @@ def plot_enc(out, rows):
     ax.set_yticks(yt, [f"{t:,}" for t in yt])
     ax.minorticks_off()
     ax.text(
-        xs[-1],
-        CAPACITY_GIB * 0.86,
-        "B200 HBM, 188 GiB usable",
+        xs[0],
+        cap * 1.1,
+        f"B200 HBM, {cap:.0f} GiB usable",
         fontsize=6.5,
         color=TEXT,
-        va="top",
-        ha="right",
+        va="bottom",
+        ha="left",
     )
     ax.set_xlabel("Pipeline stages (8-GPU B200 servers)", loc="right")
     ax.set_ylabel("GiB per GPU")
@@ -490,7 +538,7 @@ def plot_enc(out, rows):
     h, lab = ax.get_legend_handles_labels()
     h.append(ax.plot([], [], ":", color=TEXT, lw=1.2)[0])
     lab.append("Cerium packing")
-    legend_top(ax, 4, h, lab, fontsize=6.5)
+    legend_top(ax, 2, h, lab, fontsize=6.5)
     save_fig(fig, out / "fig_e12_enc_memory.pdf")
     plt.close(fig)
 
@@ -499,16 +547,26 @@ def plot_fhe(out, rows):
     n = len(rows)
     h = 0.55 + 0.17 * n
     plt, fig, ax = fig_col(h)
-    labels = [
-        r["config"]
-        + (
-            f", {num(r, 'nic_GBps') * 8:.0f}G"
-            if r["network_model"] == "flow model"
-            else (", L1" if r["config"].startswith("2 servers") else "")
+
+    def label(r):
+        m = r["network_model"]
+        if m.startswith("flow"):
+            tail = f", {num(r, 'nic_GBps') * 8:.0f}G"
+            return r["config"] + tail + (", rings only" if m == "flow ring" else "")
+        if m == "L1 analytic":
+            return r["config"]
+        return (
+            r["config"]
+            + ", "
+            + {
+                "L1 nccl_like": "L1 1-channel rings",
+                "L1 hierarchical": "L1 hierarchical",
+                "L1 best": "L1 best",
+            }.get(m, m)
         )
-        for r in rows
-    ]
-    colors = [NAVY if r["network_model"] == "L1 analytic" else BRICK for r in rows]
+
+    labels = [label(r) for r in rows]
+    colors = [NAVY if r["network_model"].startswith("L1") else BRICK for r in rows]
     ys = range(n)
     ax.barh(ys, [num(r, "bootstrap_ms") for r in rows], color=colors, height=0.6, **BAR)
     for y, r in zip(ys, rows):
@@ -538,7 +596,9 @@ def plot_fhe(out, rows):
 def plot_plain(out, rows):
     plt, fig, ax = fig_col(2.0)
     colors = (NAVY, BRICK, TEAL, PLUM)
-    styles = {"rail 1:1, 200G": "-", "rail 4:1, 200G": "--"}
+    # 4:1 is not drawn: it equals 1:1 here (a rail-aligned DP ring crosses the spine
+    # on 2 of its hops, each channel at NIC / channels); see plain_llm.csv
+    styles = {"rail 1:1, 200G": "-", "rail 1:1, 400G": "--"}
     for (label, _), col in zip(AICB_FILES.items(), colors):
         for fab, ls in styles.items():
             rs = sorted(
@@ -565,7 +625,7 @@ def plot_plain(out, rows):
     ax.grid(True, color=GRID, lw=0.5)
     h, lab = ax.get_legend_handles_labels()
     h.append(ax.plot([], [], "--", color=TEXT, lw=1.2)[0])
-    lab.append("4:1 spine")
+    lab.append("400G NICs")
     legend_top(ax, 3, h, lab, fontsize=6.5)
     save_fig(fig, out / "fig_e12_plain_llm.pdf")
     plt.close(fig)
@@ -642,7 +702,7 @@ def main(argv=None):
         out,
         "e12_scale_out",
         {
-            "capacity_GiB": CAPACITY_GIB,
+            "capacity_GiB": run.build(calibrated(baseline()))[2].hbm_usable_GiB,
             "pt_limb_fraction": PT_LIMB_FRACTION,
             "cerium_weight_fraction": CERIUM_WEIGHT_FRACTION,
             "nccl_flow_config": NcclFlowConfig().__dict__,
@@ -681,7 +741,10 @@ def main(argv=None):
                 for name in {r["model"] for r in enc}
             },
             "fhe_tp": {
-                r["config"] + f" {r['nic_GBps']}": r["bootstrap_ms"] for r in fhe
+                f"{r['config']}, {r['network_model']}, nic {r['nic_GBps']}": r[
+                    "bootstrap_ms"
+                ]
+                for r in fhe
             },
             "mixed": {
                 f"{r['job']} {r['oversubscription']}": r["slowdown"] for r in mixed

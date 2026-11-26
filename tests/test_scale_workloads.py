@@ -47,9 +47,9 @@ def test_aicb_semantics(tmp_path):
     st = simai_import.build(tr, f, dp=2)
     comm = tr.comm_events
     assert st["collectives"] == 4  # fwd, input gradient, and one DP call per TP rank
-    fwd = next(e for e in comm if e.scope.endswith("/fwd"))
+    fwd = next(e for e in comm if "/fwd/" in e.scope)
     assert fwd.group == (0, 1) and fwd.buffer_bytes == 4096
-    dp = next(e for e in comm if e.scope.endswith("/dp"))
+    dp = next(e for e in comm if "/dp/" in e.scope)
     assert dp.group == (0, 2) and dp.buffer_bytes == 8192  # TP rank 0 of each replica
     # the weight-gradient collective is not a dependency of the next compute
     users = {d for e in tr.events if isinstance(e, ComputeEvent) for d in e.deps}
@@ -141,3 +141,34 @@ def test_one_way_flows_go_one_way():
     )
     assert len(fl) == 4 and sum(f.nbytes for f in fl) == pytest.approx(2048)
     assert all(lg.name[f.path[0]] == "g0>net" for f in fl)
+
+
+def test_isolated_times_key_on_one_way(monkeypatch):
+    from simfhe.netsim import cosim
+    from simfhe.netsim.nccl_flows import NcclFlowConfig
+
+    cp = run.build(calibrated(baseline()))[0]
+    tr = Trace(cp)
+    for one_way in (False, True):
+        rl = [[0, 1], []] if one_way else [[0, 1], [2, 3]]
+        (ev,) = CommEvent.from_rank_limbs(
+            tr.new_id(),
+            (0, 8),
+            Collective.ALLGATHER,
+            [rl],
+            1 << 20,
+            Origin.CROSS_PARTITION,
+        )
+        ev.one_way = one_way
+        tr.events.append(ev)
+    a, b = tr.comm_events
+    assert (a.collective, a.group, a.buffer_bytes) == (
+        b.collective,
+        b.group,
+        b.buffer_bytes,
+    )
+    monkeypatch.setattr(
+        cosim, "collective_time", lambda e, c, cfg: (1.0 + e.one_way, "ring")
+    )
+    t = cosim.isolated_times(tr, Cluster(servers=2), NcclFlowConfig())
+    assert t[a.id][0] == 1.0 and t[b.id][0] == 2.0  # not one cached entry
