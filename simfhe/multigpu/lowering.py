@@ -104,6 +104,13 @@ class Trace:
         self._next_id = 0
         self._scope: List[str] = []
         self._costs: Dict = {}
+        # Memory accounting (simfhe/obs/memory.py; branch simai-scale). Keys and
+        # plaintext constants each GPU must hold, in limbs: {(identity, gpu): limbs}.
+        self.keys: Dict[tuple, int] = {}
+        self.consts: Dict[tuple, int] = {}
+        self._key_steps: List[tuple] = []  # stack of rotation-amount contexts
+        self._key_copies = 1  # distinct keys per noted key (key_copies context)
+        self._mult = 1  # product of the enclosing repeat() counts
 
     # -- bookkeeping -------------------------------------------------------------
 
@@ -144,11 +151,63 @@ class Trace:
         times). Use it for repeated identical work, e.g. the 32 blocks of a model or
         the per-head loop of a kernel, to keep traces small."""
         start = len(self.events)
+        self._mult *= n
         try:
             yield
         finally:
+            self._mult //= n
             for e in self.events[start:]:
                 e.count *= n
+
+    # -- memory accounting ---------------------------------------------------------
+
+    @contextmanager
+    def key_steps(self, steps):
+        """Rotation amounts of the key switches emitted inside (in order), so that
+        their keys get identities and repeated uses share one copy."""
+        self._key_steps.append(tuple(steps))
+        try:
+            yield
+        finally:
+            self._key_steps.pop()
+
+    def key_ident(self, kind: str, i: int, level: int, digits: int, K: int, P: int):
+        """Identity of the key of the i-th rotation (or the relinearization key) of a
+        key switch at ``level`` with ``digits`` digits and K special limbs on a group
+        of P. Without known rotation amounts the i-th rotation of a call is assumed
+        to reuse key i of its top-level scope (e.g. one inventory step)."""
+        if kind == RELIN:
+            step = "relin"
+        elif self._key_steps and i < len(self._key_steps[-1]):
+            step = self._key_steps[-1][i]
+        else:
+            step = ("anon", self._scope[0] if self._scope else "", i)
+        return (kind, step, level, digits, K, P)
+
+    @contextmanager
+    def key_copies(self, n: int):
+        """Each key noted inside stands for ``n`` distinct keys of the same size (e.g.
+        a rotation entry emitted once under repeat() with different amounts)."""
+        prev, self._key_copies = self._key_copies, max(1, int(n))
+        try:
+            yield
+        finally:
+            self._key_copies = prev
+
+    def note_key(self, gpu: int, ident, limbs: int):
+        for j in range(self._key_copies):
+            k = ((ident, j) if self._key_copies > 1 else ident, gpu)
+            self.keys[k] = max(self.keys.get(k, 0), int(limbs))
+
+    def note_const(self, gpu: int, ident, limbs: float, distinct: bool = False):
+        """Plaintext constants of ``limbs`` limbs on ``gpu``. ``distinct``: every
+        repetition holds different data (weights of different layers), so the
+        enclosing repeat() counts multiply it."""
+        k = (ident, gpu)
+        v = float(limbs) * (self._mult if distinct else 1)
+        self.consts[k] = (
+            self.consts.get(k, 0.0) + v if distinct else max(self.consts.get(k, 0.0), v)
+        )
 
     def ciphertext(self, level: int, group: Sequence[int] = None) -> MgCiphertext:
         """A fresh input ciphertext with no dependencies."""
@@ -206,7 +265,7 @@ class Trace:
             deps=tuple(deps),
             scope=self.scope_path,
             kernels=kernels,
-            meta=dict(meta or {}),
+            meta={"out_limbs": wr, **(meta or {})},
         )
         self.events.append(ev)
         return ev.id
@@ -357,7 +416,9 @@ def _pmul(tr: Trace, gpu, limbs: int, polys: int, deps):
     )
 
 
-def _key_mult(tr: Trace, gpu, digits: int, limbs: int, accumulate: bool, deps):
+def _key_mult(
+    tr: Trace, gpu, digits: int, limbs: int, accumulate: bool, deps, key=None
+):
     """Multiply `digits` raised digits by their keys and sum them (Cerium Mad).
 
     Both key polynomials, over `limbs` limbs each (own + special for broadcast, all
@@ -365,6 +426,8 @@ def _key_mult(tr: Trace, gpu, digits: int, limbs: int, accumulate: bool, deps):
     running total (aggregation over giant steps).
     """
     a = tr.arch
+    if key is not None:  # the key's limbs this GPU holds (memory accounting)
+        tr.note_key(gpu, key, 2 * digits * limbs)
 
     def fn():
         evaluator.key_switch_inner_product(
@@ -529,7 +592,8 @@ def bcast_ks(
             raised[r] = (_mod_up(tr, g, sizes, targets, rd=L, deps=deps),)
 
         outs = []
-        for _ in range(rotations):
+        for i in range(rotations):
+            key = tr.key_ident(kind, i, L, len(digits), K, P)
             ready = {}
             for r, g in enumerate(ct.group):
                 ext = len(own[r]) + K
@@ -538,7 +602,7 @@ def bcast_ks(
                     # Permute the raised digits (the input's ct0 is permuted too, at
                     # 0 modular ops; its HBM bytes are not counted here).
                     deps = (_automorph(tr, g, ext, len(digits), 0, deps),)
-                deps = (_key_mult(tr, g, len(digits), ext, False, deps),)
+                deps = (_key_mult(tr, g, len(digits), ext, False, deps, key),)
                 deps = (_pmul(tr, g, ext, pmul_polys, deps),)
                 ready[r] = (_mod_down(tr, g, K, len(own[r]), 2, deps),)
             outs.append(MgCiphertext(L, ct.group, ready))
@@ -620,14 +684,15 @@ def _bcast_ks_f5(tr: Trace, ct: MgCiphertext, kind, rotations, K, digits):
             for r, g in enumerate(ct.group)
         ]
         outs = []
-        for _ in range(rotations):
+        for i in range(rotations):
+            key = tr.key_ident(kind, i, L, len(digits), K, P)
             mid = []
             for r, g in enumerate(ct.group):
                 ext = len(own[r]) + kshare[r]
                 deps = (raised[r],)
                 if hoisted:
                     deps = (_automorph(tr, g, ext, len(digits), 0, deps),)
-                deps = (_key_mult(tr, g, len(digits), ext, False, deps),)
+                deps = (_key_mult(tr, g, len(digits), ext, False, deps, key),)
                 deps = (_pmul(tr, g, ext, pmul_polys, deps),)
                 if kshare[r]:
                     deps = (
@@ -715,7 +780,8 @@ def agg_ks(
                 deps = (_automorph(tr, g, nown, 2, 1 if j else 0, deps),)
                 deps = (_intt(tr, g, nown, 1, deps),)
                 deps = (_mod_up(tr, g, sizes, targets, rd=nown, deps=deps),)
-                deps = (_key_mult(tr, g, len(sizes), L + K, j > 0, deps),)
+                key = tr.key_ident(ROTATION, j, L, len(sizes), K, P)
+                deps = (_key_mult(tr, g, len(sizes), L + K, j > 0, deps, key),)
             deps = (_pmul(tr, g, L + K, 1, deps),)
             partial[r] = (_mod_down(tr, g, K + r_lv, L - r_lv, 2, deps),)
         all_deps = [i for r in range(P) for i in partial[r]]
@@ -773,7 +839,8 @@ def _agg_ks_restructured(tr, ct, giant_steps, r_lv, K, layout, digits):
                 deps = (_automorph(tr, g, nown, 2, 1 if j else 0, deps),)
                 deps = (_intt(tr, g, nown, 1, deps),)
                 deps = (_mod_up(tr, g, sizes, targets, rd=nown, deps=deps),)
-                deps = (_key_mult(tr, g, len(sizes), L + K, j > 0, deps),)
+                key = tr.key_ident(ROTATION, j, L, len(sizes), K, P)
+                deps = (_key_mult(tr, g, len(sizes), L + K, j > 0, deps, key),)
             partial[r] = (_pmul(tr, g, L + K, 1, deps),)
         rs = tr.comm(
             Collective.REDUCESCATTER,
@@ -820,7 +887,15 @@ def _agg_ks_f7(tr, ct, giant_steps, r_lv, K, layout, digits, out_layout):
                 deps = (_intt(tr, g, nown, 1, deps),)
                 deps = (_mod_up(tr, g, sizes, targets, rd=nown, deps=deps),)
                 deps = (
-                    _key_mult(tr, g, len(sizes), L + K, j > 0 and not stream, deps),
+                    _key_mult(
+                        tr,
+                        g,
+                        len(sizes),
+                        L + K,
+                        j > 0 and not stream,
+                        deps,
+                        tr.key_ident(ROTATION, j, L, len(sizes), K, P),
+                    ),
                 )
                 if stream:
                     sent.append((r, deps))
@@ -1247,7 +1322,8 @@ def bsgs(
     giants = [g for g in giant_steps if g != 0]
     nb = len(baby_steps)
     with tr.scope("bsgs"):
-        babies = bcast_ks(tr, ct, rotations=len(rots)) if rots else []
+        with tr.key_steps(rots):
+            babies = bcast_ks(tr, ct, rotations=len(rots)) if rots else []
         deps = {
             r: tuple(ct.deps(r)) + tuple(i for b in babies for i in b.deps(r))
             for r in range(ct.P)
@@ -1256,8 +1332,12 @@ def bsgs(
         layout = tr.layout(ct.level, ct.P)
         a = tr.arch
         ready = {}
+        ident = ("bsgs", tuple(baby_steps), tuple(giant_steps), ct.level, ct.P)
         for r, g in enumerate(ct.group):
             n = len(layout.limbs_of(r))
+            # one plaintext diagonal per (baby, giant) pair, pt_fraction of a limb
+            # per own limb (memory accounting)
+            tr.note_const(g, ident, nb * len(giant_steps) * n * pt_fraction)
 
             def fn(n=n):
                 for _ in range(2):
@@ -1284,9 +1364,14 @@ def bsgs(
         acc = MgCiphertext(ct.level, ct.group, ready)
         if not giants:
             raise ValueError("bsgs needs at least one nonzero giant step")
-        return agg_ks(
-            tr, acc, len(giants), rescale_levels=rescale_levels, merge_ct1=merge_next
-        )
+        with tr.key_steps(giants):
+            return agg_ks(
+                tr,
+                acc,
+                len(giants),
+                rescale_levels=rescale_levels,
+                merge_ct1=merge_next,
+            )
 
 
 def receive(

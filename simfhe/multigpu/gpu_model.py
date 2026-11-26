@@ -49,6 +49,10 @@ class GpuModel:
     # F8 upper bound (G2 what-if): kernels of these kinds run elsewhere (e.g. in a
     # switch) and take no GPU time at all; e.g. ("mod_up", "mod_down", "key_mult").
     offload_kinds: Tuple[str, ...] = ()
+    # Memory model (simfhe/obs/memory.py; branch simai-scale): HBM capacity per GPU
+    # and what the runtime keeps for itself (CUDA context, NCCL buffers; our guess).
+    hbm_GB: float = 192.0  # B200 HBM3e
+    hbm_reserved_GB: float = 4.0
     kernel_launch_us: Optional[float] = None  # deprecated alias of kernel_fixed_us
 
     def __post_init__(self):
@@ -97,9 +101,15 @@ class GpuModel:
 
 PRESETS = {
     "b200": GpuModel(),
-    "h100": GpuModel(name="h100", hbm_bw_GBps=3350.0, mod_ops_per_s=2.7e12),
+    "h100": GpuModel(
+        name="h100", hbm_bw_GBps=3350.0, mod_ops_per_s=2.7e12, hbm_GB=80.0
+    ),
     "a100": GpuModel(
-        name="a100", hbm_bw_GBps=2039.0, mod_ops_per_s=1.4e12, host_link_GBps=32.0
+        name="a100",
+        hbm_bw_GBps=2039.0,
+        mod_ops_per_s=1.4e12,
+        host_link_GBps=32.0,
+        hbm_GB=80.0,
     ),
 }
 

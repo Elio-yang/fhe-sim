@@ -77,6 +77,9 @@ INVENTORY_DIR = Path(__file__).resolve().parent / "inventories"
 DEFAULT_LEVEL = 14
 PT_LIMB_FRACTION = 1 / 119
 DEFAULT_GIANT = 15
+# Memory model (branch simai-scale): distinct keys of a non-hoisted rotation entry
+# (rotate-and-sum steps, masks), at most this many (our assumption).
+ROTATION_KEYS_PER_ENTRY = 16
 
 OPTIONS = {
     "mac_fusion": "chain",  # "chain" | "entry"
@@ -406,6 +409,10 @@ def _fused(tr, g, lv, kind, n, deps, opts, pt=False, n_add=None, host=None):
     else:
         rd_op, wr_k, name = 4, 2 * per, f"fused_{kind}"
     copies = _weight_copies(tr, g, lv, n, deps, opts, host) if mac else {}
+    if mac:  # the weights: n distinct plaintexts per call (memory accounting)
+        for r, gpu in enumerate(g):
+            own = max(1, len(layout.limbs_of(r)))
+            tr.note_const(gpu, ("weights", tr.scope_path), n * own * f, True)
     ready = {}
     a = tr.arch
     with tr.repeat(chains):
@@ -609,16 +616,21 @@ def _emit_rotations(c, op, g, cur, n, lv, calls=None):
     ks2 = _ks2(op)
     key = "rotations" if op["op"] == "rotate" else "conjugates"
     ct = _ct(lv, g, cur)
+    # memory accounting: the rotations of one inventory entry use their own keys
+    # (identified by the entry); a non-hoisted entry emitted once under repeat()
+    # stands for min(n, ROTATION_KEYS_PER_ENTRY) distinct keys (our assumption)
+    tag = [("entry", tr.scope_path.split("/")[0], id(op), i) for i in range(64)]
     if op["op"] == "conjugate" or style not in HOISTED + AGGREGATED:
         stats.add(key, n)
-        with tr.repeat(n):
+        copies = 1 if op["op"] == "conjugate" else min(n, ROTATION_KEYS_PER_ENTRY)
+        with tr.repeat(n), tr.key_steps(tag), tr.key_copies(copies):
             out = bcast_ks(tr, ct, kind=ROTATION, digit_size_one=ks2)[-1]
     else:
         hf = _group_size(op, P, _group_default(op))
         k = calls if calls else max(1, round(n / hf))
         h = max(1, round(n / k))
         stats.add(key, k * h)
-        with tr.repeat(k):
+        with tr.repeat(k), tr.key_steps(tag):
             if style in HOISTED:
                 out = bcast_ks(tr, ct, rotations=h, digit_size_one=ks2)[-1]
             else:

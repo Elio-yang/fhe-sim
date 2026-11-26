@@ -4,6 +4,63 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-25 23:10  S1 (branch simai-scale)  GPU memory model, validated on Cerium's compiled inputs  [done]
+- Implemented (user: "what i want from simAI is like more large scale workloads and
+  NCCL/network simulations, also memory model"; port natively; branch simai-scale
+  off master 0a90eb1):
+  - Trace memory accounting: Trace.keys and Trace.consts in limbs per (identity,
+    GPU).
+    - _key_mult notes 2 x digits x (own + K) limbs per key. Keys are identified by
+      (kind, rotation amount, level, digits, K, group size).
+    - BSGS passes its baby / giant step lists (Trace.key_steps).
+    - Bootstrap conjugation and ephemeral keys are shared.
+    - Each inventory rotation entry gets its own keys: a non-hoisted entry stands
+      for min(n, ROTATION_KEYS_PER_ENTRY = 16) keys (our assumption).
+    - BSGS plaintext diagonals and inventory weights are noted as constants.
+      Weights count per call and per repeated block.
+    - Compute events carry meta out_limbs.
+  - simfhe/obs/memory.py: per-GPU keys / plaintexts / weights (x the model's block
+    count) / extra (e.g. a KV cache), plus the live-buffer peak from the schedule:
+    outputs and receive buffers live until their last consumer ends. Checked
+    against GpuModel.hbm_GB - hbm_reserved_GB (new knobs: B200 192, H100 / A100 80,
+    4 GB reserved).
+  - traces.cerium_inputs: the per-partition inputs of a compiled Cerium function
+    (partition_<j>/inputs<j> and inputs_remapable<j>), in limbs: keys,
+    plaintexts, scalars, ciphertexts, remapable weights.
+- Validation against Cerium's compiler (compile only, 6b48704):
+  - bootstrap_32K, P = 8: keys 1.79 GiB per GPU, Cerium 1.75-1.79. Plaintexts
+    0.27, Cerium 0.21-0.27.
+  - Llama-3-8B block, P = 8, per-step keys:
+    - QKV 1.03 / 1.00 vs 1.04 / 1.01;
+    - FFN up/gate 0.54 vs 0.54;
+    - O and FFN down 0.20 vs 0.18.
+  - All functions incl. the 1-GPU global ones (bootstraps, softmax, SiLU, Q K^T;
+    compiled with LLAMA_SKIP_GLOBAL_FUNCTIONS=0): Cerium's union of key
+    components is 11.4-11.7 GiB per GPU, ours 15.2-15.5 GiB (+33%; Cerium shares
+    keys across functions where our identities differ).
+  - Finding: Cerium's remapable weights have period 256 (1/256 of a limb), while
+    our pt_limb_fraction is 1/119 (the paper's 119x). Our weight bytes, and the
+    C3 host-transfer volume, are 2.15x Cerium's compiled size. Flagged, not
+    changed (it is a master default).
+- Files:
+  - simfhe/multigpu/lowering.py
+  - simfhe/multigpu/gpu_model.py
+  - simfhe/obs/memory.py
+  - simfhe/workloads/inventory.py
+  - simfhe/workloads/bootstrap_cerium.py
+  - simfhe/workloads/traces.py
+  - tests/test_memory.py
+- Tests: pytest: 404 passed, 1 skipped. New:
+  - bootstrap keys within Cerium's range at P = 8;
+  - sharding with the group and sharing between repeats;
+  - weights x repeated blocks;
+  - the live peak;
+  - the Cerium inputs parser.
+  Existing results are unchanged (accounting only).
+- Report-ready: machinery; the E12 experiment follows.
+- Commit: this entry's hash goes in the next entry.
+- Open issues / next: S2 scale-out network, S3 workloads.
+
 ## 2026-11-25 07:34  T  Talk material (Dec 3) and the 21-workload figure  [done]
 - Implemented:
   - Slide mode in experiments/common.py, turned on by SIMFHE_TALK=1:

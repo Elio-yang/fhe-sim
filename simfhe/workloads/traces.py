@@ -371,6 +371,47 @@ def measure_cerium(source) -> List[dict]:
     return out
 
 
+CERIUM_INPUT_KINDS = {
+    "k": "keys",
+    "p": "plaintexts",
+    "s": "scalars",
+    "i": "ciphertexts",
+    "v": "ciphertexts",
+}
+
+
+def cerium_inputs(function_dir) -> Dict[int, Dict[str, int]]:
+    """Per partition, the limbs of each kind of input a compiled Cerium function
+    loads (branch simai-scale, memory ground truth): partition_<j>/inputs<j>
+    ("<name> | <descriptor> | [limbs held]") and inputs_remapable<j> (weights
+    streamed from the host). Keys "keys", "plaintexts", "scalars" (one word per
+    limb), "ciphertexts", "remapable", and "distinct_keys"."""
+    out = {}
+    for d in sorted(Path(function_dir).glob("partition_*")):
+        j = int(d.name.split("_")[1])
+        tally: Dict[str, int] = Counter()
+        keys = set()
+        for fname, kind_of in (
+            (f"inputs{j}", None),
+            (f"inputs_remapable{j}", "remapable"),
+        ):
+            f = d / fname
+            if not f.exists():
+                continue
+            for line in f.read_text().splitlines()[1:]:
+                parts = [x.strip() for x in line.split("|")]
+                if len(parts) < 3:
+                    continue
+                n = len([x for x in parts[2].strip("[]").split(",") if x.strip()])
+                kind = kind_of or CERIUM_INPUT_KINDS.get(parts[0][:1], "other")
+                tally[kind] += n
+                if kind == "keys":
+                    keys.add(parts[1].rsplit(":", 1)[0])
+        tally["distinct_keys"] = len(keys)
+        out[j] = dict(tally)
+    return out
+
+
 def import_cerium(function_dir) -> Dict[int, List[dict]]:
     """{partition: collectives} from <output>/<function>/partition_<j>/ll.functions.
 

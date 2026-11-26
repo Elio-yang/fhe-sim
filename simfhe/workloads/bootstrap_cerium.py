@@ -136,7 +136,8 @@ def chebyshev(tr, x):
 def evalmod_stream(tr, x):
     """One stream of compute_homomorphic_mod_multi_gpu (bootstrap.py:159-180)."""
     x = elementwise(tr, x, "pt_mult", mults=1)  # x * f
-    (conj,) = bcast_ks(tr, x, kind=ROTATION)  # conjugation is a key switch
+    with tr.key_steps([("conj",)]):  # one conjugation key (memory accounting)
+        (conj,) = bcast_ks(tr, x, kind=ROTATION)  # conjugation is a key switch
     x = _dr(tr, combine(tr, conj, x))
     x = elementwise(tr, x, "scalar_add", adds=1, polys=1)  # + f1by4K
     val = chebyshev(tr, x)
@@ -228,7 +229,8 @@ def bootstrap(
     start = len(tr.events)
     with tr.scope("ModRaise"):
         if cp.bootstrap_to_ephemeral:  # x.toEphemeral(), bootstrap.py:376
-            (ct,) = bcast_ks(tr, ct, kind=ROTATION, digit_size_one=True)
+            with tr.key_steps([("ephemeral",)]):
+                (ct,) = bcast_ks(tr, ct, kind=ROTATION, digit_size_one=True)
         ct = modraise(tr, ct, top)
         ct = elementwise(tr, ct, "scalar_mult", mults=1)  # x * sf
     stages = stages_all[:n_cts]
@@ -271,7 +273,8 @@ def _bootstrap_structure(tr, st, group, streams, ct, refresh_level, allreduce_me
     start = len(tr.events)
     with tr.scope("ModRaise"):
         if st.get("to_ephemeral", True):
-            (ct,) = bcast_ks(tr, ct, kind=ROTATION, digit_size_one=True)
+            with tr.key_steps([("ephemeral",)]):
+                (ct,) = bcast_ks(tr, ct, kind=ROTATION, digit_size_one=True)
         ct = modraise(tr, ct, int(st["modraise"]))
         ct = elementwise(tr, ct, "scalar_mult", mults=1)
     with tr.scope("CTS"):
@@ -300,7 +303,8 @@ def _bootstrap_structure(tr, st, group, streams, ct, refresh_level, allreduce_me
         outs.insert(0, z)
         done = []
         for o in outs:
-            (conj,) = bcast_ks(tr, o, kind=ROTATION)
+            with tr.key_steps([("conj",)]):
+                (conj,) = bcast_ks(tr, o, kind=ROTATION)
             done.append(rescale(tr, combine(tr, conj, o), drop=1))
     z = done[0]
     if tr.cp.bootstrap_horizontal_fusion:
