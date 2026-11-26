@@ -1,0 +1,39 @@
+{
+  "experiment": "e12_scale_out",
+  "pipeline_check": {
+    "stage_ms": 2332.6838261208823,
+    "simulated_ms": 9330.97057989913,
+    "analytic_ms": 9330.735304483529,
+    "ratio": 1.0000252150991238
+  },
+  "min_servers": {
+    "llama3_70b": 16,
+    "llama3_405b": 64,
+    "llama3_8b": 1
+  },
+  "min_servers_cerium_packing": {
+    "llama3_70b": 8,
+    "llama3_405b": 32,
+    "llama3_8b": 1
+  },
+  "fhe_tp": {
+    "1 server x 8 (NVLink), L1 analytic, nic ": 7.500036547966205,
+    "one NVLink domain x 16 (what-if), L1 analytic, nic ": 7.252262912921375,
+    "2 servers x 8, L1 nccl_like, nic 50.0": 14.029237250387038,
+    "2 servers x 8, L1 hierarchical, nic 50.0": 7.888109359764287,
+    "2 servers x 8, L1 best, nic 50.0": 7.629709359764285,
+    "2 servers x 8, flow auto, nic 25.0": 8.848997314759393,
+    "2 servers x 8, flow auto, nic 50.0": 8.47937427475939,
+    "2 servers x 8, flow auto, nic 100.0": 8.294562754759395,
+    "2 servers x 8, flow ring, nic 50.0": 9.193602384090987,
+    "4 servers x 4, flow auto, nic 50.0": 10.186755163565817
+  },
+  "mixed": {
+    "FHE bootstraps (P = 16) 1.0": 1.0,
+    "GPT-13B training 1.0": 1.000000000000002,
+    "FHE bootstraps (P = 16) 2.0": 1.0347656344287648,
+    "GPT-13B training 2.0": 1.0098372947661174,
+    "FHE bootstraps (P = 16) 4.0": 1.0657541905884498,
+    "GPT-13B training 4.0": 1.0161777637378433
+  }
+}

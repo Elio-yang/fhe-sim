@@ -1,0 +1,7 @@
+job,oversubscription,basis,bootstraps,alone_ms,shared_ms,slowdown,passes
+FHE bootstraps (P = 16),1.0,Cerium bootstrap lowering + AICB file; placement assumed,8,64.0335068532807,64.0335068532807,1.0,3
+GPT-13B training,1.0,Cerium bootstrap lowering + AICB file; placement assumed,,300.58917520552757,300.58917520552814,1.000000000000002,3
+FHE bootstraps (P = 16),2.0,Cerium bootstrap lowering + AICB file; placement assumed,8,64.0335068532807,66.25967234373367,1.0347656344287648,3
+GPT-13B training,2.0,Cerium bootstrap lowering + AICB file; placement assumed,,300.58917520552757,303.5461595255284,1.0098372947661174,3
+FHE bootstraps (P = 16),4.0,Cerium bootstrap lowering + AICB file; placement assumed,8,66.85417629328148,71.25011854290375,1.0657541905884498,4
+GPT-13B training,4.0,Cerium bootstrap lowering + AICB file; placement assumed,,365.5615656055276,371.4755342455299,1.0161777637378433,4

@@ -1,0 +1,11 @@
+config,P,servers,nic_GBps,network_model,flow_algorithms_picked,basis,bootstrap_ms,vs_1_server_x8,cross_server_collectives,cross_server_buffer_MiB
+1 server x 8 (NVLink),8,1,,L1 analytic,,Cerium compiled bootstrap lowering; cluster knobs assumed,7.500036547966205,1.0,0,0.0
+one NVLink domain x 16 (what-if),16,1,,L1 analytic,,Cerium compiled bootstrap lowering; cluster knobs assumed,7.252262912921375,0.9669636763154149,0,0.0
+2 servers x 8,16,2,50.0,L1 nccl_like,,Cerium compiled bootstrap lowering; cluster knobs assumed,14.029237250387038,1.8705558513833331,0,0.0
+2 servers x 8,16,2,50.0,L1 hierarchical,,Cerium compiled bootstrap lowering; cluster knobs assumed,7.888109359764287,1.0517427894272484,0,0.0
+2 servers x 8,16,2,50.0,L1 best,,Cerium compiled bootstrap lowering; cluster knobs assumed,7.629709359764285,1.0172896239863318,0,0.0
+2 servers x 8,16,2,25.0,flow auto,hierarchical,Cerium compiled bootstrap lowering; cluster knobs assumed,8.848997314759393,1.1798605591007403,22,231.0
+2 servers x 8,16,2,50.0,flow auto,hierarchical,Cerium compiled bootstrap lowering; cluster knobs assumed,8.47937427475939,1.130577727259043,22,231.0
+2 servers x 8,16,2,100.0,flow auto,hierarchical,Cerium compiled bootstrap lowering; cluster knobs assumed,8.294562754759395,1.1059363113381953,22,231.0
+2 servers x 8,16,2,50.0,flow ring,ring,Cerium compiled bootstrap lowering; cluster knobs assumed,9.193602384090987,1.225807677775121,22,231.0
+4 servers x 4,16,4,50.0,flow auto,hierarchical/ring,Cerium compiled bootstrap lowering; cluster knobs assumed,10.186755163565817,1.3582274030822121,60,559.0

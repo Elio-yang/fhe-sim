@@ -4,6 +4,41 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-26 00:52  RESULTS (branch simai-scale): E12 scale-out, generated at b8a35bf  [done]
+- Command: python -m experiments.e12_scale_out (results/e12_scale_out/;
+  command.txt, config.json, summary.json). Generated at clean commit b8a35bf (fhe-sim
+  REVIEW OK). Every CSV row has a basis column (ground truth vs assumption).
+- enc_llm (B200 usable 163.6 GiB):
+  - per layer: 8B 1166 ms, 4.0 GiB weights / GPU; 70B (what-if) 2320 ms,
+    15.6 GiB; 405B (what-if) 5067 ms, 57.7 GiB;
+  - minimum 8-GPU servers with every weight resident (pipeline stages):
+    8B 1 / 1, 70B 16 / 8, 405B 64 / 32 (our 1/119 packing / Cerium's compiled 1/256);
+  - one prefill: 37.3 s / 186 s / 639 s; a hand-off between stages is 68 us
+    (2 MiB per GPU); the pipeline check is exact (ratio 1.00003).
+- fhe_tp (bootstrap, P = 16):
+  - one server x 8: 7.50 ms; one NVLink domain x 16: 7.25;
+  - 2 x 8, L1 nccl_like (single-channel rings): 14.03, L1 hierarchical 7.89, L1
+    best 7.63;
+  - 2 x 8, flow model auto (hierarchical picked for all 22 cross-server
+    collectives): 8.85 / 8.48 / 8.29 at 200 / 400 / 800G;
+  - 2 x 8, flow model rings only: 9.19; 4 x 4 flow model: 10.19.
+- plain_llm, iteration / compute at 1024 GPUs (Llama-7B: 256):
+  - rail 1:1, 200G: GPT-13B 2.63, GPT-175B 3.66, Llama-65B 3.59, Llama-7B 2.92;
+  - rail 1:1, 400G: 2.01, 2.47, 2.44, 2.27;
+  - 4:1 equals 1:1 (see caveats);
+  - large TP collectives (SimAI semantics, 1 GB or more) at dp 1: GPT-13B 13%,
+    GPT-175B 17%, Llama-65B 13%, Llama-7B 28% of the iteration.
+- mixed, slowdown shared / alone:
+  - 1:1: FHE 1.000, GPT-13B 1.000;
+  - 2:1: 1.035, 1.010;
+  - 4:1: 1.066, 1.016.
+- Figures:
+  - fig_e12_enc_memory.pdf
+  - fig_e12_fhe_tp.pdf
+  - fig_e12_plain_llm.pdf
+  - fig_e12_mixed.pdf
+- Report-ready: yes (READY FOR REPORT to fhe-sim).
+
 ## 2026-11-26 00:47  S3 review fixes (branch simai-scale; fhe-sim REVIEW of 45d30a9)  [done]
 - FIX 1, memory capacity (units and value).
   - GpuModel.hbm_GB is decimal GB as vendors state it. B200 is now 180 GB: a

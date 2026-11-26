@@ -1,0 +1,48 @@
+{
+  "experiment": "e12_scale_out",
+  "git": "b8a35bf414b680dd6b554208372fb5319ed38b79",
+  "calibration": {
+    "gpu_preset": "<gpu>_cerium",
+    "kernel_fixed_us": 4.631,
+    "scale": 1.5982469359699063,
+    "fit_on_ms": {
+      "1": 14.5,
+      "8": 7.5
+    }
+  },
+  "command": "python -m experiments.e12_scale_out",
+  "capacity_GiB": 163.63806343078613,
+  "pt_limb_fraction": 0.008403361344537815,
+  "cerium_weight_fraction": 0.00390625,
+  "nccl_flow_config": {
+    "algorithm": "auto",
+    "channels": 8,
+    "flow_limit": 64
+  },
+  "aicb_commit": "23eec3c48ca2d2d93dd888a4c7b22ab4421e782f",
+  "simai_commit": "a57d765c5478f319c5f5ab6fdc53f9cc7f461743",
+  "nccl_constants": "v2.32.7-1 (src/tuning/cost_model.cc)",
+  "aicb_files_sha256": {
+    "GPT-13B": "a5373da592bddf18cf2f4e43ea60ac8f113d56fd2e10c0473c3ab57ae9d5ff9f",
+    "GPT-175B": "dff8eade21cf4f9252383253a83e213d3447b5329e9ae7dd37e5b6e1d7263eea",
+    "Llama-65B": "7686f38c725b64c18965d3795da0ee2995c9106c1e7fb0288c26d8dd63d6ca00",
+    "Llama-7B (tp 2)": "366506e956a9fd5d27042dfd2fac3a0691222d27742b636b5bccab66b9a3eeae"
+  },
+  "plain_fabrics": {
+    "rail 1:1, 200G": {
+      "nic_GBps": 25.0
+    },
+    "rail 1:1, 400G": {
+      "nic_GBps": 50.0
+    },
+    "rail 4:1, 200G": {
+      "nic_GBps": 25.0,
+      "servers_per_leaf": 16,
+      "oversubscription": 4.0
+    }
+  },
+  "a100_cluster": {
+    "nvlink_GBps": 240.0
+  },
+  "quick": false
+}
