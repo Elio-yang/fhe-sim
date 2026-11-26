@@ -4,6 +4,20 @@ Dev log for the multi-GPU, network-focused extension of SimFHE. The plan is in
 `docs/PLAN.md`, and the workflow and entry format are in `docs/WORKFLOW.md`. Newest entry
 first.
 
+## 2026-11-26 01:00  E12 presentation fixes (branch simai-scale; fhe-sim REVIEW of 0c5f80f)  [done]
+- fig_e12_fhe_tp: the legend says "flow model" (it said "flow model (S2)").
+- fig_e12_mixed: bars rise from 1.0 (no slowdown) with a 1.0 line; 1.00x jobs
+  have only their label.
+- summary.json gains min_servers_exact and min_servers_exact_cerium_packing:
+  - exact_min_servers searches every integer S, not only the plotted powers of
+    two, from enc_llm.csv's columns (keys + plaintexts + live peak + weights x
+    ceil(L / S) <= capacity_GiB);
+  - --plot-only refreshes them, with no simulation;
+  - at 163.6 GiB: 8B 1 / 1, 70B 10 / 5, 405B 63 / 26 (1/119 / Cerium's 1/256).
+- Tests: pytest: 419 passed, 1 skipped (new: exact_min_servers).
+- Results redrawn with --plot-only at this commit; the CSVs are unchanged
+  (generated at b8a35bf).
+
 ## 2026-11-26 00:52  RESULTS (branch simai-scale): E12 scale-out, generated at b8a35bf  [done]
 - Command: python -m experiments.e12_scale_out (results/e12_scale_out/;
   command.txt, config.json, summary.json). Generated at clean commit b8a35bf (fhe-sim

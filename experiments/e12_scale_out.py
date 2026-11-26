@@ -54,11 +54,16 @@ Caveats:
   collective times); in the rail topology each TP rank's ring stays on its own rail
   and crosses the spine on 2 of its hops, so 4:1 oversubscription equals 1:1 here.
 
+summary.json's min_servers / min_servers_cerium_packing search the drawn stage counts
+(powers of two); min_servers_exact* search every integer S (exact_min_servers, from
+enc_llm.csv, also refreshed by --plot-only).
+
     python -m experiments.e12_scale_out [--out DIR] [--plot-only] [--quick]
 """
 
 import argparse
 import hashlib
+import json
 import math
 from dataclasses import replace
 from pathlib import Path
@@ -588,7 +593,7 @@ def plot_fhe(out, rows):
         plt.Rectangle((0, 0), 1, 1, color=NAVY, **BAR),
         plt.Rectangle((0, 0), 1, 1, color=BRICK, **BAR),
     ]
-    legend_top(ax, 2, hs, ["L1 analytic", "flow model (S2)"], fontsize=6.5)
+    legend_top(ax, 2, hs, ["L1 analytic", "flow model"], fontsize=6.5)
     save_fig(fig, out / "fig_e12_fhe_tp.pdf")
     plt.close(fig)
 
@@ -649,18 +654,57 @@ def plot_mixed(out, rows):
             )
             for o in os_
         ]
-        ax.bar(xs, vals, width=w, color=col, label=job, **BAR)
+        # bars rise from 1.0 (no slowdown), so a 1.00x job has no bar, only its label
+        ax.bar(
+            xs,
+            [v - 1.0 for v in vals],
+            bottom=1.0,
+            width=w,
+            color=col,
+            label=job,
+            **BAR,
+        )
         for x, v in zip(xs, vals):
-            ax.text(x, v + 0.005, f"{v:.2f}", ha="center", va="bottom", fontsize=6.5)
+            ax.text(x, v + 0.002, f"{v:.2f}", ha="center", va="bottom", fontsize=6.5)
+    ax.axhline(1.0, color=TEXT, lw=0.8)
     ax.set_xticks(range(len(os_)), [f"{o:.0f}:1" for o in os_])
     ax.set_xlabel("Leaf-spine oversubscription", loc="right")
     ax.set_ylabel("Shared / alone")
-    lo = min(1.0, min(num(r, "slowdown") for r in rows))
-    ax.set_ylim(lo - 0.02, max(num(r, "slowdown") for r in rows) * 1.06)
+    ax.set_ylim(1.0, 1.0 + (max(num(r, "slowdown") for r in rows) - 1.0) * 1.25 + 0.005)
     ax.grid(axis="x", visible=False)
     legend_top(ax, 2, fontsize=6.5)
     save_fig(fig, out / "fig_e12_mixed.pdf")
     plt.close(fig)
+
+
+def exact_min_servers(rows, cerium_packing=False):
+    """Smallest S (any integer, not only STAGES) with keys + plaintexts + live peak
+    + weights x ceil(layers / S) <= capacity, from enc_llm.csv's columns."""
+    out = {}
+    for name in dict.fromkeys(r["model"] for r in rows):
+        r = next(x for x in rows if x["model"] == name)
+        L, cap = int(num(r, "layers")), num(r, "capacity_GiB")
+        res = num(r, "keys_GiB") + num(r, "plaintexts_GiB") + num(r, "live_peak_GiB")
+        w = num(r, "weights_per_layer_GiB")
+        if cerium_packing:
+            w *= CERIUM_WEIGHT_FRACTION / PT_LIMB_FRACTION
+        out[name] = next(
+            (S for S in range(1, L + 1) if res + w * math.ceil(L / S) <= cap), None
+        )
+    return out
+
+
+def add_exact_min_servers(out):
+    """Add min_servers_exact* to summary.json from enc_llm.csv (no simulation)."""
+    path = out / "summary.json"
+    enc = out / "enc_llm.csv"
+    if not (path.exists() and enc.exists()):
+        return
+    rows = read_csv(enc)
+    summary = json.loads(path.read_text())
+    summary["min_servers_exact"] = exact_min_servers(rows)
+    summary["min_servers_exact_cerium_packing"] = exact_min_servers(rows, True)
+    path.write_text(json.dumps(summary, indent=2) + "\n")
 
 
 def plot_all(out):
@@ -683,6 +727,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     out = out_dir("e12_scale_out", args.out)
     if args.plot_only:
+        add_exact_min_servers(out)
         plot_all(out)
         return
     q = args.quick
@@ -752,6 +797,7 @@ def main(argv=None):
         },
         argv,
     )
+    add_exact_min_servers(out)
     plot_all(out)
     print(f"wrote {out}")
 

@@ -172,3 +172,20 @@ def test_isolated_times_key_on_one_way(monkeypatch):
     )
     t = cosim.isolated_times(tr, Cluster(servers=2), NcclFlowConfig())
     assert t[a.id][0] == 1.0 and t[b.id][0] == 2.0  # not one cached entry
+
+
+def test_exact_min_servers():
+    from experiments.e12_scale_out import exact_min_servers
+
+    row = {
+        "model": "m",
+        "layers": "80",
+        "capacity_GiB": "163.6",
+        "keys_GiB": "20",
+        "plaintexts_GiB": "4",
+        "live_peak_GiB": "1",
+        "weights_per_layer_GiB": "15.6",
+    }
+    # 25 + 15.6 x ceil(80 / S) <= 163.6 needs ceil(80 / S) <= 8: S = 10, not 16
+    assert exact_min_servers([row]) == {"m": 10}
+    assert exact_min_servers([row], cerium_packing=True) == {"m": 5}
