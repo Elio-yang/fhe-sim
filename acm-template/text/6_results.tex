@@ -1,0 +1,146 @@
+\section{Characterization across execution levels}
+\label{sec:results}
+
+\subsection{Collective and kernel behavior}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.99\columnwidth]{figures/paper_phases.pdf}
+\caption{Bootstrap buffer volume at eight GPUs (left) and
+critical-path time under Simple (right). The phases are
+modulus raising, CoeffToSlot, EvalMod, and SlotToCoeff.
+Hatching marks padding.}
+\label{fig:phases}
+\end{figure}
+
+We first examine how call boundaries affect the critical path.
+EvalMod accounts for 42 of 60 calls and 295.5 of 459~MiB in
+one bootstrap (Figure~\ref{fig:phases}). The two four-GPU EvalMod branches each issue 19 gathers. With
+22 full-group exchanges, 41 calls lie on the critical path.
+Under Simple the path comprises 5.42~ms of kernels, 1.055~ms
+of startup, 0.562~ms of transfer, and 0.459~ms of staging.
+
+Expanded assigns 34 calls to LL rings and 20 to LL128.
+Only the six all-reduces use NVLS, compared with 21 switch
+calls in Simple. Figure~\ref{fig:timeline} illustrates
+the difference for the first four eight-rank gathers of 2,
+4, 4, and 14~MiB. Simple uses NVLS throughout and completes
+the prefix in 254.5~$\mu$s. Expanded selects three LL rings
+and one LL128 ring, completing in 222.4~$\mu$s. Across the
+full path, Expanded saves 372~$\mu$s in startup but increases
+transfer time to 0.602~ms. Its larger fitted intercept also
+raises the cost of kernels and staging.
+
+\observation{The two models reproduce the same 7.50~ms
+bootstrap. Simple assigns 1.05~ms to startup and Expanded
+assigns 0.68~ms. The end-to-end time leaves the cost of the
+individual exchanges underdetermined.}
+
+\subsection{Protocol selection and fallback}
+
+We disable NVLS and reselect the fastest remaining ring
+for each call. For every distinct combination of primitive,
+group size, and buffer size, we multiply the increase in
+service time by the number of occurrences on the original
+critical path. The contributions sum to the observed
+slowdown in both simulations, making Equation~\eqref{eq:bound}
+tight. Simple adds 519~$\mu$s (6.92\%) and Expanded adds
+127~$\mu$s (1.69\%). The largest discrepancy occurs even
+where the two models select the same original algorithm.
+For a 5~MiB all-reduce both predict 34.2~$\mu$s with NVLS.
+Without it, Simple predicts 91.1~$\mu$s and Expanded
+predicts 47.5~$\mu$s.
+
+Eight of 23 message shapes explain 84.8\% of the difference.
+They are the 4~MiB gather, the 6~MiB scatter, and six all-reduces
+with buffers of 5, 5.25, 5.5, 11.25, 11.75, and 12.25~MiB on
+eight ranks. Measuring both the original and fallback paths for
+these shapes would directly test this explanation.
+
+\observation{Six all-reduces explain 59\% of the gap in NVLS
+penalties. Measuring the default algorithm alone would miss
+the effect of the fallback protocol.}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.94\columnwidth]{figures/paper_trace.pdf}
+\caption{First four bootstrap gathers under the two fits.
+The timing model selects different protocols for the same
+buffers. Staging time is split evenly around each call.}
+\label{fig:timeline}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=.91\textwidth]{figures/paper_scaling.pdf}
+\caption{Simulated matrix latency through two-component output before
+rescaling. Panel headings give operand types and column counts.
+PT and CT denote plaintext and ciphertext. Each bar selects the fastest
+sampled plan within a family. Time axes differ by panel.}
+\label{fig:scaling}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=.98\textwidth]{figures/paper_suite.pdf}
+\caption{Eight-GPU speedup over one GPU. (a,b) Expanded replay and the switch
+of Section~\ref{sec:switch}. Hatched bars in (a) show Cerium measurements~\cite{cerium}.
+(c) Fixed and selected coefficient plans for square PT$\times$CT (P) and CT$\times$CT (C).
+Percentages show simulated time saved over Replay or Fixed at eight GPUs.}
+\label{fig:suite}
+\end{figure*}
+
+Halving startup reduces bootstrap time by 7.41\% in Simple
+and 4.92\% in Expanded. Halving the data term after all
+rate caps saves 3.84\% and 4.69\%, respectively. Doubling
+only the bus rate saves 3.84\% and 1.54\% because LL and
+LL128 retain their throughput caps. In Simple seven calls change
+algorithm as startup falls, increasing aggregate injection
+from 1,888 to 2,116~MiB while the bootstrap finishes sooner.
+
+\subsection{From operators to applications}
+\label{sec:apps}
+
+Figure~\ref{fig:scaling} shows that all three matrix layouts
+scale, yet the fastest one changes with shape. Figure~\ref{fig:suite}
+separates the effects of switch service and matrix placement.
+Hatched bars use published one-GPU times. All simulated
+alternatives share their workload's modeled one-GPU baseline.
+For the Cerium schedules, replacing NVLS raises simulated
+bootstrap speedup from $1.93\times$ to $2.15\times$
+and ResNet's from $1.48\times$ to $1.55\times$.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=.96\textwidth]{figures/paper_applications.pdf}
+\caption{Eight-GPU breakdown under Expanded. (a) Logical bytes (B),
+startup (S) and time (T). (b) Injected bytes (N), kernel HBM traffic (H)
+and time for square coefficient products at 721.8~GB/s. PT and CT denote
+the left operand. Each bar sums to 100\%.}
+\label{fig:apps}
+\end{figure*}
+
+Figure~\ref{fig:apps}a counts bytes over all calls but attributes
+startup and elapsed time along one critical path. For Llama,
+12,832 of 25,024 calls lie on that path. Softmax runs 128 of
+184 bootstraps per block on independent single-GPU streams.
+QKV and two RMSNorm phases explain 87.0\% of startup. For BERT,
+6,948 of 18,180 calls constrain completion. Softmax generates
+86.3\% of logical bytes but 58.7\% of injected bytes. In ResNet,
+the 20 bootstrap phases occupy 44.0\% of time and issue all
+1,220 calls. Halving startup saves 0.38\% for Llama, 0.43\%
+for BERT and 2.15\% for ResNet.
+
+\observation{Softmax consumes 26--30\% of the critical
+path in both transformers. Its share of collective startup
+is 0.47\% in Llama and 70.47\% in BERT. A phase's runtime
+alone is a poor guide to communication optimization.}
+
+\subsection{Placement and server utilization}
+
+Under Simple, Llama takes 37.32~s with the reference mapping,
+197.64~s when all ranks cooperate on each operation, and 37.69~s
+with one owner per task. The last plan sends ciphertexts directly
+between owners, cutting injection from 1,815 to 162~GiB. The 0.98\%
+latency difference lies within model error. The same change costs
+ResNet 52\% because its bootstraps lose parallelism.

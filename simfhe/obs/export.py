@@ -15,10 +15,17 @@ from simfhe.obs import metrics
 
 
 def git_hash() -> str:
-    """HEAD commit, with "-dirty" if tracked files are modified; "unknown" outside git."""
+    """Record the simulator's revision, even if run from an unrelated directory."""
+    root = Path(__file__).resolve().parents[2]
+    if not (root / ".git").exists():
+        return "unknown"
     try:
         head = subprocess.run(
-            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+            ["git", "rev-parse", "HEAD"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=True,
         ).stdout.strip()
         # Output directories do not make the code dirty.
         dirty = subprocess.run(
@@ -32,7 +39,9 @@ def git_hash() -> str:
                 ":(exclude)results",
                 ":(exclude)data",
             ],
+            cwd=root,
             capture_output=True,
+            check=True,
             text=True,
         ).stdout.strip()
         return head + ("-dirty" if dirty else "")

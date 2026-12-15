@@ -1,0 +1,5 @@
+app,P,protocols,repeat,nodes,events,calls,full_model_us,half_startup_full_model_us,warmups,trials,build_median_ms,schedule_median_ms,reprice_median_ms,platform,python
+bootstrap,8,expanded,1,4268,4268,60,7499.999990418157,7131.121323150857,1,5,42.2006,11.1251,11.1342,Darwin 25.5.0 arm64,CPython 3.14.6
+resnet20,8,expanded,1,93551,109230,1220,356641.7478397948,348986.8888160441,1,5,612.5573,302.402,362.8542,Darwin 25.5.0 arm64,CPython 3.14.6
+bert,8,expanded,1,60339,2690899,18180,9103107.529114727,9063976.57822511,1,5,286.1068,139.2305,180.526,Darwin 25.5.0 arm64,CPython 3.14.6
+llama_block,8,expanded,32,151704,510758,782,38055221.73618687,37911536.50452436,1,5,617.0135,341.623,557.4224,Darwin 25.5.0 arm64,CPython 3.14.6

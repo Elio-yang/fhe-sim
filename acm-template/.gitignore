@@ -1,0 +1,14 @@
+tmpf/
+.venv/
+.DS_Store
+*.synctex.gz
+*.aux
+*.blg
+*.bbl
+*.log
+*.out
+!figures/data/
+!figures/data/**
+/main.pdf
+__pycache__/
+*.py[cod]

@@ -1,9 +1,21 @@
+# Python environments and build products
 __pycache__/
+*.py[cod]
 *.egg-info/
 .venv/
 .pytest_cache/
 .ruff_cache/
-# Output of experiments/benchmarks.py
-data/
-# The report is a separate (Overleaf) git repository
-project-report/
+/build/
+/dist/
+/output/
+/data/
+.DS_Store
+# Independent historical Overleaf checkout
+/project-report/
+# Local paper preparation and private working notes
+/ispass-template/
+/docs/ISPASS-abstract.txt
+/docs/ISPASS-review.md
+/Makefile.ieee
+/scripts/package_paper.py
+/docs/CS6457-review.md

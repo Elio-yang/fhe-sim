@@ -1,0 +1,297 @@
+\section{Representation and collective design}
+\label{sec:matrix}
+
+We now change the matrix representation and collective order.
+The fixed coefficient baseline in Figure~\ref{fig:suite}c splits
+the inner dimension and restores encrypted partials locally.
+Selection minimizes time across grids for one encrypted operand
+and across restoration orders for two, at fixed logical ownership.
+
+\subsection{Matched products and cost assumptions}
+\label{sec:matmodel}
+
+We simulate $W_{N\times N}X_{N\times t}$ for $N=8192$, two
+28-bit primes in 32-bit words and $P=1,2,4,8$ GPUs. The right
+operand is encrypted. For plaintext $W$, $t$ doubles from 128
+to $N$. With both operands encrypted, $t=N$. Each GPU begins
+with $N/P$ input rows and preplaced weights and finishes with
+$N/P$ output rows in two native components before rescaling.
+We include packing transposes and relinearization. Pre-shifted
+diagonals and complementary coefficient orientations are supplied
+directly. Provisioning, decryption and conversion between layouts
+are excluded.
+
+\paratitle{Slot packing.}
+We sweep diagonal block widths $D\in\{128,256,512,1024\}$.
+Each ciphertext packs $D$ rows and $N/(2D)$ real columns.
+Pairing doubles the column count for real weights. The lowering
+chooses the power-of-two baby-step count that minimizes local
+rotations. It shares baby rotations across output blocks,
+accumulates over local inner tiles before each giant rotation,
+and relinearizes each encrypted subtotal once. We count
+modular operations and kernel reads and writes using local
+SimFHE templates. In the reference scenario a diagonal or
+rotated input serves up to four products per HBM read,
+bounded by its actual reuse. Each distinct evaluation key
+is read once per rank for the slot product. The sensitivity
+study also charges a key read per use.
+
+\paratitle{Coefficient packing.}
+For each modulus, we implement a cost model for exact integer
+products using floating-point GEMM~\cite{BCHPS,fieldgemm}.
+We split a centered left operand as $a=a_0+2^{14}a_1$ with
+$|a_i|\leq2^{13}$. With centered right operands below
+$2^{27}$ in magnitude and inner length at most $2^{13}$,
+each digit dot product has absolute accumulation bounded by
+$2^{53}$. Two FP64 products suffice per modular product.
+We count centering and expansion, independent input reads for
+both products, and writing and rereading the FP64 results
+before modular recombination. We charge four modular
+operations per reconstructed word. These counts describe
+one implementation, including its temporary traffic.
+
+Each batch costs 4.631~$\mu$s plus the larger of arithmetic
+and HBM service time. We assume $4\cdot10^{12}$ modular operations/s,
+16 raw FP64 TFLOP/s for the digit products, 4.14~TB/s HBM for
+both layouts and Expanded communication. Published B200 rates
+are 35.45~TFLOP/s for ordinary FP64 GEMM and 4.14~TB/s for STREAM
+Triad~\cite{blackwellbench}. Matrix results are projections sensitive
+to throughput, reuse and switching costs.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.98\columnwidth]{figures/paper_tiling.pdf}
+\caption{Four-GPU coefficient PT$\times$CT with $N=8192$, $L=2$
+and 128 columns.
+The two GPU columns gather disjoint input bands into $X_0$
+and $X_1$. Each GPU row then reduces partials and divides
+the result between its two owners. Each stage sends 130~MiB
+per rank with rings.}
+\label{fig:tiling}
+\end{figure}
+
+\subsection{Scaling and the packing crossover}
+
+We evaluate 669 plans and plot each family's minimum time
+per configuration (Figure~\ref{fig:scaling}). At 128 columns on eight GPUs,
+paired and single-real BSGS take 2.67 and 5.30~ms. Coefficients
+take 35.85~ms because the mask retains width $N$. At 2,048
+columns paired slots still lead (42.07 versus 44.07~ms).
+At 4,096 columns coefficients win (52.84 versus 84.08~ms).
+For square PT$\times$CT, paired and coefficient times are
+168.11 and 70.39~ms, or $7.16\times$ and $7.86\times$ over
+their own single-GPU plans. For CT$\times$CT these are
+395.21 and 150.01~ms ($7.43\times$ and $7.62\times$).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.90\columnwidth]{figures/paper_width.pdf}
+\caption{PT$\times$CT traffic per GPU under an eight-way
+inner split, before grid optimization. K denotes 1,024
+columns. Coefficient packing retains the full mask width.}
+\label{fig:width}
+\end{figure}
+
+With the inner split held fixed, the coefficient to
+single-real output ratio for full slot tiles is
+$(N+t)/(4t)$. At 128 tokens the ranks send 455~MiB each in
+coefficient form, compared with 28~MiB for single-real and
+14~MiB for paired BSGS (Figure~\ref{fig:width}). At 8,192
+columns the corresponding volumes are 896, 1,792, and
+896~MiB. Paired and coefficient products thus have identical
+network volume at this point. Their arithmetic and local
+memory traffic remain quite different. For square CT$\times$CT
+at $D=128$, paired BSGS uses 56,320 rotations and 32,768
+relinearizations per rank. Increasing $D$ to 1,024 reduces
+resident operand storage from 8.125 to 1.125~GiB but raises
+the number of rotations to 187,392 and latency to 533.86~ms.
+
+\paratitle{Sensitivity.}
+We repeat the search at 4, 8, 16, and 32 FP64 TFLOP/s,
+2, 4, and 8 trillion modular operations/s, and 4.14 and
+8~TB/s of HBM bandwidth. Three reuse assumptions range from
+no reuse to 16 products per operand read with cached keys.
+For CT$\times$CT we also halve or double the modeled
+restoration time. Paired slots win all 72 PT$\times$CT
+cases at 128 tokens. Coefficients win 29 of 72 at 2,048
+tokens and 58 of 72 at 8,192. For square CT$\times$CT,
+coefficients win 174 of 216 cases. These are counts on a
+parameter grid. The short-input result holds across the
+sweep, whereas the square-product result depends on the
+relative service rates.
+
+\observation{At eight GPUs, paired slots are $13.4\times$
+faster for 128-column projections in the reference model.
+At 8,192 columns the coefficient plan is $2.39\times$
+faster. Both representations benefit from additional GPUs,
+so scaling alone does not identify the preferred layout.}
+
+\subsection{Input replication and GPU placement}
+
+On an $r\times c$ process grid, ranks in a grid column
+gather the inputs for their inner block, compute with
+preplaced weights, and reduce and scatter partial results
+within each row (Figure~\ref{fig:tiling}). For rings and
+packed row size $z$, each GPU sends
+$z[(r-1)k+(c-1)m]/P$ bytes, with $P=rc$.
+Increasing $r$ trades more input replication for smaller
+partial outputs. We evaluate all factor pairs of $P$ for
+PT$\times$CT. At 8,192 columns and eight GPUs, moving
+the coefficient product from $1\times8$ to $4\times2$
+reduces traffic from 896 to 512~MiB per rank. Its time
+falls from 71.63 to 70.39~ms. The gather now accounts for
+384 of 512~MiB, yet local production consumes 98.9\% of time
+(Figure~\ref{fig:apps}b). At 48~GB/s this same grid change
+saves 10.1\% instead of 1.7\% (Figure~\ref{fig:suite}c).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.91\columnwidth]{figures/paper_grid.pdf}
+\caption{Communication time by GPU grid (rows $\times$ columns)
+relative to each layout's best grid at 128 tokens. The projections
+use $(m,k)=(14336,4096)$ and $(4096,14336)$.}
+\label{fig:grid}
+\end{figure}
+
+To isolate the network effect of aspect ratio, we also
+sweep rectangular projections with one real value per slot.
+We align the diagonal width with the input and output row
+bands. For the expanding projection a $4\times2$ coefficient
+grid takes 343~$\mu$s of communication, versus 1,199~$\mu$s
+for $1\times8$ (Figure~\ref{fig:grid}). The contraction
+favors $2\times4$. With slot packing, smaller buffers favor
+the one-call endpoints at 128 tokens. The model charges
+both stages when their groups span multiple ranks. The rectangular
+comparison excludes computation.
+
+\subsection{Where to restore encrypted products}
+\label{sec:restore}
+
+The four coefficient arrays of a CT$\times$CT product
+can be combined in two orders. \emph{Local restoration}
+applies both packing transposes and relinearizes a
+complete partial product on each GPU. The ranks then
+reduce two arrays. \emph{Distributed restoration} first
+reduces four raw arrays. Each rank restores only its
+share. It exchanges more data but avoids repeating two
+transforms and their key switches on every device.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.96\columnwidth]{figures/paper_moves.pdf}
+\caption{Eight-GPU CT$\times$CT. Kernel HBM traffic excludes
+network DMA. Local and distributed restoration trade repeated
+HBM passes for peer transfers. Pair denotes paired BSGS.}
+\label{fig:moves}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.83\columnwidth]{figures/paper_restore.pdf}
+\caption{Time saved (\%) by distributing CT$\times$CT restoration.
+Columns give per-GPU rates in GB/s at fixed startup. Negative
+values favor local restoration.}
+\label{fig:restore}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.9\columnwidth]{figures/paper_overlap.pdf}
+\caption{Stage time by tile limit per buffer in MiB (1K = 1,024).
+A 3~ms producer alternates between two buffers with Expanded
+or the 3~$\mu$s switch of Section~\ref{sec:switch}.}
+\label{fig:overlap}
+\end{figure}
+
+% Float the scale-out summary on the opening page of Section VIII.
+\begin{figure*}[t]
+\centering
+\includegraphics[width=.90\textwidth]{figures/paper_capacity.pdf}
+\caption{Square CT$\times$CT capacity and scale-out.
+(a,b) Per-GPU allocations for paired slots with $D=N/P$ (P)
+and coefficient packing with local or distributed restoration (D).
+The dashed line marks 160~GiB. (c) Time at 50~GB/s per rail
+and $D=128$ for paired slots. The horizontal axes in (b,c) give
+GPU counts. K denotes 1,024.}
+\label{fig:capacity}
+\end{figure*}
+
+For row-packed output, we apply the transpose construction
+of Bae et al.~\cite{BCHPS} to $(WX)^\top$. We assume direct
+writes into scatter chunks. The scatter distributes $C_{00},C_{01}$ by contiguous column blocks
+and $C_{10},C_{11}$ by final row owner. Each of the first
+two arrays enters a packing transpose as the nonzero
+component of an encryption with zero body. We batch both
+transposes. A decimation-in-frequency butterfly pass
+produces bit-reversed indices, a keyed automorphism changes
+the index order, and a decimation-in-time pass with negative
+exponents absorbs the final reversal. We fuse monomial
+shifts with the adjacent stages and charge a local rotation
+template, including key traffic, per vector even for the
+identity. The two transposes share the same peer matching.
+
+\paratitle{Folding the permutation into the scatter.}
+Let $d$ be the least nonnegative inverse of $2j+1$ modulo
+$2N$. For index $j$, the middle step reads $h_N(j)=(d-1)/2$. Because $P$ divides $N$,
+$h_N(j)\bmod P=h_P(j\bmod P)$. After bit reversal,
+these low bits determine the rank. Let $b$ reverse the
+$\log_2P$ bits of a rank index. We send column block $i$
+to $b(h_P(b(i)))$ in the original scatter. This involution
+makes the middle permutation rank-local. For eight GPUs
+the owners are $(0,1,3,2,5,4,6,7)$. It changes the
+destination order without increasing the chunk sizes.
+With the identity order, ranks 2 and 3, and ranks 4 and 5,
+would need to swap blocks before the key switch. Each of
+these four ranks would send an additional 128~MiB. Folding
+the permutation thus removes one round and 512~MiB of
+aggregate injection at $N=8192$ and $L=2$.
+
+Each butterfly pass has $\log_2P$ remote rounds. The
+first sends $2N^2Lw/P$ bytes per rank per round, and
+the second sends twice as much because the key switch
+has populated both ciphertext components. At eight GPUs,
+three 128~MiB and three 256~MiB exchanges add 1,152~MiB
+per rank to a 1,792~MiB scatter. Local restoration sends
+896~MiB. Distributed restoration nevertheless reduces
+modeled HBM traffic from 150.5 to 39.2~GiB per GPU and
+the restoration kernels from 37.13 to 5.05~ms
+(Figure~\ref{fig:moves}). At the reference bus rate, total
+latency falls from 179.04 to 150.01~ms. At 48~GB/s, it
+rises from 197.31 to 210.04~ms, so the selected plan retains
+local restoration. At 721.8~GB/s distributed restoration raises
+eight-GPU speedup from $6.39\times$ to $7.62\times$. The peer rounds account
+for 39.1\% of sent bytes and only 1.16\% of elapsed time
+(Figure~\ref{fig:apps}b).
+At two, four and eight GPUs, the first sampled rates at
+which distribution wins are 128, 96 and 80~GB/s,
+respectively. Each rank sends fewer bytes per butterfly
+round as $P$ grows, while local restoration still repeats
+the entire transform on every GPU.
+
+\observation{Distributing restoration sends $3.29\times$
+as many bytes but cuts the modeled square product time
+by 16.2\% at eight GPUs. At 80~GB/s only the eight-GPU
+plan benefits. Two and four GPUs still favor local restoration
+(Figure~\ref{fig:restore}).}
+
+\subsection{Scheduling partial outputs}
+
+A single reduction waits until the entire partial product
+is ready. With two buffers, tile $j$ can be produced during
+the previous reduction but must wait for tile $j-2$ to
+release its storage. To separate that effect from the
+kernel rates above, we replay 684 schedules with total
+producer times fixed at 1, 3, or 10~ms and work proportional
+to tile size. These are stress tests of faster producers.
+They stop at the raw exchange and exclude restoration.
+
+At fixed 64~MiB storage, switching from one 64~MiB buffer
+to two 32~MiB buffers increases the PT$\times$CT reduction
+count from 16 to 32 and communication service from 1.905
+to 2.342~ms. The modeled stage falls from 4.905 to
+3.073~ms because all but the last transfer overlap.
+For CT$\times$CT the same change reduces 6.810 to
+4.730~ms. Among power-of-two tiles the first product
+favors 32~MiB and the second 256~MiB
+(Figure~\ref{fig:overlap}). Smaller tiles expose more
+overlap but eventually saturate the communication stream.

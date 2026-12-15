@@ -1,7 +1,7 @@
 """The application suite: every experiment loops over these workloads.
 
 Tiers:
-- "op": single CKKS operations (the T1 table);
+- "op": single CKKS operations;
 - "kernel": FHE kernels (linear transform, EvalMod, bootstrap, transformer kernels);
 - "app": applications (HELR training, ResNet-20, BERT-base, Llama3-8B).
 
@@ -71,7 +71,7 @@ for _a in (
         published_ms={1: 14.5, 2: 9.9, 4: 8.2, 8: 7.5},
         note="Cerium Table 1; P = 1 and 8 are the calibration points",
     ),
-    # T2 transformer kernels: single steps of the Cerium inventories, standalone
+    # Transformer kernels: single steps of the Cerium inventories, standalone
     # (inputs arrive through the step's own receives).
     App(
         "llama_matmul",
@@ -139,8 +139,9 @@ for _a in (
         "app",
         "ResNet-20",
         inventory.block_builder("resnet20"),
+        published_ms={1: 456.0, 2: 340.0, 4: 310.0, 8: 298.0},
         note="CIFAR-10 inference, 20 bootstraps; only the bootstraps use more than "
-        "one GPU in Cerium's program; prediction only (no published time)",
+        "one GPU in Cerium's program (B200 timings from Table 1).",
     ),
     App(
         "helr",

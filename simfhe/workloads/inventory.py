@@ -108,7 +108,7 @@ AGGREGATED = ("output_aggregated", "aggregated_output", "rot_acc_many")
 
 
 def load(name: str) -> dict:
-    return json.loads((INVENTORY_DIR / f"{name}.json").read_text())
+    return json.loads((INVENTORY_DIR / f"{name}.json").read_text(encoding="utf-8"))
 
 
 # ---------------------------------------------------------------- expressions

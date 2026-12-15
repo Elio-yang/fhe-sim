@@ -1,7 +1,7 @@
 {
  "model": "resnet20",
  "source_commit": "6b48704",
- "source_root": "/p/confidentialgpu/fhe-sim-refs/Cerium/benchmarks/resnet20/",
+ "source_root": "Cerium/benchmarks/resnet20/",
  "ckks_params": {
   "slots": 32768,
   "ring_degree_N": 65536,

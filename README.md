@@ -1,73 +1,51 @@
-# SimFHE
+# SimFHE-Net
 
-SimFHE is a python-based custom simulator that can be used to benchmark the compute and memory requirements of a CKKS-based application.
-SimFHE models the primitive operations in CKKS FHE scheme by keeping track of both individual compute operations as well as the DRAM transfers for a given cache size.
-This enables one to benchmark the compute and memory requirements of individual complex operations as well as the CKKS-based application as a whole.
+SimFHE-Net models how encrypted arithmetic, GPU memory traffic and collective communication interact on the critical path of a CKKS program. It extends [SimFHE](https://github.com/bu-icsg/SimFHE) with multi-GPU scheduling, a packet simulator and distributed matrix products. This is a CPU-based performance model. It neither executes encrypted inference nor needs a cluster.
 
-An execution of primitive operations and bootstrapping in SimFHE is parameterized by the CKKS scheme parameters, the number of functional units, the size of the on-chip memory, and the MAD optimizations to include in bootstrapping. 
-SimFHE tracks compute at the modular arithmetic level, i.e., in terms of modular multiplications and additions.
-SimFHE tracks DRAM transfers based on the data size and the available cache size instead of directly tracking cache hits or misses through actual data reads.
-SimFHE implements the proposed memory-aware design optimizations in a modular fashion, allowing to toggle between each optimization independently so as to isolate the benefit of each optimization. 
-In addition, many of these optimizations are memory-aware, and so for a large enough on-chip memory, SimFHE will automatically deploy the applicable optimization. 
+[CS 6457 report](acm-template/main.pdf) · [Artifact guide](ARTIFACT.md) · [Tested replay](docs/replay-summary.json) · [Attribution](THIRD_PARTY.md)
 
-SimFHE also helps in optimal parameter selection by combining the simulation of algorithmic optimizations and hardware constraints. 
-Given the on-chip memory size, SimFHE searches the CKKS parameter space using a brute-force approach to find the optimal parameters that maximize the bootstrapping throughput for a given underlying compute system. 
-The parameters computed by SimFHE include the high-level ring parameters such as the polynomial degree and coefficient modulus as well as the low-level, internal bootstrapping parameters such as the number of FFT iterations (fftIter) and the number of digits (dnum) in the KeySwitch operation. 
-SimFHE can help answer questions like how changing a specific CKKS algorithm parameter or system constraint such as on-chip memory size would affect the overall bootstrapping performance. 
-This, in turn, helps save significant design and development time.
-Moreover, the security level constraints limit the number of possible parameter sets, so the optimal parameter search takes only a few minutes.
+## Run a first experiment
 
-## Repository layout
+From the repository root, create a Python environment. Python 3.9 or later is supported by the package. The recorded run used Python 3.14.6.
 
-| Path | Purpose |
-|---|---|
-| `simfhe/` | The simulator library. |
-| `simfhe/params.py` | CKKS scheme parameters, architecture parameters (cache size, optimizations) and named presets. |
-| `simfhe/perf_counter.py` | The cost counters every operation returns: modular ops, cycles and DRAM bytes. |
-| `simfhe/poly.py` | Polynomial operations: add, multiply, NTT/iNTT, automorphism. |
-| `simfhe/evaluator.py` | Ciphertext operations: multiply, rotate, key switching, rescale. |
-| `simfhe/fft.py`, `eval_sine.py`, `poly_eval.py`, `bootstrap.py` | Bootstrapping and its parts (homomorphic FFT, EvalMod, polynomial evaluation). |
-| `simfhe/workloads/` | Single-operation benchmarks and applications (logistic regression). |
-| `simfhe/profiler.py`, `report.py`, `runner.py` | Record call trees, aggregate them, and print or save tables. |
-| `experiments/benchmarks.py` | Named experiments (command-line entry point). |
-| `scripts/` | Standalone scripts: `key_sizes.py` and closed-form cost models in `simplified/`. |
-| `prototypes/` | Unfinished sketches that are not part of the simulator. |
-| `tests/` | Unit and regression tests. |
-| `docs/PLAN.md` | Roadmap for the multi-GPU, network-focused extension. |
-
-## Getting started
-
-Requires Python 3.9 or later.
-
-```bash
+~~~sh
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt     # installs simfhe in editable mode
+python -m pip install -r requirements.txt
+python scripts/reproduce.py
+~~~
 
-python -m experiments.benchmarks    # bootstrap cost as each algorithmic optimization is added
-./run_test.sh                       # unit tests
-```
+The quick check compares a live CPU simulation against the supplied outputs. Look for 328 compiler descriptors matched, a 7,500 µs bootstrap under both protocol fits and a final PASS. A saved calibration is used here. Outputs go to build/smoke.
 
-Table values are in units of 10^9: modular operations for compute, bytes for DRAM traffic.
+## Evaluate the report
 
-## Running experiments
+~~~sh
+python -m pytest -q
+python scripts/reproduce.py --full --workers 2
+python scripts/plot_results.py --results build/full
+~~~
 
-```bash
-python -m experiments.benchmarks --list                     # available experiments
-python -m experiments.benchmarks mem-ladder                 # bootstrap cost vs cache size
-python -m experiments.benchmarks low-level aux --preset gpu # single operations, GPU-like parameters
-python -m experiments.benchmarks fft-sweep --out data       # parameter sweep, saved to data/fft.csv
-```
+The full run refits both models, reruns the sweeps and checks 31 CSVs. On the test Mac it took about five minutes. The plot command writes 14 numerical figures and regenerates the switch-control table. It leaves the manuscript and its editable PowerPoint figures intact. Running the plot command without arguments uses the bundled reference data. [ARTIFACT.md](ARTIFACT.md) explains each result and the optional dependencies.
 
-Parameter presets (`--preset`) are defined in `simfhe/params.py`: `best`, `gpu`, `lattigo`, `huge`
-and `alg-opt`. To profile any other function, use the runner directly:
+For one configurable run, use the installed entry point or the equivalent module.
 
-```python
-from simfhe import params, runner
-from simfhe.runner import Target
+~~~sh
+simfhe-run bootstrap_p8.yaml --out build/bootstrap
+python -m simfhe.run configs/keyswitch_p8.yaml --set system.gpus=4 --out build/keyswitch
+~~~
 
-p = params.BEST_PARAMS
-runner.print_table(*runner.run_single(Target("bootstrap.bootstrap", 2, [p])))
-```
+The bootstrap preset uses the Simple protocol set. Its 60 collective calls inject 1,888 MiB, including forwarding. The 459 MiB quoted in the report counts the logical buffers. The metrics answer different questions.
 
-The standalone scripts run directly, e.g. `python scripts/simplified/fft_cost_bsgs.py`.
+## Repository guide
+
+| Location | Contents |
+|---|---|
+| [simfhe](simfhe/) | Single-device arithmetic counters and GPU, collective, network and workload models |
+| [configs](configs/) | YAML presets for baseline, switch and sweep runs |
+| [experiments](experiments/) | Study drivers. Use the reproduction script to isolate their output |
+| [scripts](scripts/) | Reproduction, plotting, data extraction, switch area and packaging tools |
+| [results](results/) | Reference CSVs, compiler records and study metadata |
+| [tests](tests/) | Unit tests, numerical checks and end-to-end regressions |
+| [acm-template](acm-template/) | The named course report, independent paper sources, vector figures and editable deck |
+
+The earlier SimFHE arithmetic studies remain available with `python -m experiments.benchmarks --list`. Reported simulated times, compiler descriptors, host execution times and published hardware measurements have separate provenance. See the guide for the comparison boundaries.

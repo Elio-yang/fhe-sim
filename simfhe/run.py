@@ -1,8 +1,9 @@
-"""Run one simulation from a config file (PLAN Section 4.10).
+"""Run a simulation or sweep from a configuration file.
 
+    simfhe-run bootstrap_p8.yaml --out data/bootstrap
     python -m simfhe.run configs/keyswitch_p8.yaml
     python -m simfhe.run configs/keyswitch_p8.yaml --set system.gpus=4 --out data/ks4
-    python -m simfhe.run results/<run>/config.json      # rerun a recorded run
+    python -m simfhe.run data/ks4/config.json --out data/replay
 
 A config has three parts, as in ASTRA-sim: what runs (``workload``), on what machine
 (``system``) and how (``run``). Missing keys take the defaults below; ``baseline:``
@@ -43,6 +44,7 @@ from simfhe.multigpu.events import write_jsonl
 from simfhe.multigpu.gpu_model import gpu_model
 from simfhe.multigpu.lowering import Trace
 from simfhe.netsim.analytic import NetConfig, SwitchFeatures
+from simfhe.netsim.budget import SwitchBudget
 from simfhe.netsim.scheduler import ScheduleConfig, schedule
 from simfhe.netsim.security import SecurityConfig
 from simfhe.netsim.switch_compute import SwitchCompute
@@ -50,7 +52,9 @@ from simfhe.netsim.topology import fabric
 from simfhe.obs import export, metrics
 from simfhe.workloads import bootstrap_cerium, keyswitch_mg, suite, traces
 
-CONFIG_DIR = Path(__file__).resolve().parent.parent / "configs"
+CONFIG_DIR = Path(__file__).resolve().parent / "configs"
+if not CONFIG_DIR.is_dir():  # Source checkout or editable installation.
+    CONFIG_DIR = CONFIG_DIR.parent.parent / "configs"
 
 WORKLOADS = {
     "keyswitch": keyswitch_mg.keyswitch,
@@ -59,7 +63,7 @@ WORKLOADS = {
     "mixed": keyswitch_mg.mixed,
     "bootstrap": bootstrap_cerium.bootstrap,
     "suite": suite.build_app,  # workload: {type: suite, app: <name in suite.SUITE>}
-    # Milestone E: {type: optrace | colltrace | chakra, path: ...}
+    # Trace replay: {type: optrace | colltrace | chakra, path: ...}
     "optrace": traces.optrace,
     "colltrace": traces.colltrace,
     "chakra": traces.chakra,
@@ -131,7 +135,18 @@ def load_config(path=None, overrides=(), base: dict = None) -> dict:
     """Merge defaults, the named baseline, the file and "key=value" overrides."""
     raw = {}
     if path is not None:
-        raw = yaml.safe_load(Path(path).read_text()) or {}
+        path = Path(path)
+        if (
+            path.parent == Path(".")
+            and not path.exists()
+            and (CONFIG_DIR / path).is_file()
+        ):
+            path = CONFIG_DIR / path
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if raw is None:
+            raw = {}
+        if not isinstance(raw, dict):
+            raise ValueError(f"{path}: expected a YAML mapping")
         if "input" in raw and "net" in raw:  # a recorded run's config.json
             raw = raw["input"]
     cfg = deep_merge(DEFAULTS, base or {})
@@ -140,8 +155,11 @@ def load_config(path=None, overrides=(), base: dict = None) -> dict:
         cfg = deep_merge(cfg, load_baseline(name))
     cfg = deep_merge(cfg, raw)
     for item in overrides:
-        key, _, value = item.partition("=")
-        set_dotted(cfg, key.strip(), yaml.safe_load(value))
+        key, sep, value = item.partition("=")
+        key = key.strip()
+        if not sep or not all(key.split(".")) or not value.strip():
+            raise ValueError(f"expected --set KEY=VALUE, got {item!r}")
+        set_dotted(cfg, key, yaml.safe_load(value))
     return cfg
 
 
@@ -162,7 +180,9 @@ def build(cfg: dict):
     sysc = cfg["system"]
     fidelity = cfg["run"].get("fidelity", "L1")
     if fidelity not in ("L1", "L1.5"):
-        raise ValueError("fidelity must be L1 or L1.5 (L2 is Milestone D)")
+        raise ValueError(
+            "run.fidelity must be L1 or L1.5. Use simfhe.netsim.packet for packet replay."
+        )
     cp = CeriumParams(P=int(sysc["gpus"]), **sysc.get("cerium", {}))
     g = sysc.get("gpu", "b200")
     if isinstance(g, str):
@@ -171,7 +191,9 @@ def build(cfg: dict):
         g = dict(g)
         gpu = gpu_model(g.pop("preset", "b200"), **g)
     ca = sysc.get("collective_algorithm", {})
+    budget = sysc.get("switch_budget")
     net = NetConfig(
+        budget=SwitchBudget(**budget) if budget is not None else None,
         fabric=fabric(sysc.get("topology", "b200x8"), **sysc.get("fabric", {})),
         security=SecurityConfig(**sysc.get("security", {})),
         switch=SwitchFeatures(**sysc.get("switch", {})),
@@ -221,8 +243,13 @@ def run_config(cfg: dict, out=None, write=True):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Run one simfhe multi-GPU simulation.")
-    ap.add_argument("config", help="YAML (or a recorded config.json)")
+    ap = argparse.ArgumentParser(
+        description="Run a multi-GPU CKKS simulation or sweep."
+    )
+    ap.add_argument(
+        "config",
+        help="YAML file, recorded config.json or bundled name such as bootstrap_p8.yaml",
+    )
     ap.add_argument(
         "--set",
         action="append",
@@ -232,7 +259,10 @@ def main(argv=None):
     )
     ap.add_argument("--out", help="output directory (default: run.out)")
     args = ap.parse_args(argv)
-    cfg = load_config(args.config, args.set)
+    try:
+        cfg = load_config(args.config, args.set)
+    except (OSError, KeyError, ValueError, yaml.YAMLError) as exc:
+        ap.error(str(exc))
     if cfg["run"].get("sweep"):
         from simfhe.obs.sweep import run_sweep
 
@@ -241,15 +271,31 @@ def main(argv=None):
         return
     res, out = run_config(cfg, args.out)
     s = metrics.summary(res)
+    # A trace can compress repeated calls into one node. Count each repetition
+    # just as the byte totals do. Some programs also leave ranks idle.
+    calls = sum(s["collectives"]["by_type"].values())
+    active = s["gpus"]
+    configured = int(cfg["system"]["gpus"])
+    ranks = (
+        f"{configured} GPUs"
+        if active == configured
+        else f"{active} active GPUs ({configured} configured)"
+    )
     print(
-        f"makespan {s['makespan_us']:.1f} us on {s['gpus']} GPUs; "
-        f"{s['events']['comm']} collectives, {s['bytes']['wire'] / 2**20:.2f} MiB "
-        f"on the wire ({s['bytes']['padding'] / 2**20:.2f} MiB padding); "
-        f"comm hidden {s['comm_hidden_fraction']:.0%}"
+        f"makespan {s['makespan_us']:.1f} us on {ranks}\n"
+        f"{calls} collective calls ({s['events']['comm']} communication nodes), "
+        f"{s['bytes']['wire'] / 2**20:.2f} MiB injected "
+        f"({s['bytes']['padding'] / 2**20:.2f} MiB padding), "
+        f"{s['comm_hidden_fraction']:.0%} of communication hidden"
     )
     print(f"wrote {out}")
     return res
 
 
-if __name__ == "__main__":
+def cli():
+    """Console entry point. The Python API returns a result object, not an exit code."""
     main()
+
+
+if __name__ == "__main__":
+    cli()

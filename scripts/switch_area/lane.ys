@@ -1,0 +1,6 @@
+read_verilog lane.v
+synth -top lane -noabc
+dfflibmap -liberty NangateOpenCellLibrary_typical.lib
+techmap -map gates.v
+clean
+stat -liberty NangateOpenCellLibrary_typical.lib

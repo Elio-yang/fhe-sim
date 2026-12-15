@@ -1,0 +1,75 @@
+\section{Introduction}
+\label{sec:intro}
+
+\suppressfloats[t]
+\begin{figure}[t]
+\centering
+\includegraphics[width=.96\columnwidth]{figures/paper_overview.pdf}
+\caption{The client sends an encrypted vector to a compute node.
+The switch sums the two GPUs' partial results for $W=W_0+W_1$.
+Both GPUs receive the encrypted sum. Only the client holds the
+decryption key.}
+\label{fig:overview}
+\end{figure}
+
+A network switch can help compute an encrypted result without
+learning its plaintext. Consider the matrix--vector product
+in Figure~\ref{fig:overview}. A client encrypts $x$ and sends
+it to a server that stores additive shares $W_0$ and $W_1$ on
+different GPUs. Each GPU computes an encryption of $W_i x$.
+An \AR{} combines the partials and makes the sum available on
+both GPUs. Fully homomorphic encryption (FHE) permits the server
+to perform these operations without the client's secret key.
+For the CKKS scheme~\cite{ckks}, even a switch with fixed-width
+integer adders can combine compatible residues if their sum
+fits the accumulator. Which reductions should a system offload?
+
+This question matters because scaling varies widely across
+encrypted workloads. Cerium reports $1.93\times$ speedup on
+eight B200 GPUs for a single bootstrap, an operation that
+refreshes a ciphertext, but $5.60\times$ for Llama-3-8B prefill
+despite thousands of bootstraps~\cite{cerium}. A bootstrap can
+distribute one polynomial across GPUs, repeatedly exchanging
+intermediate results. An application can instead assign each of
+several independent ciphertexts to a different GPU. Counting
+bytes alone misses which exchanges delay the next kernel. Even
+a measured speedup leaves open which protocol ran and what the
+runtime would use if switch aggregation disappeared.
+
+The representation of encrypted data also changes the network
+problem. Conventional CKKS encodes matrix diagonals in slots
+and reuses rotations through a baby-step giant-step (BSGS)
+schedule~\cite{hsbsgs,thor}. Coefficient-packed matrix FHE
+uses dense matrix products but can generate four intermediate
+arrays when both inputs are encrypted~\cite{BCHPS,parkccmm}.
+Each GPU can convert its partial product into two ciphertext
+components before reduction. Alternatively, the GPUs can reduce
+four arrays first and share the conversion. The latter order
+adds peer exchanges that a switch cannot combine because the
+receivers need distinct values. It can nevertheless reduce
+latency by eliminating repeated computation.
+
+We study these choices with \sys{}, a Python simulator that
+extends SimFHE's single-GPU cost model~\cite{mad}. Prior work
+distributes key switches, partitions matrix products and
+schedules transformer computations~\cite{cinnamon,cerium,fhe4dmm,aegisgroup,turbofhe}.
+Our contribution is to connect the ownership of encrypted
+values to the critical path and then change one network or
+placement decision at a time.
+
+\paratitle{Contributions.}
+\begin{itemize}[leftmargin=1.15em,itemsep=1pt,topsep=2pt]
+\item We reconstruct the eight-GPU bootstrap's 328 rank-local
+collective descriptors and characterize 19 workloads. Eight
+message shapes explain 84.8\% of the disagreement between two
+models about the cost of disabling switch support.
+\item We compare matched output layouts for slot and coefficient
+packing. Folding the transpose permutation into a reduction
+saves one peer round. Distributing the remaining work cuts
+modeled square ciphertext product time by 16.2\% at the
+reference bandwidth.
+\item We separate startup from switch functionality on four
+workloads and model finite aggregation slots. Reducing startup
+alone saves 5.18\% for bootstrapping. The joint design saves
+10.04\%, but Llama gains the same 1.29\% with multicast alone.
+\end{itemize}

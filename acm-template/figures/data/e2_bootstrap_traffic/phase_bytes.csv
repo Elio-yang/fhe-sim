@@ -1,0 +1,11 @@
+phase,collective,calls,payload_MiB,real_MiB,padding_MiB,wire_MiB_as_implemented,wire_MiB_ring
+ModRaise,allgather,3,10.0,2.0,8.0,10.0,70.0
+CTS,allgather,2,18.0,13.25,4.75,18.0,126.0
+CTS,reducescatter,4,62.0,56.75,5.25,434.0,434.0
+CTS,allreduce,3,35.25,35.25,0.0,282.0,493.5
+EvalMod,allgather,40,284.0,249.0,35.0,804.0,948.0
+EvalMod,reducescatter,1,6.0,5.5,0.5,42.0,42.0
+EvalMod,allreduce,1,5.5,5.5,0.0,44.0,77.0
+STC,allgather,1,4.0,0.5,3.5,4.0,28.0
+STC,reducescatter,3,24.0,19.75,4.25,168.0,168.0
+STC,allreduce,2,10.25,10.25,0.0,82.0,143.5

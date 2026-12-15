@@ -1,0 +1,50 @@
+\section{Scaling beyond one server}
+\label{sec:capacity}
+
+\subsection{Ciphertexts, keys, and working storage}
+
+Figure~\ref{fig:capacity} totals operands, keys, partial outputs and
+peak concurrent workspace on the busiest rank. We vary the
+square order and $N$ together from $2^{13}$ to $2^{16}$ and
+$P$ from eight to 64. The budget is 160~GiB after runtime
+reservations, excluding fragmentation. Paired slots use four
+column groups per panel. Coefficient packing uses 128-row FP64
+panels and 128 switching workspaces. These schedules bound
+storage separately from the fully batched timing study.
+
+At $N=65{,}536$, $L=2$ and eight GPUs, increasing the paired
+block width from 128 to $N/P$ cuts encrypted weights from
+4,096 to 64~GiB and yields a 144.6~GiB total. Distributed
+restoration reduces coefficient key storage from 128 to
+$128/P$~GiB per rank. Its four partial arrays still occupy
+128~GiB per rank regardless of GPU count.
+
+\observation{Distributed coefficient CT$\times$CT needs
+257, 193, 165, and 155~GiB per GPU at 8, 16, 32, and
+64 ranks for $N=2^{16}$. Only the last allocation fits.
+With four active primes the raw planes alone exceed the
+budget at every rank count.}
+
+\subsection{Hierarchical collectives and peer exchanges}
+
+We model scale-out analytically by summing synchronous
+stages at a fixed order of 8,192. Each server
+has eight GPUs and one independent network rail per local
+rank. A local \RS{} reduces a buffer of size $V$ to
+$V/8$ per rank. A GPU reduces the intermediate words
+modulo their primes before a second scatter across
+$G=P/8$ servers. The latter sends $(G-1)V/(8G)$ bytes
+per GPU. This ordering keeps each sum within eight
+contributions. A flat 32-bit sum of 32 or 64 unsigned
+28-bit residues could overflow.
+
+We assume nonblocking links, 8.4~$\mu$s per remote
+call and 14~$\mu$s per network step, varying rail rates
+from 25 to 100~GB/s. A transpose round takes the time
+of its slowest pair. At 50~GB/s the distributed product
+falls from 150.0~ms on one server to 31.7~ms on eight,
+a $4.74\times$ improvement. Paired BSGS takes 65.9~ms
+and local restoration 60.9~ms on eight servers. Increasing
+rail bandwidth from 25 to 100~GB/s lowers distributed time
+from 39.4 to 27.8~ms. These projections omit contention
+with other jobs, routing imbalance, and transport recovery.

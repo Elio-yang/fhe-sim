@@ -1,15 +1,15 @@
-"""Shared helpers for the A7 experiments: baselines, calibration, outputs, plot style.
+"""Shared configuration, calibration, output and plotting utilities.
 
-Calibration (E3, PLAN 4.4): one scale factor s multiplies both GpuModel.ops_eff and
-GpuModel.hbm_bw_eff so that the 1-GPU B200 bootstrap under the "Cerium as
-implemented" baseline takes 14.5 ms (Cerium Table 1). Everything at P > 1 is then a
-prediction. Launch overhead is not scaled.
+The legacy single-point calibration fixes the one-GPU bootstrap at 14.5 ms.
+The course report uses the endpoint calibration in experiments.critical_path.
+The SIMFHE_RESULTS_DIR override keeps fresh runs separate from reference files.
 """
 
 import copy
 import csv
 import dataclasses
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -20,24 +20,19 @@ from simfhe.obs.export import git_hash
 from simfhe.workloads.bootstrap_cerium import bootstrap
 
 ROOT = Path(__file__).resolve().parent.parent
-RESULTS = ROOT / "results"
+# The artifact runner redirects both reads and writes so a fresh fit is
+# consumed by downstream experiments without changing the reference tables.
+RESULTS = Path(os.environ.get("SIMFHE_RESULTS_DIR", ROOT / "results"))
 
 CERIUM_B200_MS = {1: 14.5, 2: 9.9, 4: 8.2, 8: 7.5}  # Cerium Table 1
 CERIUM_H100_MS = {1: 19.5, 2: 13.7, 4: 10.6, 8: 9.7}
 CERIUM_A100_MS = {1: 34.2, 2: 22.5, 4: 17.9, 8: 16.5}
 
-# Deep, print-oriented palette (user preference), fixed order. Validated with the
-# dataviz skill's checker (light mode): lightness band, chroma floor, CVD separation
-# (worst adjacent dE 9.3) and normal-vision floor all pass; ochre is below 3:1
-# contrast, so it always comes with labels or the CSV table.
+# Print colors and typefaces shared by the experiment plots.
 NAVY, BRICK, TEAL, OCHRE, PLUM = "#2e4fa3", "#b5413a", "#168e7d", "#dba235", "#7a3e8f"
-# All text is pure black (user preference); grid lines stay light.
 TEXT, TEXT2, GRID, SURFACE = "#000000", "#000000", "#e4e3df", "#ffffff"
-# Arial first (user preference). The server has no Arial, so matplotlib falls back to
-# Nimbus Sans / Liberation Sans (metric-compatible). Put arial.ttf in $SIMFHE_FONT_DIR
-# to use the real Arial.
+# SIMFHE_FONT_DIR can supply a local Arial installation.
 FONTS = ["Arial", "Liberation Sans", "Nimbus Sans", "Helvetica", "DejaVu Sans"]
-# Bars: thin black outline (user preference).
 BAR_EDGE, BAR_LW = "#000000", 0.6
 BAR = {"edgecolor": BAR_EDGE, "linewidth": BAR_LW}
 
@@ -219,8 +214,6 @@ def _jsonable(o):
 
 
 def plt_style():
-    import os
-
     import matplotlib
 
     matplotlib.use("Agg")
@@ -333,7 +326,6 @@ def _talk_mode(plt):
 def save_fig(fig, path, rect=None):
     """Compact layout, then a vector PDF only (no PNG). ``rect`` reserves figure
     space (e.g. a figure-level legend row on top: rect=(0, 0, 1, 0.88))."""
-    import os
 
     kw = {"rect": rect} if rect is not None else {}
     if os.environ.get("SIMFHE_TALK") == "1":  # a 16:9 slide figure

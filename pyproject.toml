@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "simfhe"
 version = "0.1.0"
-description = "Analytical simulator for the compute and memory cost of CKKS FHE"
+description = "Simulator for CKKS computation, memory traffic and multi-GPU communication"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.9"
@@ -15,8 +15,23 @@ dependencies = ["tabulate", "tqdm", "pyyaml"]
 scripts = ["matplotlib", "numpy"]
 dev = ["pytest", "ruff"]
 
-[tool.setuptools.packages.find]
-include = ["simfhe*"]
+[project.scripts]
+simfhe-run = "simfhe.run:cli"
+
+# Keep one source for each preset. Wheels install the repository's configs/
+# under simfhe so the simulator works outside the source checkout.
+[tool.setuptools]
+packages = [
+    "simfhe", "simfhe.multigpu", "simfhe.netsim", "simfhe.obs",
+    "simfhe.workloads", "simfhe.configs",
+]
+
+[tool.setuptools.package-dir]
+"simfhe.configs" = "configs"
+
+[tool.setuptools.package-data]
+"simfhe.workloads" = ["inventories/*.json"]
+"simfhe.configs" = ["*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

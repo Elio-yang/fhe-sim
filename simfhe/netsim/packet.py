@@ -28,6 +28,11 @@ Switch hardware (D2):
   destination's output queue. GPUs send their partials interleaved packet by packet
   (offset outer, destination inner), so entries fill together; the peak
   reduction-buffer occupancy is reported and grows with the arrival skew.
+  Optional reduction_pool_bytes stripes MTU-sized slots equally across
+  destinations. The first sender reserves a (destination, offset) before
+  transmission. All its peers may contribute to the same slot, including a
+  late sender. A slot is reused only after the last add and a reverse-link
+  credit. No extra bytes are charged for credit signaling or slot metadata.
 
 Algorithms (P ranks, chunk c = S / P bytes):
 - ring AllGather / ReduceScatter: P - 1 steps; rank r forwards packet k of step t
@@ -42,6 +47,7 @@ Each rank starts at its own time (``start_us``: arrival skew).
 """
 
 import heapq
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence
 
@@ -60,6 +66,10 @@ class SwitchHW:
     port_buffer_bytes: int = 1024 * 1024
     adder_GBps: float = 1000.0  # reduction adder throughput per output port (payload)
     log_packets: bool = False
+    # Optional per-source credit window; returned after ingress service.
+    input_buffer_bytes: Optional[int] = None
+    # None preserves the original unconstrained accumulation policy.
+    reduction_pool_bytes: Optional[int] = None
 
 
 @dataclass
@@ -76,6 +86,9 @@ class PacketResult:
     max_reduction_bytes: int  # peak reduction-buffer occupancy (switch_reduce)
     hol_wait_us: float  # mean time a packet waited at its GPU for credits
     log: List[tuple] = field(default_factory=list)
+    max_input_reserved: int = 0
+    max_slot_reserved: int = 0  # bytes, including in-flight data and credits
+    slot_wait_us: List[float] = field(default_factory=list)  # per-source stalls
 
 
 class _Sim:
@@ -84,9 +97,11 @@ class _Sim:
         self.t = 0.0
         self.q: List[tuple] = []
         self.seq = 0
-        self.up_queue: List[List[tuple]] = [[] for _ in range(P)]  # waiting packets
+        self.up_queue = [deque() for _ in range(P)]
+        self.in_use = [0] * P
+        self.max_in = 0
         self.up_busy = [False] * P
-        self.down_queue: List[List[tuple]] = [[] for _ in range(P)]
+        self.down_queue = [deque() for _ in range(P)]
         self.down_busy = [False] * P
         self.down_bytes_q = [0] * P  # the switch's truth: bytes in each output queue
         # the senders' view of each output queue: credits taken when a packet is
@@ -97,6 +112,12 @@ class _Sim:
         self.max_q = 0
         self.red: Dict[tuple, list] = {}  # (dest, key) -> [count, bytes]
         self.red_bytes = self.max_red = 0
+        self.window = (hw.reduction_pool_bytes or 0) // (P * hw.mtu_bytes)
+        self.reserved = [set() for _ in range(P)]
+        self.reserved_bytes = self.peak_reserved = 0
+        self.slot_wait_us = [0.0] * P
+        self.wait_since = [None] * P
+        self.waiters = {}
         self.adder_free = [0.0] * P  # one adder per output port
         self.hol = 0.0
         self.log: List[tuple] = []
@@ -119,6 +140,30 @@ class _Sim:
             self.credits_used[d] + size <= self.hw.port_buffer_bytes for d in dests
         )
 
+    def reserve_slot(self, src, d, k):
+        # Sender order is monotonically increasing in k at each destination.
+        # Only the previous generation of the same physical slot can block
+        # admission. Its missing peers need only earlier offsets to progress.
+        previous = k - self.window
+        if previous in self.reserved[d]:
+            if self.wait_since[src] is None:
+                self.wait_since[src] = self.t
+                self.waiters.setdefault((d, previous), []).append(src)
+            return False
+        if k not in self.reserved[d]:
+            self.reserved[d].add(k)
+            self.reserved_bytes += self.hw.mtu_bytes
+            self.peak_reserved = max(self.peak_reserved, self.reserved_bytes)
+        return True
+
+    def release_slot(self, d, k):
+        self.reserved[d].remove(k)
+        self.reserved_bytes -= self.hw.mtu_bytes
+        for src in self.waiters.pop((d, k), ()):
+            self.slot_wait_us[src] += self.t - self.wait_since[src]
+            self.wait_since[src] = None
+            self.try_up(src)
+
     def try_up(self, src):
         if self.up_busy[src] or not self.up_queue[src]:
             return
@@ -127,7 +172,17 @@ class _Sim:
         targets = dests if tag[0] != "red" else ()
         if targets and not self._room(targets, size):
             return  # wait for credits (retried when a downlink frees space)
-        self.up_queue[src].pop(0)
+        if self.hw.input_buffer_bytes is not None and (
+            self.in_use[src] + size > self.hw.input_buffer_bytes
+        ):
+            return
+        if tag[0] == "red" and self.window:
+            if not self.reserve_slot(src, dests[0], tag[1]):
+                return
+        if self.hw.input_buffer_bytes is not None:
+            self.in_use[src] += size
+            self.max_in = max(self.max_in, self.in_use[src])
+        self.up_queue[src].popleft()
         self.hol += self.t - t0
         for d in targets:
             self.credits_used[d] += size
@@ -153,15 +208,26 @@ class _Sim:
             entry[0] += 1
             start = max(self.t, self.adder_free[d])
             self.adder_free[d] = start + payload / (1e3 * self.hw.adder_GBps)
+            if self.hw.input_buffer_bytes is not None:
+                self.at(
+                    self.adder_free[d] + self.hw.link_latency_us,
+                    "input_credit",
+                    src,
+                    size,
+                )
             if entry[0] == need:
                 del self.red[(d, key)]
                 self.at(self.adder_free[d], "red_done", d, payload, key, entry[1])
             return
+        if self.hw.input_buffer_bytes is not None:
+            self.at(self.t + self.hw.link_latency_us, "input_credit", src, size)
         for d in dests:
             self.enqueue_down(d, payload, tag, size, credited=True)
 
     def red_done(self, d, payload, key, held):
         self.red_bytes -= held
+        if self.window:
+            self.at(self.t + self.hw.link_latency_us, "slot_credit", d, key)
         size = payload + self.hw.header_bytes
         # a sum comes from the switch's own reduction buffer: no sender credit
         self.enqueue_down(d, payload, ("sum", key), size, credited=False)
@@ -175,7 +241,7 @@ class _Sim:
     def try_down(self, d):
         if self.down_busy[d] or not self.down_queue[d]:
             return
-        payload, tag, size, credited = self.down_queue[d].pop(0)
+        payload, tag, size, credited = self.down_queue[d].popleft()
         self.down_busy[d] = True
         self.down_wire += size
         done = self.t + self.tx_us(size)
@@ -196,6 +262,19 @@ def run_collective(
     if alg not in ALGS:
         raise ValueError(f"alg must be one of {ALGS}")
     hw = hw or SwitchHW()
+    if P < 2 or S <= 0 or S % P or hw.mtu_bytes <= 0:
+        raise ValueError("need at least two ranks and equal nonempty chunks")
+    if start_us is not None and len(start_us) != P:
+        raise ValueError("need one start time per rank")
+    packet = min(S // P, hw.mtu_bytes) + hw.header_bytes
+    if hw.input_buffer_bytes is not None and hw.input_buffer_bytes < packet:
+        raise ValueError("input window smaller than one packet")
+    if hw.port_buffer_bytes < packet:
+        raise ValueError("output window smaller than one packet")
+    if hw.reduction_pool_bytes is not None and (
+        alg != "switch_reduce" or hw.reduction_pool_bytes < P * hw.mtu_bytes
+    ):
+        raise ValueError("finite state requires switch_reduce and one slot per rank")
     sim = _Sim(hw, P)
     start = list(start_us) if start_us is not None else [0.0] * P
     c = S // P
@@ -253,6 +332,12 @@ def run_collective(
             sim.down_busy[d] = False
             sim.down_bytes_q[d] -= size
             sim.try_down(d)
+        elif kind == "slot_credit":
+            sim.release_slot(*args)
+        elif kind == "input_credit":
+            src, size = args
+            sim.in_use[src] -= size
+            sim.try_up(src)
         elif kind == "credit":
             d, size = args
             sim.credits_used[d] -= size
@@ -269,6 +354,17 @@ def run_collective(
                 _, step, k = tag
                 sim.send(d, (((d + 1) % P,), payload, ("ring", step + 1, k)))
 
+    if sim.window and (
+        sim.reserved_bytes
+        or sim.waiters
+        or sim.red
+        or sim.red_bytes
+        or sim.max_red > sim.peak_reserved
+        or sim.peak_reserved > hw.reduction_pool_bytes
+    ):
+        raise RuntimeError("invalid reduction slot accounting")
+    if got != need or (alg == "switch_reduce" and sim.max_q > hw.port_buffer_bytes):
+        raise RuntimeError("incomplete collective or reduction output overflow")
     return PacketResult(
         alg=alg,
         P=P,
@@ -282,6 +378,9 @@ def run_collective(
         max_reduction_bytes=sim.max_red,
         hol_wait_us=sim.hol / max(1, sim.packets),
         log=sim.log,
+        max_input_reserved=sim.max_in,
+        max_slot_reserved=sim.peak_reserved,
+        slot_wait_us=sim.slot_wait_us,
     )
 
 

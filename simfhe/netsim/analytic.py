@@ -25,12 +25,13 @@ adds crypto_latency_us per step, and removes the switch features unless a what-i
 knob keeps them.
 """
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Dict, List, Optional, Tuple
 
 from simfhe.multigpu.cerium_params import CeriumParams
 from simfhe.multigpu.events import Collective, CommEvent
 from simfhe.netsim.collectives import SUPPORTED, Algorithm, Volume, volume
+from simfhe.netsim.budget import SwitchBudget
 from simfhe.netsim.security import SecurityConfig
 from simfhe.netsim.switch_compute import SwitchCompute
 from simfhe.netsim.topo_time import topo_time
@@ -124,8 +125,20 @@ class NetConfig:
     # latency_scale, and collective_overhead_us is added to every call.
     latency_scale: float = 1.0
     collective_overhead_us: float = 0.0
+    # Sensitivity study only: also price LL and LL128 rings alongside Simple.
+    # No channel tuning, protocol eligibility filtering or runtime profiling.
+    compare_ring_protocols: bool = False
+    # Hold data movement fixed while testing switch call overhead.
+    nvls_startup_us: float = NCCL_HW_LAT_NVLINK["nvls"]["simple"]
+    # Multiply the transfer component after protocol caps, before selection.
+    transfer_scale: float = 1.0
+    budget: Optional[SwitchBudget] = None
 
     def __post_init__(self):
+        if self.budget and (not self.fabric.legacy_switch or self.switch.F3):
+            raise ValueError(
+                "switch budgets require a single switch with plain integer addition"
+            )
         for coll in ("allgather", "reducescatter", "allreduce"):
             alg = getattr(self, coll)
             if alg in (NCCL_LIKE, BEST):
@@ -138,6 +151,20 @@ class NetConfig:
             raise ValueError(f"latency_model must be one of {LATENCY_MODELS}")
         if self.protocol not in PROTOCOLS:
             raise ValueError(f"protocol must be one of {PROTOCOLS}")
+        if self.nvls_startup_us < 0:
+            raise ValueError("negative NVLS startup")
+        if self.transfer_scale < 0 or self.nccl_channels <= 0:
+            raise ValueError(
+                "need a nonnegative transfer scale and positive channel count"
+            )
+        if self.compare_ring_protocols and (
+            self.protocol != "simple"
+            or self.latency_model != NCCL
+            or not self.fabric.legacy_switch
+        ):
+            raise ValueError(
+                "protocol comparison requires NCCL Simple on a single switch"
+            )
 
     def to_dict(self):
         return asdict(self)
@@ -346,7 +373,7 @@ def _nccl_model(alg, coll, P, S, steps, plain: Volume, net: NetConfig, notes):
     if alg in (Algorithm.SWITCH_MULTICAST, Algorithm.SWITCH_REDUCE):
         if proto != "simple":
             notes.append("NVLS runs the Simple protocol only")
-        lat = NCCL_HW_LAT_NVLINK["nvls"]["simple"]
+        lat = net.nvls_startup_us
         ch = (net.nvls_channels - 1) / net.nvls_channels
         if coll == Collective.ALLREDUCE:
             nvls_bw = 2 * bus * fab.nvls_efficiency * ch * P / (2 * (P - 1))
@@ -371,6 +398,14 @@ def _nccl_model(alg, coll, P, S, steps, plain: Volume, net: NetConfig, notes):
     link_bw = bus * NCCL_RING_PROTO_FACTOR[proto]
     if proto == "ll":
         link_bw = min(link_bw, NCCL_LL_MAX_BW[fab.blackwell_nvlink])
+    if proto == "ll128" and alg == Algorithm.RING:
+        # NCCL src/tuning/cost_model.cc, perChMaxRingLL128Bws, one node.
+        per_channel = (
+            40.0
+            if fab.blackwell_nvlink
+            else (36.7 if fab.name.startswith("h100") else 20.0)
+        )
+        link_bw = min(link_bw, net.nccl_channels * per_channel)
     return lat, link_bw
 
 
@@ -381,7 +416,7 @@ def switch_step(net: NetConfig, P: int):
     sensitivity knobs apply as for collectives."""
     fab = net.fabric
     if net.latency_model == NCCL:
-        lat = NCCL_HW_LAT_NVLINK["nvls"]["simple"]
+        lat = net.nvls_startup_us
         bw = fab.bus_bw_GBps * fab.nvls_efficiency
     else:
         lat, bw = _alpha_beta_model(1, net)
@@ -409,6 +444,16 @@ def time_collective(
     net = net or NetConfig()
     cands, notes = candidate_algorithms(event, net, cp)
     timings = [_time_with(event, a, net, list(notes)) for a in cands]
+    if net.compare_ring_protocols and Algorithm.RING in cands:
+        for proto in ("ll", "ll128"):
+            timings.append(
+                _time_with(
+                    event,
+                    Algorithm.RING,
+                    replace(net, protocol=proto, compare_ring_protocols=False),
+                    list(notes),
+                )
+            )
     best = min(timings, key=lambda t: t.time_us)
     if len(timings) > 1:
         default = {
@@ -421,7 +466,12 @@ def time_collective(
             f"{who} chose "
             + best.algorithm
             + " ("
-            + ", ".join(f"{t.algorithm} {t.time_us:.1f} us" for t in timings)
+            + ", ".join(
+                f"{t.algorithm}/{t.protocol} {t.time_us:.1f} us"
+                if net.compare_ring_protocols
+                else f"{t.algorithm} {t.time_us:.1f} us"
+                for t in timings
+            )
             + ")"
         )
     return best
@@ -437,6 +487,14 @@ def _time_with(event: CommEvent, alg: Algorithm, net: NetConfig, notes):
 
     if P == 1:
         lat, bw_us = 0.0, 0.0
+    elif alg in SWITCH_ALGS and net.budget:
+        lat = net.budget.call_us * net.latency_scale + net.collective_overhead_us
+        line = net.fabric.bus_bw_GBps
+        if encrypted:
+            line *= net.security.cc_bw_factor
+            lat += net.security.crypto_latency_us
+        bw_us, limit = net.budget.service(coll, P, line, max(vol.send), max(vol.recv))
+        notes.append("switch service limited by " + limit)
     elif alg in TOPO_ALGS or (not net.fabric.legacy_switch and alg not in SWITCH_ALGS):
         # B1: per-message model on the fabric's dimensions (topo_time).
         padded = volume(event, alg)
@@ -482,7 +540,7 @@ def _time_with(event: CommEvent, alg: Algorithm, net: NetConfig, notes):
         real_bytes=sum(vol.send_real),
         max_link_bytes=max_link,
         latency_us=lat,
-        bandwidth_us=bw_us,
+        bandwidth_us=bw_us * net.transfer_scale,
         encrypted=encrypted,
         eliminate_padding=f4,
         volume=vol,

@@ -8,9 +8,9 @@ branch `master`):
 | `fhe-sim-dev` | server (more compute, persistent) | implements the plan, writes tests, runs experiments, keeps `docs/STATUS.md`, commits and pushes |
 | `fhe-sim` | the user's laptop | pulls, reviews code, runs independent checks, and owns the course report |
 
-The report is a separate LaTeX repository (synced with Overleaf) that lives only on the
-laptop. It is not in this repo. `fhe-sim-dev` never edits it, but tells `fhe-sim` when a
-result is ready to go into it.
+The [ACM course report](../acm-template/) and its PDF are included in this repository.
+The laptop also syncs the ACM sources to Overleaf. The server reports new results
+to the laptop for review before they enter the manuscript.
 
 ## The loop
 

@@ -111,6 +111,57 @@ def test_shipped_configs_build(path):
     assert cp.P == cfg["system"]["gpus"]
 
 
+def test_bundled_config_from_another_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert run.load_config("bootstrap_p8.yaml") == run.load_config(
+        CONFIGS / "bootstrap_p8.yaml"
+    )
+    # A local file with the same name still takes precedence.
+    write(tmp_path, {"system": {"gpus": 2}}, "bootstrap_p8.yaml")
+    assert run.load_config("bootstrap_p8.yaml")["system"]["gpus"] == 2
+    with pytest.raises(FileNotFoundError):
+        run.load_config(tmp_path / "missing" / "bootstrap_p8.yaml")
+
+
+@pytest.mark.parametrize("item", ["system.gpus", "=8", "system..gpus=8", "run.out="])
+def test_malformed_override_reports_usage(item, capsys):
+    with pytest.raises(SystemExit) as exc:
+        run.main(["bootstrap_p8.yaml", "--set", item])
+    assert exc.value.code == 2
+    assert "expected --set KEY=VALUE" in capsys.readouterr().err
+
+
+def test_config_requires_a_mapping(tmp_path):
+    with pytest.raises(ValueError, match="expected a YAML mapping"):
+        run.load_config(write(tmp_path, ["bad"]))
+
+
+def test_run_provenance_is_independent_of_working_directory(tmp_path, monkeypatch):
+    from simfhe.obs.export import git_hash
+
+    expected = git_hash()
+    monkeypatch.chdir(tmp_path)
+    assert git_hash() == expected
+
+
+@pytest.mark.parametrize("app", ["llama_matmul", "bert_gelu"])
+def test_cli_reports_repeated_calls_and_active_gpus(tmp_path, capsys, app):
+    cfg = {
+        "baseline": "cerium_as_implemented",
+        "workload": {"type": "suite", "app": app},
+    }
+    result = run.main([str(write(tmp_path, cfg)), "--out", str(tmp_path / "out")])
+    output = capsys.readouterr().out
+    if app == "llama_matmul":
+        nodes = result.trace.comm_events
+        calls = sum(e.count for e in nodes)
+        assert calls > len(nodes)
+        assert f"{calls} collective calls ({len(nodes)} communication nodes)" in output
+    else:
+        assert len(result.gpus) < 8
+        assert f"{len(result.gpus)} active GPUs (8 configured)" in output
+
+
 def _ladder(tmp_path, policy, name):
     cfg = run.load_config(None, [])
     cfg = run.deep_merge(cfg, run.load_baseline("cerium_as_implemented"))

@@ -1,7 +1,7 @@
 {
  "model": "bert_base_layer",
  "source_commit": "6b48704",
- "source_root": "/p/confidentialgpu/fhe-sim-refs/Cerium/benchmarks/bert_base/",
+ "source_root": "Cerium/benchmarks/bert_base/",
  "conventions": {
   "level": "Term.level = number of RNS limbs (28-bit primes, SCALE=28); rescale -1, doubleRescale -2, modswitch -1, mults keep the level (cerium/compiler/frontend/function.h:L939-1084). Op 'level' = input level.",
   "counts": "per whole step for one layer, multiplied out over loops/streams/vector widths (a k-vector op counts k).",
@@ -9,7 +9,7 @@
   "pt_mult.note": "scalar = PlaintextInput(...,SCALAR) constant; periodic_pt = PeriodicPlaintextInput; full_pt = non-scalar PlaintextInput",
   "ks": "std = keyswitch (hybrid, dnum from get_keyswitch_dnum); ks2 = keyswitch2 (dnum = level); used by relinearize2/rotate2/conjugate2/toEphemeral",
   "multi_gpu": "P in {2,4,8} selects bert_program_{P}gpu (bert_cerium.py:L2566-2701); every function has explicit per-P variants. P=1 is bert_program_1gpu (L2530-2564).",
-  "generator": "counts were hand-derived from the source and multiplied out with a small script (scratchpad gen_inventory.py); no Cerium code was executed"
+  "generator": "Counts were derived from the source and expanded over loops, streams and vector widths without executing Cerium."
  },
  "input": {
   "ciphertexts": 3,

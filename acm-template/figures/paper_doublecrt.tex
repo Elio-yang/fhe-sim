@@ -1,0 +1,69 @@
+% Figure 2. The active source for all paper editions.
+% Run make doublecrt in acm-template to regenerate the standalone PDF.
+\documentclass[tikz,border=0.7pt]{standalone}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage{helvet,textcomp}
+\else
+  \usepackage{fontspec}
+  \IfFontExistsTF{Trebuchet MS}{\setsansfont{Trebuchet MS}}{\setsansfont{TeX Gyre Heros}}
+\fi
+\usetikzlibrary{arrows.meta}
+\definecolor{ink}{HTML}{1F2731}
+\definecolor{gpuA}{HTML}{2B5590}
+\definecolor{gpuB}{HTML}{147E71}
+\definecolor{rowA}{HTML}{DFEAF8}
+\definecolor{rowB}{HTML}{DDF2EB}
+\definecolor{column}{HTML}{F3AF99}
+\begin{document}
+\begin{tikzpicture}[
+  x=1pt,y=1pt,font=\sffamily\fontsize{8}{9}\selectfont,
+  every node/.style={text=ink,inner sep=0pt,outer sep=0pt},
+  border/.style={draw=black,line width=.43pt},
+  flow/.style={draw=black,line width=.56pt,-{Stealth[length=3.4pt,width=3pt]}},
+  title/.style={anchor=base,font=\sffamily\bfseries\fontsize{8.2}{9}\selectfont}]
+% Four primes, two GPU owners. The five cells abbreviate N coefficients.
+\node[title] at (30,42) {Polynomial};
+\fill[black!4] (0,22) rectangle (60,34);
+\fill[column] (20,22) rectangle (31,34);
+\draw[border] (0,22) rectangle (60,34);
+\foreach \x in {11,20,31,40} \draw[border] (\x,22) -- (\x,34);
+\foreach \x/\v in {5.5/0,25.5/j,50/{N\textminus 1}}
+  \node at (\x,28) {\textit{a}\textsubscript{\v}};
+\foreach \x in {15.5,35.5} \node at (\x,28) {\raisebox{1pt}{...}};
+
+% The first CRT maps one polynomial to residue polynomials (limbs).
+\draw[border] (63,28) -- (83,28) (83,5) -- (83,51);
+\node[anchor=base] at (73,32) {CRT};
+\node[title] at (100,61) {Limb};
+\node[title] at (132,61) {Residues};
+\node[anchor=base] at (168,61) {NTT};
+\node[title] at (204,61) {Evaluations};
+
+% The NTT changes the representation of a row, never its GPU owner.
+\foreach \i/\y in {0/51,1/41,2/15,3/5}{
+  \draw[flow] (83,\y) -- (92,\y);
+  \node at (100,\y) {\textit{q}\textsubscript{\i}};
+  \draw[flow] (158,\y) -- (178,\y);
+}
+\foreach \y/\bg/\owner/\fg in {36/rowA/0/gpuA,0/rowB/1/gpuB}{
+  \begin{scope}[shift={(0,\y)}]
+    \foreach \x in {110,182}{
+      \fill[\bg] (\x,0) rectangle ++(44,20);
+      \ifnum\x=110 \fill[column] (127.6,0) rectangle ++(8.8,20);\fi
+      \draw[border] (\x,0) rectangle ++(44,20);
+      \draw[border] (\x,10) -- ++(44,0);
+      \foreach \k in {1,...,4} \draw[border] (\x+\k*8.8,0) -- ++(0,20);
+    }
+    \draw[black,line width=.62pt] (228.5,20) -- (231,20) -- (231,0) -- (228.5,0);
+    \node[anchor=west,text=\fg,font=\sffamily\bfseries\fontsize{8}{9}\selectfont]
+       at (234,10) {GPU \owner};
+  \end{scope}
+}
+% A conversion across the split basis couples residues of coefficient j.
+\draw[black,line width=.6pt,{Stealth[length=3pt,width=3pt]}-{Stealth[length=3pt,width=3pt]}]
+  (132,35) -- (132,21);
+\node[anchor=west,font=\sffamily\fontsize{7.6}{8}\selectfont] at (137,28) {Basis conversion};
+\end{tikzpicture}
+\end{document}

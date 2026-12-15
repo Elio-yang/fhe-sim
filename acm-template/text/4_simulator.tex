@@ -1,0 +1,85 @@
+\section{\sys{} simulation framework}
+\label{sec:sim}
+
+\sys{} uses SimFHE's arithmetic and memory counters~\cite{mad}
+to estimate local work. We add an ownership map, stream dependencies,
+per-call protocol selection and a switch model (Figure~\ref{fig:architecture}).
+A kernel depends on the last writer of each required limb. A
+collective joins the participants, records its buffer and padding,
+and assigns owners to the result. We implement the hoisting and
+fusion rules of Cerium revision \texttt{6b48704}~\cite{ceriumsrc}.
+For example, replacing a scatter and gather by an all-reduce
+leaves the complete result on each rank. Charging another gather
+at the first consumer would introduce a spurious dependency.
+
+Application phases specify counts by level, concurrent streams
+and inter-group moves. We group repeats and split streams into
+up to eight chunks for overlap. Matrix plans instead derive
+local operand shapes and emit grouped rotations and products
+for slots, or digit preparation, GEMMs, recombination, and
+any packing transposes for coefficients. We rebuild the graph
+when ownership changes and reuse it when only rates change.
+
+\paratitle{Simulation cost.}
+We timed five runs after one warmup on an Apple M2 with
+CPython 3.14.6. Building and scheduling one 4,268-node
+bootstrap took medians of 42 and 11~ms, respectively. For
+one Llama block (151,704 nodes) the same steps took 617
+and 342~ms. These are CPU simulation costs. We multiply
+the predicted block latency by 32 to model a full prefill.
+
+\subsection{Time and resource models}
+
+\paratitle{GPU execution.}
+For a fused group $k$ with estimated HBM traffic $D_k$ and
+$O_k$ modular operations, we charge
+$t_k=c+\max\{D_k/(\eta H),O_k/R\}/s$. Here $H$ is nominal
+HBM bandwidth, $\eta$ a base memory factor, and $R$ an
+assumed modular operation rate. We fit the fixed cost $c$
+and throughput scale $s$ jointly. They absorb dispatch,
+small-grid utilization, and errors in fusion and byte counts.
+In particular, $\eta s$ can exceed one, so it is not a measured
+HBM efficiency. The matched matrix study retains the Simple
+intercept per batch and uses separate service rates without
+the fitted multiplier (Section~\ref{sec:matmodel}).
+
+\paratitle{Collective selection.}
+For each eligible algorithm and protocol $a$, a call $j$ has
+startup $\alpha_{ja}$ and data time $d_{ja}$. We choose the
+smallest sum, then add staging time $h_j$. For the reference
+runtime, staging copies active input and output limbs through a
+shared buffer. The busiest rank reads and writes $I_j+O'_j$
+bytes, so $h_j=2c+2(I_j+O'_j)/(\eta s H)$. Modular correction
+is fused with copy-out. The separate matrix experiments model
+direct production into the communication buffer and omit these
+copies. We compare plans with the same convention.
+
+A full-duplex star models a server. A ring with $u$ steps sends
+$uV/P$ bytes over its busiest directed link. For Simple, LL and
+LL128 rings we use $8.4+3.4u$, $6.6+0.6u$, and $14+1.9u$~$\mu$s
+of startup, respectively, before NCCL's size correction for
+Simple~\cite{ncclring,ncclcost}. We model NVLS using its collective
+bandwidth rule~\cite{ncclnvls}. Section~\ref{sec:switch} replaces
+that rule with explicit service limits.
+
+\subsection{Scheduling and performance attribution}
+
+Each GPU has separate compute, host-copy and collective
+streams. Events start after their data dependencies and all
+required streams become available. Calls sharing a rank serialize.
+Following binding predecessors from the final completion
+identifies one critical path.
+
+For an unchanged graph and resource order, a path $\pi$ that
+was critical before an optimization remains a path afterward.
+With original and new makespans $T,T'$ and event durations
+$t_e,t'_e$, the reduction is bounded by
+\begin{equation}
+ T-T'\leq \sum_{e\in\pi}(t_e-t'_e).
+ \label{eq:bound}
+\end{equation}
+Repricing includes algorithm reselection, so both startup
+and data time may change. The gap to the rescheduled makespan
+quantifies the cost of another path becoming critical. The
+bound does not apply across different placements or buffer
+counts.

@@ -1,0 +1,21 @@
+\begin{abstract}
+Fully homomorphic encryption lets a server compute on ciphertexts.
+When several GPUs contribute to one result, a switch can add
+aligned ciphertext residues without a decryption key. The open
+question is whether these additions shorten the application's
+critical path.
+
+We extend SimFHE with \sys{}, a simulator for multi-GPU CKKS
+computation and communication. Across 19 workloads, we examine
+how collective protocols, data placement, and finite switch
+resources affect completion time. Two models match published
+bootstrap latencies within 1.54\% but disagree fourfold on the
+penalty for disabling switch support. In controlled eight-GPU
+replays, a replacement switch saves only 0.36\% on bootstrapping
+at the baseline startup cost of 25~$\mu$s. At 3~$\mu$s it saves
+10.04\%. For a square encrypted matrix product, distributing
+the packing transposes instead saves 16.2\% despite sending
+$3.29\times$ as many bytes. These results identify when to reduce
+startup, when to change placement, and which fallback protocols
+to measure before investing in switch arithmetic.
+\end{abstract}

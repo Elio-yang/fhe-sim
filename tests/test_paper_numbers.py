@@ -1,9 +1,7 @@
-"""Numbers the report quotes (paper Section 3). If a model change moves one of these,
-update the report too and say so in the commit.
+"""Regression cases for the original single-switch model and key-switch counts.
 
-- Table 3: per-collective NCCL ring latency / data / total, the NVLS total, and
-  NCCL's pick, at P = 8 on 8 x B200 (L = 51).
-- Compute replication: per-GPU speedup and total-op growth of one key switch.
+The small collective examples predate the course control experiment.
+See test_course_evidence.py for the current report's Table 3.
 """
 
 import pytest
