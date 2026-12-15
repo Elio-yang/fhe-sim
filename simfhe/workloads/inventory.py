@@ -1,4 +1,4 @@
-"""Build a workload from an operation inventory (closed-form counts, PLAN 6.3).
+"""Build a workload from an operation inventory (closed-form counts).
 
 An inventory (JSON in simfhe/workloads/inventories/, extracted from Cerium's model
 programs with file:line references) lists, per step of one block in program order,
@@ -41,7 +41,7 @@ n = the group's share of the count; a stream's ops form an in-order chain):
   from Cerium's about 119x weight compression). Other pt_mult / add entries are one
   kernel per entry and stream doing all of their (independent) ops;
 - host weights (``host_weights``; Llama streams its plaintext weights from host
-  memory, PLAN 2.6): the plaintexts of every multiply-accumulate chain entry are
+  memory): the plaintexts of every multiply-accumulate chain entry are
   copied over the host link on each GPU's copy stream before their kernels;
 - receive: a cross-partition move (Cerium ReceiveInstruction, a Drm: one AllGather of
   ct0 + ct1 over the larger partition). A source partition smaller than the group
@@ -699,7 +699,7 @@ MAPPINGS = ("cerium", "limb_only", "task_only")
 
 
 def remap(ph: dict, ops: list, P: int, mode: str):
-    """A phase's mapping and ops under another GPU mapping (C2, PLAN 6.3).
+    """A phase's mapping and ops under another GPU mapping.
 
     - limb_only: one stream of all P GPUs (every op limb-split, bootstraps on all
       GPUs, Cerium's multi-GPU bootstrap); the streams' work runs one after another,

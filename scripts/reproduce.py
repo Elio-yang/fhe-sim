@@ -1,4 +1,4 @@
-"""Recompute and check the CS 6457 paper's simulation results on a CPU.
+"""Replay and check the multi-GPU CKKS simulations on a CPU.
 
 Run from any directory with python /path/to/scripts/reproduce.py [--full].
 The bundled compiler extract is a fixed input. The supplied results are

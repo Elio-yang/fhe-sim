@@ -1,7 +1,6 @@
 """Regression cases for the original single-switch model and key-switch counts.
 
-The small collective examples predate the course control experiment.
-See test_course_evidence.py for the current report's Table 3.
+See test_switch_controls.py for the matched startup experiments.
 """
 
 import pytest

@@ -1,6 +1,6 @@
-"""Metrics computed from a ScheduleResult and its interval log (PLAN 7.2).
+"""Metrics computed from a ScheduleResult and its interval log.
 
-Per-GPU breakdown (sums to the makespan, PLAN 7.6):
+Per-GPU breakdown (sums to the makespan):
   compute       time the compute stream is busy;
   exposed_comm  comm-stream time not overlapped by compute;
   wait          idle time before the GPU's last activity (waiting on dependencies);
@@ -185,7 +185,7 @@ def switch_stats(res) -> Dict[str, float]:
     """Bytes into and out of the switch, and what it replicated or absorbed.
 
     Every GPU-to-GPU byte crosses the one switch. bytes_in + replicated - absorbed
-    = bytes_out (conservation, PLAN 7.6).
+    = bytes_out (conservation).
     """
     s = defaultdict(float)
     for e in res.trace.comm_events:

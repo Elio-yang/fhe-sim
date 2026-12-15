@@ -1,4 +1,4 @@
-"""Network models for multi-GPU FHE traffic (PLAN Section 5).
+"""Network models for multi-GPU FHE traffic.
 
 - ``collectives``: bytes per rank and step counts for each collective algorithm.
 - ``topology``: the switch fabric and its presets (b200x8, h100x8).

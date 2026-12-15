@@ -1,4 +1,4 @@
-"""Milestone E: op-trace replay, collective-trace replay, Chakra-schema round trip,
+"""Op-trace replay, collective-trace replay, Chakra-schema round trip,
 and the Cerium ll.functions parser."""
 
 import json

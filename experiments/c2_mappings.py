@@ -1,4 +1,4 @@
-"""C2 / E8d: GPU mappings compared on the inventory applications (PLAN 6.3, 6.6).
+"""C2 / E8d: GPU mappings compared on the inventory applications.
 
 - cerium: Cerium's per-function stream tables (as implemented);
 - limb_only: every step limb-split over all P GPUs (no streams, no ciphertext moves);

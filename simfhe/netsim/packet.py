@@ -1,9 +1,8 @@
-"""L2: packet-level discrete-event model of one collective on one switch (Milestone D).
+"""L2: packet-level discrete-event model of one collective on one switch.
 
-Scope: a single collective call on a single non-blocking switch (the NVSwitch star of
-PLAN 5.1), for the switch-sizing questions of E7 (reduction buffer vs arrival skew,
-MTU, incast). Whole traces stay on L1 / L1.5; this model checks them at packet
-granularity and sizes the switch.
+A single collective on a nonblocking switch exposes the effects of arrival
+skew, buffer size, MTU and incast. Whole traces use the analytical or
+chunk-level scheduler.
 
 Topology and flow control (D1):
 - every GPU has an uplink (GPU -> switch) and a downlink (switch -> GPU), each a port

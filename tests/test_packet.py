@@ -1,4 +1,4 @@
-"""Milestone D: L2 packet-level model of one collective on one switch."""
+"""L2 packet-level model of one collective on one switch."""
 
 import pytest
 

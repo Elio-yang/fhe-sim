@@ -1,4 +1,4 @@
-"""E10: in-switch compute what-ifs (Milestone G2): F6, F7, F8 next to F5.
+"""E10: in-switch compute what-ifs: F6, F7, F8 next to F5.
 
 - F5: basis conversion in the switch (E9);
 - F6: rescale assist: the switch reduces the dropped limb(s) per destination (the

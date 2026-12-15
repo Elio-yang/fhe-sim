@@ -1,4 +1,4 @@
-"""experiments/table2_sizes.py reproduces the PLAN 2.4 worked-sizes table."""
+"""experiments/table2_sizes.py reproduces the worked collective sizes."""
 
 import csv
 import json
@@ -6,14 +6,14 @@ import json
 from experiments import table2_sizes
 
 
-def test_table2_matches_plan(tmp_path, capsys):
+def test_collective_sizes_and_ring_traffic(tmp_path, capsys):
     table2_sizes.main(["--out", str(tmp_path)])
     rows = {r["op"]: r for r in csv.DictReader(open(tmp_path / "table2.csv"))}
-    # PLAN 2.4, column "Chunk m at P = 2 / 4 / 8".
+    # Column "Chunk m at P = 2 / 4 / 8".
     assert [rows["bcast_ks"][f"m_P{P}"] for P in (2, 4, 8)] == ["26", "13", "7"]
     assert [rows["agg_ks"][f"m_P{P}"] for P in (2, 4, 8)] == ["52", "26", "14"]
     assert [rows["rescale"][f"m_P{P}"] for P in (2, 4, 8)] == ["2", "2", "2"]
-    # PLAN 2.4, ring traffic per GPU at P = 8, and the switch-feature column.
+    # Ring traffic per GPU at P = 8, and the switch-feature column.
     b, a, r = rows["bcast_ks"], rows["agg_ks"], rows["rescale"]
     assert (b["ring_send_limbs_per_gpu"], b["ring_send_MiB_per_gpu"]) == ("49", "12.25")
     assert (b["switch_send_limbs_max_gpu"], b["switch_send_MiB_max_gpu"]) == (

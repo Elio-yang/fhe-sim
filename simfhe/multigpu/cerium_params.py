@@ -1,7 +1,7 @@
-"""Cerium's CKKS parameters and key-switching digit tables (PLAN Sections 2.1, 2.6).
+"""Cerium's CKKS parameters and key-switching digit tables.
 
 Values marked "Cerium" are taken from Cerium's source (commit 6b48704); the rest are
-knobs of this simulator. Every field of ``CeriumParams`` is a named knob (PLAN Section 0).
+knobs of this simulator. Every field of ``CeriumParams`` is a named knob.
 """
 
 from dataclasses import dataclass
@@ -100,7 +100,7 @@ class CeriumParams:
     evalmod_receive_per_poly: bool = True
     bootstrap_horizontal_fusion: bool = True
 
-    # F5 (Milestone G1): lower broadcast key switches with their BConvs in the switch.
+    # F5: lower broadcast key switches with their BConvs in the switch.
     # Set by run.build from system.switch.F5.
     switch_bconv: bool = False
     # G2 what-ifs (set by run.build from system.switch.F6 / F7 / F7_stream):
@@ -147,7 +147,7 @@ class CeriumParams:
 
         Cerium's reductions are plain uint32 adds with a mod fix-up afterwards
         (runtime/execution/device_utils.cu), which needs contributors * q < 2^32.
-        With 28-bit primes this holds up to 16 contributors (PLAN Section 2.3).
+        With 28-bit primes this holds up to 16 contributors.
         """
         q_max = (1 << self.prime_bits) - 1
         return contributors * q_max < (1 << (8 * self.word_bytes))

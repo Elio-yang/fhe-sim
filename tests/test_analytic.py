@@ -126,7 +126,7 @@ def test_alpha_beta_model():
 
 def test_switch_features_cut_steps_not_the_busy_link():
     # Multicast leaves each GPU's downlink with (P - 1) m limbs, and switch reduce
-    # leaves each uplink with (P - 1) m limbs (PLAN 2.4): the busiest link is
+    # leaves each uplink with (P - 1) m limbs: the busiest link is
     # unchanged, while steps drop from 7 to 1.
     ring = time_collective(agg_rs())
     red = time_collective(agg_rs(), NetConfig(switch=SwitchFeatures(F2=True)))
@@ -168,7 +168,7 @@ def test_cc_mode():
 
 
 def test_cc_calibration_large_allreduce():
-    # PLAN 2.7 / 4.8: 4-GPU all-reduce busBW drops from 185 to 156 GB/s under CC.
+    # 4-GPU all-reduce busBW drops from 185 to 156 GB/s under CC.
     # For a bandwidth-bound call our busBW ratio approaches 156 / 185.
     ev = allreduce(P=4, limbs=4096)
     plain = time_collective(ev).busbw_GBps
@@ -177,7 +177,7 @@ def test_cc_calibration_large_allreduce():
 
 
 def test_f2_overflow_falls_back_and_f3_does_not():
-    # F2 adds uint32 residues: P * q < 2^32 only up to P = 16 (PLAN 2.3, F3 in 4.7).
+    # F2 adds uint32 residues: P * q < 2^32 only up to P = 16.
     P = 32
     layout = [tuple(range(r, 51, P)) for r in range(P)]
     (ev,) = CommEvent.from_rank_limbs(

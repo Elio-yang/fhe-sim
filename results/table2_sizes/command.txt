@@ -1,1 +1,0 @@
-python -m experiments.table2_sizes

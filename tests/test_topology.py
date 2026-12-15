@@ -1,4 +1,4 @@
-"""Milestone B1: topology presets, B1 algorithms (halving-doubling, tree,
+"""Topology presets, B1 algorithms (halving-doubling, tree,
 hierarchical) and their per-message cost model (simfhe/netsim/topo_time.py)."""
 
 import pytest
@@ -114,7 +114,7 @@ def test_algorithm_validation_and_best():
 
 
 def test_legacy_nccl_like_unchanged():
-    # nccl_like on the Milestone A switch still offers only ring and NVLS.
+    # nccl_like on the single switch still offers only ring and NVLS.
     net = NetConfig(allgather="nccl_like")
     cands, _ = candidate_algorithms(ev(Collective.ALLGATHER, 8, MiB), net)
     assert cands == [Algorithm.RING, Algorithm.SWITCH_MULTICAST]

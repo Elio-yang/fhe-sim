@@ -1,6 +1,6 @@
-"""Collective time on multi-block topologies (Milestone B1, PLAN 5.1-5.3).
+"""Collective time on multi-block topologies.
 
-The Milestone A single switch keeps its original model (analytic._time_with). This
+The single switch keeps its original model (analytic._time_with). This
 module times the B1 algorithms (halving-doubling, double binary tree, hierarchical)
 on any fabric, and every algorithm on the B1 fabrics (fully connected, ring, PCIe,
 multi-dimensional). It is ASTRA-sim's per-message, congestion-unaware model with

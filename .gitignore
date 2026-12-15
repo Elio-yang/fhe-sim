@@ -1,4 +1,4 @@
-# Python environments and build products
+# Environments, package builds and caches
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -10,12 +10,26 @@ __pycache__/
 /output/
 /data/
 .DS_Store
-# Independent historical Overleaf checkout
+
+# Regenerate plots, raw traces and invocation logs from the experiment drivers.
+/results/**/*.pdf
+/results/**/*.tex
+/results/**/command.txt
+/results/**/run/
+/results/**/README.md
+
+# Local manuscripts, development notes and one-off tools
+/*-template/
 /project-report/
-# Local paper preparation and private working notes
-/ispass-template/
-/docs/ISPASS-abstract.txt
-/docs/ISPASS-review.md
+/docs/
+/doc/
+/prototypes/
+/ARTIFACT.md
+/THIRD_PARTY.md
+/Makefile.local
 /Makefile.ieee
+/scripts/package_artifact.py
 /scripts/package_paper.py
-/docs/CS6457-review.md
+
+# Presentation exports
+/results/talk/

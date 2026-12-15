@@ -1,4 +1,4 @@
-"""Time of one ComputeEvent on one GPU: an affine roofline (PLAN Section 4.4).
+"""Time of one ComputeEvent on one GPU: an affine roofline.
 
 time = launches * kernel_fixed_us + max(HBM bytes / effective HBM bandwidth,
                                         modular ops / effective op rate) / eff
@@ -78,7 +78,7 @@ class GpuModel:
         """Duration of ComputeEvent ``ev`` (all ``ev.count`` repeats), in us."""
         if self.offload_kinds and ev.kind in self.offload_kinds:
             return 0.0
-        if ev.meta and "duration_us" in ev.meta:  # trace replay (Milestone E)
+        if ev.meta and "duration_us" in ev.meta:  # trace replay
             return ev.meta["duration_us"] * ev.count
         return self.fixed_us(ev) + self.work_us(ev)
 

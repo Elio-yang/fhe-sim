@@ -1,4 +1,4 @@
-"""List scheduler for a Trace: per-GPU compute and comm streams (PLAN 4.1, step 5).
+"""List scheduler for a Trace: per-GPU compute and comm streams.
 
 Each GPU has one compute stream, one comm stream and one host-copy stream (copies
 over the host link, GpuModel.host_copy_us; Cerium prefetches streamed weights on a
@@ -26,7 +26,7 @@ in its group (serialized with the collectives) and one lane of the switch comput
 engine (net.switch_compute.lanes) for its whole duration
 (switch_compute.time_switch_op: one switch step, like switch_reduce).
 
-L1.5 (link_queues, Milestone B2): the bandwidth part of a collective is cut into
+L1.5 (link_queues): the bandwidth part of a collective is cut into
 chunks of chunk_bytes (at most max_chunks per event). Every link it uses (each GPU's
 uplink and downlink, CollectiveTiming.links) is a FIFO queue: a chunk takes the
 earliest window at or after the previous chunk's end in which all of its links are
@@ -70,7 +70,7 @@ class ScheduleConfig:
     serialize_collectives: bool = True
     staging_copies: bool = False
     zero_copy: bool = False
-    # L1.5 (Milestone B2): FIFO link queues at chunk granularity (see module doc).
+    # L1.5: FIFO link queues at chunk granularity (see module doc).
     link_queues: bool = False
     chunk_bytes: int = 512 * 1024  # one NCCL Simple step
     max_chunks: int = 64  # per event (larger chunks beyond that)

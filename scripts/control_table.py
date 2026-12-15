@@ -1,4 +1,4 @@
-"""Turn the matched startup experiment into the ACM report's table body."""
+"""Format startup and switch-service savings as a LaTeX table."""
 
 import argparse
 import csv

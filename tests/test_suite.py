@@ -1,5 +1,5 @@
 """The application suite: every app builds and schedules; T1 operations have the
-expected collectives (PLAN 4.3)."""
+expected collectives."""
 
 from collections import Counter
 

@@ -1,4 +1,4 @@
-"""Milestone E: workload inputs from traces, and cross-checks.
+"""Workload inputs from traces, and cross-checks.
 
 E1 op traces (``optrace``): JSON Lines of homomorphic operations, replayed through
    the FHE lowering. Each line is an operation in the inventory schema

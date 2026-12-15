@@ -1,4 +1,4 @@
-"""Cerium's CKKS bootstrap, replayed on the multi-GPU lowering (PLAN 4.3, A6).
+"""Cerium's CKKS bootstrap, replayed on the multi-GPU lowering.
 
 Follows benchmarks/bootstrap_32K/bootstrap.py in Cerium (commit 6b48704):
 - ModRaise from level 2 to refreshLevel + 33 = 51, then a scalar multiply (:372-382);

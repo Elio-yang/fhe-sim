@@ -1,7 +1,7 @@
-"""Message sizes of the multi-GPU model: the PLAN Section 2.4 worked-sizes table.
+"""Check worked message sizes for broadcast, aggregation and rescaling.
 
-Every expected value names its source: "PLAN 2.4" is the worked-sizes table in
-docs/PLAN.md, and Cerium paths refer to https://github.com/CMU-CAOS/Cerium at 6b48704.
+The expected sizes use the limb counts below. Compiler paths refer to
+https://github.com/CMU-CAOS/Cerium at 6b48704.
 """
 
 import json
@@ -16,12 +16,12 @@ from simfhe.netsim.collectives import volume
 from simfhe.params import PolyContext
 
 CP = CeriumParams()
-LIMB = CP.limb_bytes  # 2^16 words * 4 B = 256 KiB (PLAN 2.1)
+LIMB = CP.limb_bytes  # 2^16 words * 4 B = 256 KiB
 MiB = 1 << 20
 
 
 def bcast_ks_gather(P, L=51):
-    """AllGather of one polynomial's Q limbs (broadcast key switch, PLAN 2.3)."""
+    """AllGather of one polynomial's Q limbs (broadcast key switch)."""
     layout = LimbLayout(L, P)
     return CommEvent.from_rank_limbs(
         0, range(P), Collective.ALLGATHER, [layout.rank_limbs()], LIMB, Origin.BCAST_KS
@@ -29,7 +29,7 @@ def bcast_ks_gather(P, L=51):
 
 
 def agg_ks_scatter(P, L=51, fusion=True):
-    """ReduceScatter of ct0 + ct1; chunk r is the limbs rank r owns (PLAN 2.3)."""
+    """ReduceScatter of ct0 + ct1; chunk r is the limbs rank r owns."""
     layout = LimbLayout(L, P)
     polys = [layout.rank_limbs()] * 2
     return CommEvent.from_rank_limbs(
@@ -60,7 +60,7 @@ def test_poly_context_default_keeps_logq_over_8():
 
 
 def test_poly_context_word_bytes():
-    # Cerium: 28-bit residues stored in uint32 words (PLAN 2.1): one limb = 256 KiB.
+    # Cerium: 28-bit residues stored in uint32 words: one limb = 256 KiB.
     ctxt = CP.poly_ctxt(51)
     assert (ctxt.logq, ctxt.logN, ctxt.word_bytes) == (28, 16, 4)
     assert LIMB == 256 * 1024
@@ -70,7 +70,7 @@ def test_poly_context_word_bytes():
 
 
 def test_int_add_headroom():
-    # PLAN 2.3: with 28-bit primes, P * q < 2^32 holds up to P = 16.
+    # with 28-bit primes, P * q < 2^32 holds up to P = 16.
     assert CP.int_add_fits(16)
     assert not CP.int_add_fits(17)
 
@@ -99,12 +99,12 @@ def test_blocked_ownership():
     assert lower.counts() == (7, 7, 7, 7, 7, 7, 7, 1)
 
 
-# -- PLAN 2.4 worked sizes -----------------------------------------------------------
+# -- Worked sizes -----------------------------------------------------------
 
 
 @pytest.mark.parametrize("P, m", [(2, 26), (4, 13), (8, 7)])
 def test_bcast_ks_chunk(P, m):
-    # PLAN 2.4: chunk m = ceil(51 / P) = 26 / 13 / 7; Cerium cuda_kernel.cc:719-722
+    # chunk m = ceil(51 / P) = 26 / 13 / 7; Cerium cuda_kernel.cc:719-722
     # takes the largest per-rank limb count.
     ev = bcast_ks_gather(P)
     assert ev.chunk_limbs == m
@@ -116,7 +116,7 @@ def test_bcast_ks_chunk(P, m):
 
 @pytest.mark.parametrize("P, m", [(2, 52), (4, 26), (8, 14)])
 def test_agg_ks_chunk(P, m):
-    # PLAN 2.4: ct0 + ct1 gives m = 52 / 26 / 14 (horizontal fusion adds the two
+    # ct0 + ct1 gives m = 52 / 26 / 14 (horizontal fusion adds the two
     # polynomials' chunks, Cerium cuda_kernel.cc:1484).
     (ev,) = agg_ks_scatter(P)
     assert ev.chunk_limbs == m and ev.polys == 2
@@ -132,18 +132,18 @@ def test_agg_ks_without_fusion():
 
 @pytest.mark.parametrize("P", [2, 4, 8])
 def test_rescale_chunk(P):
-    # PLAN 2.4: the last limb of ct0 + ct1, m = 2 limbs, one owner.
+    # the last limb of ct0 + ct1, m = 2 limbs, one owner.
     ev = rescale_gather(P)
     assert ev.chunk_limbs == 2
     owner = 50 % P
     assert ev.real_limbs == tuple(2 if r == owner else 0 for r in range(P))
     assert ev.prime_ids[owner] == (50, 50)
-    # PLAN 2.4: (P - 1) / P of the gathered buffer is zeros.
+    # (P - 1) / P of the gathered buffer is zeros.
     assert ev.padding_fraction == pytest.approx((P - 1) / P)
 
 
 def test_bcast_ks_traffic_p8():
-    # PLAN 2.4 row 1 at P = 8: ring sends 49 limbs = 12.25 MiB per GPU;
+    # Broadcast at P = 8: ring sends 49 limbs = 12.25 MiB per GPU;
     # multicast sends 7 limbs = 1.75 MiB.
     ev = bcast_ks_gather(8)
     ring = volume(ev, "ring")
@@ -157,7 +157,7 @@ def test_bcast_ks_traffic_p8():
 
 
 def test_agg_ks_traffic_p8():
-    # PLAN 2.4 row 2 at P = 8: ring sends and receives 98 limbs = 24.5 MiB each way
+    # Aggregation at P = 8: ring sends and receives 98 limbs = 24.5 MiB each way
     # in 7 steps; in-switch reduce: same send, receives 14 limbs = 3.5 MiB, 1 step.
     (ev,) = agg_ks_scatter(8)
     ring = volume(ev, "ring")
@@ -171,7 +171,7 @@ def test_agg_ks_traffic_p8():
 
 
 def test_rescale_traffic_p8():
-    # PLAN 2.4 row 3 at P = 8: ring sends 14 limbs = 3.5 MiB per GPU, 87.5% zeros;
+    # Rescale at P = 8: ring sends 14 limbs = 3.5 MiB per GPU, 87.5% zeros;
     # multicast from the owner (F1 + F4): only the owner sends, 2 limbs.
     ev = rescale_gather(8)
     ring = volume(ev, "ring")
@@ -217,8 +217,8 @@ def allreduce_ct(P, L=51):
 
 
 def test_allreduce_chunk_and_volume():
-    # PLAN 2.4: for AllReduce, m is the destination's full limb count (Cerium
-    # cuda_kernel.cc:819): 2 * 51 = 102 for ct0 + ct1. PLAN 5.2: ring moves
+    # for AllReduce, m is the destination's full limb count (Cerium
+    # cuda_kernel.cc:819): 2 * 51 = 102 for ct0 + ct1. The ring moves
     # 2 (P - 1) S / P in 2 (P - 1) steps; switch reduce sends and receives S, 2 steps.
     ev = allreduce_ct(8)
     assert ev.chunk_limbs == 102 and ev.buffer_bytes == 102 * LIMB

@@ -1,4 +1,4 @@
-"""A5: config files, the runner and sweeps (PLAN 4.10, 7.5)."""
+"""Config files, the runner and sweeps."""
 
 import csv
 import json
@@ -55,7 +55,7 @@ def test_run_writes_directory_and_reproduces(tmp_path):
         "events.jsonl",
     ):
         assert (out / name).exists()
-    # PLAN A5: one config file reproduces a run (here, the recorded config.json).
+    # one config file reproduces a run (here, the recorded config.json).
     again = run.main([str(out / "config.json"), "--out", str(tmp_path / "b")])
     assert again.makespan == res.makespan
     a = json.loads((out / "summary.json").read_text())

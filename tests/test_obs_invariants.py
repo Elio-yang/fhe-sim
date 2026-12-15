@@ -1,4 +1,4 @@
-"""A4: scheduler and observability invariants (PLAN Section 7.6).
+"""Scheduler and observability invariants.
 
 - Per GPU, the time breakdown sums to the makespan.
 - Bytes are conserved: sent = received + absorbed by in-switch reduction - replicated
@@ -141,7 +141,7 @@ def test_half_groups_run_in_parallel():
 
 
 def test_compute_time_is_the_roofline():
-    # PLAN 4.4: kernels * launch + max(HBM bytes / bw, ops / rate).
+    # kernels * launch + max(HBM bytes / bw, ops / rate).
     kw = dict(hbm_bw_GBps=1000.0, hbm_bw_eff=1.0, mod_ops_per_s=1e12)
     tr = mixed_trace(2)
     e = next(e for e in tr.compute_events if e.kind == "mod_up")

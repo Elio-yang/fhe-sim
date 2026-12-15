@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +7,8 @@ name = "simfhe"
 version = "0.1.0"
 description = "Simulator for CKKS computation, memory traffic and multi-GPU communication"
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "BSD-3-Clause"
+license-files = ["LICENSE", "third_party/Cerium-LICENSE.txt"]
 requires-python = ">=3.9"
 dependencies = ["tabulate", "tqdm", "pyyaml"]
 
@@ -39,7 +40,7 @@ pythonpath = ["."]
 
 [tool.ruff]
 line-length = 88
-extend-exclude = ["prototypes", "simfhe/multigpu/_cerium_digit_tables.py"]
+extend-exclude = ["docs", "prototypes", "*-template", "project-report", "output", "simfhe/multigpu/_cerium_digit_tables.py"]
 
 [tool.ruff.lint]
 select = ["E9", "F", "B"]

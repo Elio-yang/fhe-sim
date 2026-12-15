@@ -1,7 +1,7 @@
 """Shared configuration, calibration, output and plotting utilities.
 
 The legacy single-point calibration fixes the one-GPU bootstrap at 14.5 ms.
-The course report uses the endpoint calibration in experiments.critical_path.
+The full replay fits both endpoints in experiments.critical_path.
 The SIMFHE_RESULTS_DIR override keeps fresh runs separate from reference files.
 """
 
@@ -20,7 +20,7 @@ from simfhe.obs.export import git_hash
 from simfhe.workloads.bootstrap_cerium import bootstrap
 
 ROOT = Path(__file__).resolve().parent.parent
-# The artifact runner redirects both reads and writes so a fresh fit is
+# The replay runner redirects both reads and writes so a fresh fit is
 # consumed by downstream experiments without changing the reference tables.
 RESULTS = Path(os.environ.get("SIMFHE_RESULTS_DIR", ROOT / "results"))
 

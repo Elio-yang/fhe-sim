@@ -1,6 +1,6 @@
 {
   "experiment": "table2_sizes",
-  "source": "PLAN Section 2.4 worked sizes, computed by the simulator",
+  "source": "Collective sizes computed from limb ownership and ring traffic",
   "units": {
     "limb_bytes": 262144,
     "MiB": 1048576

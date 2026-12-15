@@ -1,4 +1,4 @@
-"""Multi-GPU micro-workloads built with the lowering (PLAN 4.3, experiment E1).
+"""Multi-GPU micro-workloads built with the lowering.
 
 Each builder takes a Trace and keyword parameters (as they appear under ``workload:``
 in a run config) and appends events to the trace.

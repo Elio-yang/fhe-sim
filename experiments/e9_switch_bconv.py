@@ -1,4 +1,4 @@
-"""E9: F5, basis conversion in the switch (Milestone G1).
+"""E9: F5, basis conversion in the switch.
 
 The switch's MAC rate is swept in GPU-equivalents (1 = the calibrated B200's modular
 op rate / 2 MACs/s, simfhe/netsim/switch_compute.py), from 0.1x to 100x, under both

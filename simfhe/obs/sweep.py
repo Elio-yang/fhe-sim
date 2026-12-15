@@ -1,4 +1,4 @@
-"""Sweeps: many runs from one config, one row each in sweep.csv (PLAN 7.5).
+"""Sweeps: many runs from one config, one row each in sweep.csv.
 
 ``run.sweep`` maps dotted config keys to value lists. Modes (``run.sweep_mode``):
 - "grid" (default): the cartesian product of all lists.

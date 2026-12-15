@@ -1,7 +1,7 @@
-"""Event records of a multi-GPU FHE trace (PLAN Section 4.2).
+"""Event records of a multi-GPU FHE trace.
 
 A workload becomes per-GPU ``ComputeEvent``s, group-wide ``CommEvent``s and per-GPU
-``HostCopyEvent``s (host-to-GPU copies, e.g. streamed weights) with dependencies. ``Packet`` is a stub for the packet-level model (Milestone D).
+``HostCopyEvent``s (host-to-GPU copies, e.g. streamed weights) with dependencies. ``Packet`` is a stub for the packet-level model.
 
 Chunk layout of a CommEvent. Every rank of the group puts one chunk of m limbs (N * m
 words) on the wire, as in Cerium (compiler/backend/cuda_kernel.cc:709-841):
@@ -32,7 +32,7 @@ class Collective(str, Enum):
 
 
 class Origin(str, Enum):
-    """Which FHE operation produced a collective (PLAN Section 4.3)."""
+    """Which FHE operation produced a collective."""
 
     BCAST_KS = "bcast_ks"
     AGG_KS = "agg_ks"
@@ -42,7 +42,7 @@ class Origin(str, Enum):
 
 
 class PayloadKind(str, Enum):
-    """What a byte on the wire is, i.e. what the switch can see (PLAN Section 4.8)."""
+    """What a byte on the wire is, i.e. what the switch can see."""
 
     CIPHERTEXT = "ciphertext"
     ZERO_PAD = "zero_pad"
@@ -80,7 +80,7 @@ class ComputeEvent:
 @dataclass
 class HostCopyEvent:
     """One host-to-GPU copy on a GPU's copy stream (cudaMemcpyAsync over the host
-    link), e.g. Llama's streamed plaintext weights (PLAN 2.6, C3)."""
+    link), e.g. Llama's streamed plaintext weights."""
 
     id: int
     gpu: int
@@ -98,7 +98,7 @@ class HostCopyEvent:
 
 @dataclass
 class SwitchOpEvent:
-    """One basis conversion computed in the switch (F5, Milestone G1): every GPU of
+    """One basis conversion computed in the switch (F5): every GPU of
     ``group`` sends ``up_limbs[r]`` limbs, the switch does ``macs`` modular MACs, and
     every GPU receives ``down_limbs[r]`` limbs (all for one repeat; x count)."""
 
@@ -188,7 +188,7 @@ class CommEvent:
 
     @property
     def buffer_bytes(self) -> int:
-        """S, the collective's full buffer as nccl-tests defines it (PLAN 5.2).
+        """S, the collective's full buffer as nccl-tests defines it.
 
         The gathered output for AllGather, the full input for ReduceScatter, the
         buffer for AllReduce.
@@ -302,7 +302,7 @@ class CommEvent:
 
 @dataclass
 class Packet:
-    """Stub for the packet-level model (Milestone D; PLAN Section 4.2)."""
+    """Stub for the packet-level model."""
 
     src: int
     dst: Optional[int]  # None when sent to a multicast group

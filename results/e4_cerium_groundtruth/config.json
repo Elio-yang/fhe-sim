@@ -10,7 +10,7 @@
       "8": 7.5
     }
   },
-  "command": "python -m experiments.e4_cerium_groundtruth --extract /p/confidentialgpu/fhe-sim-work/out",
+  "command": "python -m experiments.e4_cerium_groundtruth --extract <out>",
   "cerium_commit": "6b48704",
   "build": "compiler only (cerium/compiler + its pybind11 module), out of tree, CMake + Ninja, g++ 10.5, Python 3.10, pybind11 at Cerium's pinned 6079989",
   "commands": [

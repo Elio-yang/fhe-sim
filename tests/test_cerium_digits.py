@@ -1,4 +1,4 @@
-"""Cerium's key-switching digit tables (PLAN Section 2.6).
+"""Cerium's key-switching digit tables.
 
 Expected values come from cerium/compiler/backend/keyswitch_digits.cc (functions
 get_keyswitch_dnum_*_28bit) and compiler_keyswitch.cc:69-99,199-227 (the K formula and

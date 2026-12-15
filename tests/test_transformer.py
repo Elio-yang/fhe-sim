@@ -1,4 +1,4 @@
-"""Milestone C: applications built from Cerium operation inventories (Llama-3-8B
+"""Applications built from Cerium operation inventories (Llama-3-8B
 block, BERT-base layer, ResNet-20)."""
 
 import pytest

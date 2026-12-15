@@ -1,4 +1,4 @@
-"""Limb ownership across GPUs and the per-collective limb cap (PLAN Sections 2.2, 2.4).
+"""Limb ownership across GPUs and the per-collective limb cap.
 
 Prime ids: Q limb i is prime i of the chain (prime_id = i). Special-prime ids are
 settled with the key-switch lowering (A2).

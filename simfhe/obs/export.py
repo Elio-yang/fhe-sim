@@ -1,4 +1,4 @@
-"""Write one run directory (PLAN 7.3).
+"""Write one run directory.
 
 Files: config.json, summary.json, intervals.csv, kernels.csv, collectives.csv,
 links.csv, traffic_matrix.csv, scopes.csv and timeline.json (Chrome trace format: open

@@ -1,4 +1,4 @@
-"""Table 2: collective message sizes of one key switch and one rescale (PLAN 2.4).
+"""Table 2: collective message sizes of one key switch and one rescale.
 
 Builds each operation with the multi-GPU lowering (simfhe/multigpu/lowering.py), takes
 its one collective, and reports the chunk size m at each GPU count plus per-GPU ring
@@ -162,7 +162,7 @@ def main(argv=None):
     (out / "config.json").write_text(json.dumps(config, indent=2) + "\n")
     summary = {
         "experiment": "table2_sizes",
-        "source": "PLAN Section 2.4 worked sizes, computed by the simulator",
+        "source": "Collective sizes computed from limb ownership and ring traffic",
         "units": {"limb_bytes": CeriumParams(L=args.L).limb_bytes, "MiB": MiB},
         "rows": rows,
     }

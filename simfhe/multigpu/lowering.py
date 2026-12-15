@@ -1,4 +1,4 @@
-"""Lower CKKS operations into per-GPU compute and collectives (PLAN Section 4.3).
+"""Lower CKKS operations into per-GPU compute and collectives.
 
 A ``Trace`` collects the events of one workload. The lowering functions take a
 ``MgCiphertext`` (a ciphertext split by limb over a group of GPUs), append the
@@ -13,7 +13,7 @@ resulting ciphertext. The kernel sequence follows Cerium's compiler (commit 6b48
 - limb sets: compiler/backend/terms.h:625-745 (Par = own limbs, Usp = all Q limbs,
   Ext = the K special limbs, which every GPU holds, PaE / ExC = ModUp targets).
 
-Cost model of a ComputeEvent (our assumption, PLAN 4.4):
+Cost model of a ComputeEvent (our assumption):
 - modular multiplications and additions come from SimFHE's own primitives
   (``poly.ntt``, ``evaluator.basis_convert``, ``evaluator.mod_down``, ...), evaluated
   at the limb counts this GPU works on;
@@ -465,7 +465,7 @@ def bcast_ks(
     rotations: int = 1,
     digit_size_one: bool = False,
 ) -> List[MgCiphertext]:
-    """Broadcast key switch (rotation or relinearization) of ``ct``, PLAN 4.3.
+    """Broadcast key switch (rotation or relinearization) of ``ct``.
 
     Per GPU: INTT of its own limbs of the input polynomial; AllGather of that
     polynomial (one CommEvent, m = ceil(L / P)); for each strided digit d, BConv d to
@@ -671,7 +671,7 @@ def agg_ks(
     rescale_levels: int = 0,
     merge_ct1: bool = False,
 ) -> MgCiphertext:
-    """Aggregation key switch over ``giant_steps`` rotated inputs, PLAN 4.3.
+    """Aggregation key switch over ``giant_steps`` rotated inputs.
 
     ``ct`` stands for the giant-step inputs (baby-step sums at the same level and on
     the same GPUs). Per GPU and giant step: rotate both polynomials (and add into the
@@ -858,7 +858,7 @@ def _agg_ks_f7(tr, ct, giant_steps, r_lv, K, layout, digits, out_layout):
 
 
 def rescale(tr: Trace, ct: MgCiphertext, drop: int = 1) -> MgCiphertext:
-    """Rescale (drop = 1) or DoubleRescale (drop = 2) of both polynomials, PLAN 4.3.
+    """Rescale (drop = 1) or DoubleRescale (drop = 2) of both polynomials.
 
     The owner of each dropped limb runs its INTT; one AllGather of the dropped limbs
     of ct0 + ct1 (only owners send real data); then every GPU brings the dropped
@@ -963,7 +963,7 @@ def _rescale_f6(tr, ct, drop, layout, dropped):
 
 
 def modraise(tr: Trace, ct: MgCiphertext, to_level: int) -> MgCiphertext:
-    """Bootstrap ModRaise of both polynomials from ct.level to ``to_level``, PLAN 4.3.
+    """Bootstrap ModRaise of both polynomials from ct.level to ``to_level``.
 
     Owners INTT their input limbs; one AllGather of all input limbs of ct0 + ct1;
     then every GPU computes its new limbs (BConv from the input limbs, then NTT).

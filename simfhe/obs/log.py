@@ -1,4 +1,4 @@
-"""The interval log: every busy interval of every resource (PLAN 7.1).
+"""The interval log: every busy interval of every resource.
 
 Resources are named ``gpu<g>.compute``, ``gpu<g>.comm`` and ``link:<name>`` (e.g.
 ``link:gpu3->sw``). All metrics are computed from this log afterwards, so a new metric

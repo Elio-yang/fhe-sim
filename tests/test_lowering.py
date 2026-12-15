@@ -1,7 +1,7 @@
-"""A2: lowering one CKKS operation into per-GPU compute and collectives.
+"""Lowering one CKKS operation into per-GPU compute and collectives.
 
-Expected collectives come from PLAN 2.4 (worked sizes) and PLAN 4.3 (what each
-operation communicates); kernel sequences from Cerium's compiler at 6b48704
+Collective sizes follow from limb ownership. Kernel sequences come from
+Cerium's compiler at 6b48704
 (compiler_keyswitch.cc:253-432 for broadcast, compiler.cc:2458-2820 for aggregation).
 """
 
@@ -37,7 +37,7 @@ def per_gpu_ops(tr):
 
 @pytest.mark.parametrize("P, m", [(2, 26), (4, 13), (8, 7)])
 def test_bcast_ks_one_allgather(P, m):
-    # PLAN 4.3: one AllGather of one polynomial, m = ceil(51 / P) (PLAN 2.4).
+    # one AllGather of one polynomial, m = ceil(51 / P).
     tr = trace(P)
     (out,) = bcast_ks(tr, tr.ciphertext(51))
     (ev,) = tr.comm_events
@@ -56,7 +56,7 @@ def test_bcast_ks_one_allgather(P, m):
 
 @pytest.mark.parametrize("P, m", [(2, 52), (4, 26), (8, 14)])
 def test_agg_ks_one_reducescatter(P, m):
-    # PLAN 4.3: one ReduceScatter of ct0 + ct1 after the giant-step loop.
+    # one ReduceScatter of ct0 + ct1 after the giant-step loop.
     tr = trace(P)
     out = agg_ks(tr, tr.ciphertext(51), giant_steps=4)
     (ev,) = tr.comm_events
@@ -70,7 +70,7 @@ def test_agg_ks_one_reducescatter(P, m):
 
 
 def test_agg_ks_traffic_p8():
-    # PLAN 2.4 row 2 at P = 8: ring 24.5 MiB each way in 7 steps; switch reduce
+    # Aggregation at P = 8: ring 24.5 MiB each way in 7 steps; switch reduce
     # receives 3.5 MiB in 1 step.
     tr = trace(8)
     agg_ks(tr, tr.ciphertext(51))
@@ -80,7 +80,7 @@ def test_agg_ks_traffic_p8():
 
 
 def test_hoisted_baby_steps_share_one_allgather():
-    # PLAN 4.3: hoisted baby steps share one AllGather and one ModUp.
+    # hoisted baby steps share one AllGather and one ModUp.
     tr = trace(8)
     outs = bcast_ks(tr, tr.ciphertext(51), rotations=5)
     assert len(outs) == 5 and len(tr.comm_events) == 1
@@ -97,7 +97,7 @@ def test_relinearization_folds_both_polynomials():
 
 @pytest.mark.parametrize("P", [2, 4, 8])
 def test_rescale_allgather(P):
-    # PLAN 2.4 row 3: m = 2, only the owner of limb 50 has data.
+    # Rescale: m = 2, only the owner of limb 50 has data.
     tr = trace(P)
     out = rescale(tr, tr.ciphertext(51))
     (ev,) = tr.comm_events
@@ -162,7 +162,7 @@ def test_single_gpu_cost_matches_simfhe_key_switch():
 
 def test_special_limbs_are_replicated():
     # The K special limbs are computed on every GPU, so total work grows with P
-    # while per-GPU work shrinks, but by less than P (PLAN 2.6).
+    # while per-GPU work shrinks, but by less than P.
     ops = {P: per_gpu_ops(_bcast(P)) for P in (1, 2, 4, 8)}
     per_gpu = [max(ops[P].values()) for P in (1, 2, 4, 8)]
     total = [sum(ops[P].values()) for P in (1, 2, 4, 8)]

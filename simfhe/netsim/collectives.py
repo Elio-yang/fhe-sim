@@ -1,4 +1,4 @@
-"""Bytes each GPU sends and receives per collective algorithm (PLAN Section 5.2).
+"""Bytes each GPU sends and receives per collective algorithm.
 
 Formulas only: no timing yet (that is the analytic model, A3). For every rank the
 result gives wire bytes and real (non-padding) bytes, sent and received, plus the

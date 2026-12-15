@@ -8,7 +8,7 @@ Tiers:
 ``published_ms`` holds Cerium's measured times on B200 where they exist (Table 1);
 they are validation points, never fitted (only the 1- and 8-GPU bootstrap is). A full
 model that repeats one structurally identical block is simulated once and scaled by
-``repeat`` (see the C milestone notes in docs/STATUS.md).
+``repeat``.
 """
 
 from dataclasses import dataclass, field

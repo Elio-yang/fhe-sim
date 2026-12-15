@@ -1,6 +1,6 @@
-"""Fabric description for the analytic network model (PLAN Section 5.1).
+"""Fabric description for the analytic network model.
 
-Milestone A modeled one building block: a single logical switch (NVSwitch-like) with
+The basic topology is a single logical switch (NVSwitch-like) with
 P GPUs, each with one uplink (GPU to switch) and one downlink (switch to GPU) per
 direction. B1 adds the other blocks as dimensions (``Dim``), as in ASTRA-sim: a
 fabric is a list of dimensions, e.g. two 8-GPU servers are [Switch(8), Switch(2)].
@@ -10,7 +10,7 @@ fabric is a list of dimensions, e.g. two 8-GPU servers are [Switch(8), Switch(2)
   min(d, size - d) hops between GPUs d apart;
 - pcie: a PCIe switch tree, modeled as a switch with PCIe bandwidth and latency and
   no NVLS.
-A fabric without ``dims`` is the Milestone A single switch (unchanged).
+A fabric without ``dims`` is the single switch (unchanged).
 A group of n GPUs (contiguous, aligned, as Cerium's sub-groups) lives in the first
 dimension when n <= its size, else spans the first dimensions whose sizes multiply
 to n.
@@ -63,7 +63,7 @@ class Fabric:
     blackwell_nvlink: enables NCCL's Blackwell ring "plateau" latency factor
       (tuning/ring.cc, ringSimplePlateau).
     hop_latency_us, switch_latency_ns: per-hop and switch traversal latency, used by
-      the alpha-beta latency model (our assumption, PLAN 7.5).
+      the alpha-beta latency model (our assumption).
     max_gpus: GPUs on the real system. More GPUs still run (limits are relaxed), with
       a "hypothetical" warning in the run summary.
     """
@@ -99,7 +99,7 @@ class Fabric:
 
     @property
     def legacy_switch(self) -> bool:
-        """The Milestone A single switch (the original, unchanged cost model)."""
+        """The single switch (the original, unchanged cost model)."""
         return not self.dims
 
     def group_dims(self, n: int) -> Tuple[Dim, ...]:
@@ -149,7 +149,7 @@ PRESETS = {
 }
 
 
-# B1 presets (PLAN 5.1). Bandwidths per GPU and direction; NCCL-derived where NCCL
+# Fabric presets. Bandwidths per GPU and direction; NCCL-derived where NCCL
 # has a number (B200 NVLink 18 x 40.1; PCIe Gen5 x16: 48 GB/s), else ours.
 _NV = 18 * 40.1
 PRESETS.update(
@@ -177,7 +177,7 @@ PRESETS.update(
             max_gpus=16,
             dims=(Dim(SWITCH, 8, _NV, 1.0), Dim(SWITCH, 2, 50.0, 5.0)),
         ),
-        # What-if: one larger NVLink domain (a single switch: the Milestone A model).
+        # Model one larger NVLink domain as a single switch.
         "nvl16": Fabric(name="nvl16", max_gpus=16),
         "nvl32": Fabric(name="nvl32", max_gpus=32),
         "nvl64": Fabric(name="nvl64", max_gpus=64),

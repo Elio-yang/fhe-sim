@@ -1,4 +1,4 @@
-"""Multi-GPU model of Cerium-style CKKS (PLAN Section 4).
+"""Multi-GPU model of Cerium-style CKKS.
 
 - ``cerium_params``: Cerium's parameters, the multi-GPU knobs and the key-switching
   digit tables (generated into ``_cerium_digit_tables``).

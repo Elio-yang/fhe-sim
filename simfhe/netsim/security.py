@@ -1,8 +1,8 @@
-"""Confidential-computing knobs and what the switch sees (PLAN Section 4.8).
+"""Confidential-computing knobs and what the switch sees.
 
 All of this is a cost model chosen by us, seeded by one published measurement: under
 confidential computing, NCCL all-reduce on 4 B200 GPUs drops from 185 to 156 GB/s and
-NVLS is unavailable (asad2026blackwell, PLAN 2.7).
+NVLS is unavailable (asad2026blackwell).
 """
 
 from dataclasses import dataclass

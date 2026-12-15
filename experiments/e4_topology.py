@@ -1,7 +1,7 @@
-"""E4: the topology study (Milestone B3, PLAN 5.5).
+"""E4: the topology study.
 
 Fabrics (per-GPU bandwidth equal to the B200 NVSwitch's 18 x 40.1 GB/s unless noted):
-- switch8 (the B200 NVSwitch, Milestone A model), mesh8 (8 GPUs fully connected),
+- switch8 (the B200 NVSwitch, single-switch model), mesh8 (8 GPUs fully connected),
   ring8 (an NVLink ring), pcie8 (PCIe latencies and no NVLS, at the same bandwidth),
   and "pcie8 48 GB/s" (PCIe Gen5 at its real bandwidth; the bootstrap at P = 8 only);
 - at P = 16: b200x16 (two B200 servers, 50 GB/s NIC per GPU) and nvl16 (one 16-GPU

@@ -76,3 +76,32 @@ def test_numeric_tolerance_does_not_hide_changed_counts(tmp_path):
     out.write_text(header + "4294967296,7.5,nan\n")
     with pytest.raises(ValueError, match="build_median_ms"):
         reproduce.compare(ref, out, reproduce.HOST_FIELDS)
+
+
+def test_plot_controls_reject_modified_savings(tmp_path):
+    from scripts.plot_results import CONTROLS, control_table
+
+    dest = tmp_path / CONTROLS
+    dest.parent.mkdir()
+    with (reproduce.REFERENCE / CONTROLS).open() as src:
+        rows = list(csv.DictReader(src))
+    for row in rows:
+        if row["service"] == "replacement":
+            row["saving_pct"] = "-999"
+    with dest.open("w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    with pytest.raises(ValueError, match="Switch savings"):
+        control_table(tmp_path)
+
+
+def test_plot_output_protects_both_result_sets(tmp_path):
+    from scripts.plot_results import main
+
+    source = tmp_path / "input"
+    for path in (source, source / "subdir", reproduce.REFERENCE / "plots"):
+        with pytest.raises(SystemExit) as exc:
+            main(["--results", str(source), "--out", str(path)])
+        assert exc.value.code == 2
+        assert not path.exists()

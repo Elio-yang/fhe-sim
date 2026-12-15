@@ -1,16 +1,8 @@
-"""Talk material (Dec 3): 16:9 slide versions of the paper's main figures.
+"""Create optional 16:9 charts and a speaker table from saved experiment results.
 
-Speaker table (speaker_table.csv / .tex): one line per claim, in the order of the
-paper's Observations 1-17 (list from the report owner, 2026-11-25), each number
-computed here from its source CSV so it follows any regeneration.
-
-Each figure is redrawn from the committed CSVs of its experiment (``--plot-only``
-into a scratch copy of the results directory) in slide mode (experiments/common.py,
-SIMFHE_TALK=1): every font scaled by TALK_FONT (7 pt -> 15.4 pt; nothing below 14
-pt), lines and markers by TALK_LINE, and the figure made 16:9. Output:
-results/talk/<name>.pdf (vector PDF, Arial, as the paper figures).
-
-    python -m experiments.talk [--out DIR]
+Run python -m experiments.talk --out build/slides from the repository root.
+Each chart reuses its original renderer in a temporary directory with
+SIMFHE_TALK=1. The bundled data files remain unchanged.
 """
 
 import argparse
@@ -45,7 +37,7 @@ def _json(path):
 
 
 def speaker_rows():
-    """(observation, claim, value, source) per paper Observation."""
+    """Return observation numbers, descriptions, values and data sources."""
     t2 = _csv("table2_sizes/table2.csv")
     e2 = _json("e2_bootstrap_traffic/summary.json")
     ph = _csv("e2_bootstrap_traffic/phase_bytes.csv")

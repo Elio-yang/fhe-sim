@@ -1,4 +1,4 @@
-"""E7: switch sizing with the L2 packet model (Milestone D3, PLAN 4.7).
+"""E7: switch sizing with the L2 packet model.
 
 Inputs are the bootstrap's own collectives at P = 8 (E2): ReduceScatters of 24 MiB
 (the aggregation key switches), AllGathers of 14 MiB over 8 GPUs and 2 MiB over the

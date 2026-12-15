@@ -1,4 +1,4 @@
-"""L1 analytic timing of one collective on a switch fabric (PLAN Sections 4.5, 5.3).
+"""L1 analytic timing of one collective on a switch fabric.
 
 time = latency part + (bytes on the busiest link) / (effective link bandwidth)
 
@@ -57,7 +57,7 @@ NCCL_LL_MAX_BW = {True: 2 * 141.2, False: 141.0}  # keyed by Fabric.blackwell_nv
 
 @dataclass(frozen=True)
 class SwitchFeatures:
-    """The computable switch (PLAN 4.7). All off by default.
+    """The computable switch. All off by default.
 
     F1: multicast (AllGather in one step). F2: integer-add reduction
     (ReduceScatter / AllReduce in the switch; needs P * q < 2^32, else the call falls
@@ -74,7 +74,7 @@ class SwitchFeatures:
     F2: bool = False
     F3: bool = False
     F4: bool = False
-    # F5: in-switch basis conversion (Milestone G1). A structural choice: the
+    # F5: in-switch basis conversion. A structural choice: the
     # broadcast key switch is lowered differently (run.build sets
     # CeriumParams.switch_bconv), so the policy does not apply to it.
     F5: bool = False
@@ -98,7 +98,7 @@ class SwitchFeatures:
 
 @dataclass(frozen=True)
 class NetConfig:
-    """Network knobs of one run (PLAN 5.4 and 7.5)."""
+    """Network knobs of one run."""
 
     fabric: Fabric = field(default_factory=Fabric)
     security: SecurityConfig = field(default_factory=SecurityConfig)

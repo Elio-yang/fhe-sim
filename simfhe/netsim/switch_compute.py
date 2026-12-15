@@ -1,4 +1,4 @@
-"""In-switch compute engine for F5, fast basis conversion in the switch (Milestone G1).
+"""In-switch compute engine for F5, fast basis conversion in the switch.
 
 Under limb partitioning the switch is the only place where all RNS residues of a
 coefficient meet. BConv (sum over i of [x_i qhat_i^-1]_{q_i} * (qhat_i mod p_j) mod p_j)

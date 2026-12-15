@@ -1,1 +1,0 @@
-python -m experiments.e4_cerium_groundtruth --extract /p/confidentialgpu/fhe-sim-work/out
